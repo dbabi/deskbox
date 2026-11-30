@@ -1,0 +1,92 @@
+The microVMs' guest kernel: image/build-kernel.sh, run by vm/provision.sh in the deskbox VM on 2026-11-30 (Debian 13,
+gcc 14.2.0, 4 vCPUs), after Firecracker's CI kernel had been copied aside as vmlinux-ci-6.18.62 for the A/B
+(ab/kernel-ab.txt). 462 s for the provision, the 155 MB download and its extraction included, while the Mac ran other
+workflows' VMs.
+
+$ limactl shell deskbox -- sudo /deskbox/vm/provision.sh   # the build's last lines
+/var/tmp/deskbox-kernel.PmlZks/linux.tar.xz: OK
+.config:3943:warning: override: reassigning to symbol SECURITY_YAMA
+-rw-r--r-- 1 root root 18430464 Nov 30 08:08 /var/lib/deskbox/images/vmlinux
+5b864c49bdbfb25d42a8c30a5a71d0f9e7573aff66419daf09675128fd32f0c1  /var/lib/deskbox/images/vmlinux
+provision rc=0 in 462 s
+
+$ cat vmlinux.inputs   # sha256 of image/build-kernel.sh and image/kernel/*.config, as vm/provision.sh computes it
+e37652ec729fc575f5fd1646a176ec30a3a92140307322a802b0321df54f3746
+$ cat /deskbox/image/build-kernel.sh /deskbox/image/kernel/*.config | sha256sum
+e37652ec729fc575f5fd1646a176ec30a3a92140307322a802b0321df54f3746  -
+$ ls -l vmlinux vmlinux.config vmlinux-ci-6.18.62; sha256sum vmlinux vmlinux-ci-6.18.62
+-rw-r--r-- 1 root root 18430464 Nov 30 08:08 vmlinux
+-rw-r--r-- 1 root root 19597824 Nov 30 06:56 vmlinux-ci-6.18.62
+-rw-r--r-- 1 root root   100886 Nov 30 08:08 vmlinux.config
+5b864c49bdbfb25d42a8c30a5a71d0f9e7573aff66419daf09675128fd32f0c1  vmlinux
+26e902eac6afa7ccb53ae42d1f27417751578618a5ccf6ee0ade3bb660ad0398  vmlinux-ci-6.18.62
+$ python3 -I ikconfig.py vmlinux-ci-6.18.62 | diff - <(tail -n +5 /deskbox/image/kernel/firecracker-ci-aarch64-6.18.62.config)   # the config the CI kernel embeds against the one in the repo, its 4-line header off
+identical (3932 lines)
+$ python3 -I ikconfig.py vmlinux | diff - vmlinux.config   # the built kernel embeds the config the build wrote
+identical
+$ diff <(grep -v "^#" CI config | sort) <(grep -v "^#" vmlinux.config | sort)   # what olddefconfig changed: deskbox's option, the toolchain's, and the options only Amazon Linux's tree has
+102d101
+< CONFIG_ARCH_MEMORY_PROBE=y
+250c249
+< CONFIG_AS_VERSION=24200
+---
+> CONFIG_AS_VERSION=24400
+322a322
+> CONFIG_CC_HAS_MIN_FUNCTION_ALIGNMENT=y
+323a324
+> CONFIG_CC_HAS_SANE_FUNCTION_ALIGNMENT=y
+333c334,335
+< CONFIG_CC_VERSION_TEXT="gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0"
+---
+> CONFIG_CC_OPT_INLINE_MEMSET="-finline-stringops=memset"
+> CONFIG_CC_VERSION_TEXT="gcc (Debian 14.2.0-19) 14.2.0"
+413,416d414
+< CONFIG_CRYPTO_FIPS140_EXTMOD=y
+< CONFIG_CRYPTO_FIPS140_HMAC_KEY="Sphinx of black quartz, judge my vow"
+< CONFIG_CRYPTO_FIPS=y
+< CONFIG_CRYPTO_FIPS_NAME="Amazon Linux 2023 Kernel Cryptographic API"
+425d422
+< CONFIG_CRYPTO_JITTERENTROPY_MEMSIZE_2=y
+591c588
+< CONFIG_GCC_VERSION=130300
+---
+> CONFIG_GCC_VERSION=140200
+884c881
+< CONFIG_LD_VERSION=24200
+---
+> CONFIG_LD_VERSION=24400
+927d923
+< CONFIG_MICROVM=y
+1090c1086
+< CONFIG_PAHOLE_VERSION=125
+---
+> CONFIG_PAHOLE_VERSION=0
+1093d1088
+< CONFIG_PARAVIRT_GUEST_CLOCK=y
+1188a1184
+> CONFIG_RELR=y
+1205,1211c1201
+< CONFIG_RUSTC_HAS_COERCE_POINTEE=y
+< CONFIG_RUSTC_HAS_FILE_AS_C_STR=y
+< CONFIG_RUSTC_HAS_FILE_WITH_NUL=y
+< CONFIG_RUSTC_HAS_SPAN_FILE=y
+< CONFIG_RUSTC_HAS_SUSPICIOUS_RUNTIME_SYMBOL_DEFINITIONS=y
+< CONFIG_RUSTC_HAS_UNNECESSARY_TRANSMUTES=y
+< CONFIG_RUSTC_LLVM_VERSION=230101
+---
+> CONFIG_RUSTC_LLVM_VERSION=0
+1213c1203
+< CONFIG_RUSTC_VERSION=109901
+---
+> CONFIG_RUSTC_VERSION=0
+1244a1235
+> CONFIG_SECURITY_YAMA=y
+1329d1319
+< CONFIG_SYSGENID=y
+1363a1354
+> CONFIG_TOOLS_SUPPORT_RELR=y
+$ grep -E "^CONFIG_(SECURITY_YAMA|LSM|VSOCKETS_LOOPBACK|IKCONFIG)=" vmlinux.config; grep VSOCKETS_LOOPBACK vmlinux.config
+CONFIG_IKCONFIG=y
+CONFIG_SECURITY_YAMA=y
+CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,integrity,selinux,smack,tomoyo,apparmor,bpf"
+# CONFIG_VSOCKETS_LOOPBACK is not set

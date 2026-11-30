@@ -32,9 +32,10 @@ import (
 	"deskbox/internal/proto"
 )
 
-// Limits per microVM: on a VM shared with other workloads, 1 or 2 vCPUs and at most 1.5 GiB each.
+// Limits per microVM: on a VM shared with other workloads, 1 or 2 vCPUs and 128 MiB to 1.5 GiB each.
 const (
 	MaxVCPUs     = 2
+	MinMemoryMiB = 128
 	MaxMemoryMiB = 1536
 	// VMMOverheadMiB is what a Firecracker process may use besides its guest's memory, in its cgroup: the VMM itself
 	// and the host page cache its reads of the root image are charged for, which the kernel reclaims first.
@@ -102,8 +103,11 @@ func New(cfg Config) (*Runtime, error) {
 		return nil, fmt.Errorf("firecracker: %w", err)
 	}
 	// 0755 and 0644: the VMM reads the initrd as the sandbox's unprivileged uid. It holds nothing secret, only the
-	// guest binary every sandbox already runs.
+	// guest binary every sandbox already runs. Each mode is set again after the umask has had its say.
 	if err := os.MkdirAll(cfg.Dir, 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(cfg.Dir, 0o755); err != nil {
 		return nil, err
 	}
 	r := &Runtime{cfg: cfg, initrd: filepath.Join(cfg.Dir, "initrd.cpio"), vms: map[string]*vm{}}
@@ -113,6 +117,9 @@ func New(cfg Config) (*Runtime, error) {
 		return nil, err
 	}
 	err = writeInitrd(f, guest)
+	if err == nil {
+		err = f.Chmod(0o644)
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -140,17 +147,12 @@ func (r *Runtime) Start(ctx context.Context, id, bundle string, log io.Writer) e
 		return err
 	}
 	sock := filepath.Join(filepath.Dir(bundle), "sock")
-	boot, err := bootArgs(sb.Args, r.cfg.AllowExec)
+	boot, err := bootArgs(sb, r.cfg.AllowExec)
 	if err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(r.vmConfig(sb, sock, boot), "", "  ")
+	cfgPath, err := writeConfig(sock, r.vmConfig(sb, sock, boot))
 	if err != nil {
-		return err
-	}
-	// In the sock dir: the VMM runs as the sandbox's uid, which owns that dir and nothing else of the sandbox's.
-	cfgPath := filepath.Join(sock, cfgName)
-	if err := os.WriteFile(cfgPath, b, 0o644); err != nil {
 		return err
 	}
 	cg := filepath.Join(r.cfg.Cgroups, id)
@@ -169,6 +171,20 @@ func (r *Runtime) Start(ctx context.Context, id, bundle string, log io.Writer) e
 	r.vms[id] = v
 	r.mu.Unlock()
 	return v.up(ctx, filepath.Join(sock, udsName), 10*time.Second)
+}
+
+// writeConfig writes a VM's config into its sock dir, where the VMM can read it: it runs as the sandbox's uid, which
+// owns that dir and nothing else of the sandbox's. 0644 whatever the umask: the file is root's.
+func writeConfig(sock string, c vmConfig) (string, error) {
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(sock, cfgName)
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		return "", err
+	}
+	return p, os.Chmod(p, 0o644)
 }
 
 // up waits for Firecracker's vsock socket, which it makes after reading its config and before it starts the vCPUs.
@@ -320,8 +336,9 @@ func readBundle(path string) (sandbox, error) {
 		return sandbox{}, fmt.Errorf("firecracker: the bundle runs %q, not deskbox-guest", s.Process.Args)
 	case len(s.Linux.UIDMappings) == 0 || s.Linux.UIDMappings[0].ContainerID != 0 || s.Linux.UIDMappings[0].HostID == 0:
 		return sandbox{}, errors.New("firecracker: the bundle maps no unprivileged host uid range")
-	case r.Memory.Limit%(1<<20) != 0 || sb.MemMiB < 128 || sb.MemMiB > MaxMemoryMiB:
-		return sandbox{}, fmt.Errorf("firecracker: memory %d bytes: whole MiB, 128 to %d MiB", r.Memory.Limit, MaxMemoryMiB)
+	case r.Memory.Limit%(1<<20) != 0 || sb.MemMiB < MinMemoryMiB || sb.MemMiB > MaxMemoryMiB:
+		return sandbox{}, fmt.Errorf("firecracker: memory %d bytes: whole MiB, %d to %d MiB", r.Memory.Limit,
+			MinMemoryMiB, MaxMemoryMiB)
 	}
 	sb.Args = s.Process.Args[1:]
 	sb.HostUID = s.Linux.UIDMappings[0].HostID
@@ -333,10 +350,14 @@ func readBundle(path string) (sandbox, error) {
 // which the kernel hands to init.
 const kernelArgs = "console=ttyS0 reboot=k panic=1 quiet"
 
-// bootArgs is the kernel command line for a guest started with args. The kernel splits its command line at spaces and
-// treats quotes, so each argument must be printable ASCII with neither.
-func bootArgs(args []string, exec bool) (string, error) {
-	g := append([]string{"--microvm"}, args...)
+// bootArgs is the kernel command line for sandbox sb's guest: its arguments, and the limit its cgroup's pids.max
+// would be in a container, which the guest sets as the session user's RLIMIT_NPROC. The kernel splits its command
+// line at spaces and treats quotes, so each argument must be printable ASCII with neither.
+func bootArgs(sb sandbox, exec bool) (string, error) {
+	g := append([]string{"--microvm"}, sb.Args...)
+	if sb.Pids > 0 {
+		g = append(g, "--pids="+strconv.FormatInt(sb.Pids, 10))
+	}
 	if exec {
 		g = append(g, "--allow-exec")
 	}

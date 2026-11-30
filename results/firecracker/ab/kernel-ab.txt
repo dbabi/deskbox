@@ -1,0 +1,61 @@
+Guest kernel A/B, cold boots (deskboxd --pool 0, deskbox bench --n 5 --trace per round), interleaved: the PR's binaries
+(1eae1e2) with Firecracker's CI kernel against this branch's with the kernel image/build-kernel.sh made, both on the
+VM's kernel 6.12.118. The Mac's load was 30-53 throughout, against 9 in the PR's run, so only the arms' difference
+means anything here. Script: the loop below; spans from each trace's 10 boots (5 creates, 5 resets), p50 ms.
+
+$ for r in 1 2; do for arm in ci built; do <install that arm's deskboxd and guest>; deskboxd.sh start --runtime firecracker --pool 0 --kernel <its kernel>; deskbox bench --out ab --n 5 --label $arm-$r --trace; done; done
+== round 1, ci kernel (/var/lib/deskbox/images/vmlinux-ci-6.18.62), 2026-11-30T15:25:14Z load: 33.12 30.26 31.74
+2026/11/30 08:25:50 run 0: create 10383.9ms (page 10402ms) reset 9349.9ms (page 9356ms)
+2026/11/30 08:26:00 run 1: create 5648.3ms (page 5651ms) reset 3913.4ms (page 3916ms)
+2026/11/30 08:26:07 run 2: create 3358.7ms (page 3361ms) reset 4037.9ms (page 4044ms)
+2026/11/30 08:26:19 run 3: create 4070.8ms (page 4075ms) reset 6942.7ms (page 6958ms)
+2026/11/30 08:26:55 run 4: create 16563.4ms (page 16578ms) reset 19559.4ms (page 19499ms)
+== round 1, built kernel (/var/lib/deskbox/images/vmlinux), 2026-11-30T15:26:56Z load: 53.12 37.33 34.29
+2026/11/30 08:27:47 run 0: create 20175.9ms (page 20358ms) reset 12733.4ms (page 12890ms)
+2026/11/30 08:27:54 run 1: create 3137.4ms (page 3144ms) reset 4199.2ms (page 4206ms)
+2026/11/30 08:28:01 run 2: create 3502.6ms (page 3508ms) reset 3384.4ms (page 3388ms)
+2026/11/30 08:28:09 run 3: create 3360.0ms (page 3364ms) reset 3807.2ms (page 3814ms)
+2026/11/30 08:28:16 run 4: create 3353.3ms (page 3357ms) reset 3929.4ms (page 3932ms)
+== round 2, ci kernel (/var/lib/deskbox/images/vmlinux-ci-6.18.62), 2026-11-30T15:28:16Z load: 50.47 41.75 36.35
+2026/11/30 08:28:39 run 0: create 3493.8ms (page 3501ms) reset 3606.6ms (page 3612ms)
+2026/11/30 08:28:46 run 1: create 3436.9ms (page 3441ms) reset 3449.9ms (page 3451ms)
+2026/11/30 08:28:52 run 2: create 2442.9ms (page 2444ms) reset 3688.5ms (page 3691ms)
+2026/11/30 08:29:01 run 3: create 4553.5ms (page 4557ms) reset 4298.9ms (page 4304ms)
+2026/11/30 08:29:09 run 4: create 3763.8ms (page 3767ms) reset 4052.2ms (page 4056ms)
+== round 2, built kernel (/var/lib/deskbox/images/vmlinux), 2026-11-30T15:29:09Z load: 36.49 39.39 35.81
+2026/11/30 08:29:32 run 0: create 3879.4ms (page 3883ms) reset 3213.6ms (page 3216ms)
+2026/11/30 08:29:39 run 1: create 3423.3ms (page 3426ms) reset 3779.2ms (page 3785ms)
+2026/11/30 08:29:47 run 2: create 4014.1ms (page 4023ms) reset 3871.8ms (page 3873ms)
+2026/11/30 08:29:54 run 3: create 3258.3ms (page 3260ms) reset 3817.5ms (page 3824ms)
+2026/11/30 08:30:01 run 4: create 3661.9ms (page 3664ms) reset 2919.3ms (page 2930ms)
+== done 2026-11-30T15:30:02Z load: 30.52 37.34 35.26
+
+$ python3 -I spans.py ab/trace-{ci,built}-{1,2}.json   # kernel_init: runtime start returned to the guest's first span
+ab/trace-ci-1.json {'runtime_start': 4.1, 'kernel_init': 371.6, 'x_ready': 335.0, 'browser_window': 4521.5, 'devtools_attach': 328.0, 'guest_hello': 5830.4, 'navigate': 411.1, 'boot': 5835.7} n=10
+ab/trace-built-1.json {'runtime_start': 2.7, 'kernel_init': 244.2, 'x_ready': 283.5, 'browser_window': 2483.5, 'devtools_attach': 275.5, 'guest_hello': 3251.5, 'navigate': 361.1, 'boot': 3254.7} n=10
+ab/trace-ci-2.json {'runtime_start': 2.7, 'kernel_init': 251.1, 'x_ready': 319.0, 'browser_window': 2473.5, 'devtools_attach': 249.5, 'guest_hello': 3247.7, 'navigate': 390.5, 'boot': 3251.0} n=10
+ab/trace-built-2.json {'runtime_start': 2.8, 'kernel_init': 239.5, 'x_ready': 289.0, 'browser_window': 2502.0, 'devtools_attach': 260.0, 'guest_hello': 3301.0, 'navigate': 340.4, 'boot': 3305.0} n=10
+
+The spans above come from this script, run on the Mac (spans.py):
+
+    # Medians of a bench trace's boot spans: python3 -I spans.py trace.json...
+    import json, statistics, sys
+    
+    for path in sys.argv[1:]:
+        d = json.load(open(path))
+        vals = {}
+        for run in d["runs"]:
+            for g in run["generations"]:
+                sp = {s["name"]: s for s in g["spans"]}
+                if "runtime_start" not in sp or "x_ready" not in sp:
+                    continue
+                rs = sp["runtime_start"]
+                # kernel and init: from the runtime's return to the guest's start (x_ready's start minus its own wait)
+                guest0 = sp["x_ready"]["start_ms"]
+                vals.setdefault("runtime_start", []).append(rs["duration_ms"])
+                vals.setdefault("kernel_init", []).append(guest0 - (rs["start_ms"] + rs["duration_ms"]))
+                for n in ("x_ready", "browser_window", "devtools_attach", "guest_hello", "navigate"):
+                    if n in sp:
+                        vals.setdefault(n, []).append(sp[n]["duration_ms"])
+                vals.setdefault("boot", []).append(sp["boot"]["duration_ms"])
+        print(path, {k: round(statistics.median(v), 1) for k, v in vals.items()}, "n=%d" % len(vals.get("boot", [])))

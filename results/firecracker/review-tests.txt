@@ -1,0 +1,71 @@
+Linux-only tests from the review of #4, run in the deskbox VM (Debian 13, kernel 6.12.118+deb13-cloud-arm64) on
+2026-11-30. The test binaries are built on the Mac and run in the VM from /deskbox:
+  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c -o bin/linux/test/<pkg>.test ./<pkg>
+A mutation is the same tree with one line of the fix undone, built the same way.
+
+== TestPipeHostShutsDownFirst (cmd/deskbox-guest): the host shuts the egress conn down while the browser still writes
+
+-- the old close (`else { u.Close() }` whatever ended the copy), 5 runs:
+$ for i in 1 2 3 4 5; do guest-mut.test -test.count=1 -test.run TestPipeHostShutsDownFirst -test.v; done
+    microvm_test.go:160: the browser read 98304 of 212992 bytes, <nil> --- FAIL: TestPipeHostShutsDownFirst (0.63s)
+    microvm_test.go:160: the browser read 98304 of 212992 bytes, <nil> --- FAIL: TestPipeHostShutsDownFirst (0.64s)
+    microvm_test.go:160: the browser read 32768 of 212992 bytes, <nil> --- FAIL: TestPipeHostShutsDownFirst (0.11s)
+    microvm_test.go:160: the browser read 32768 of 212992 bytes, read tcp 127.0.0.1:45856->127.0.0.1:39855: read: connection reset by peer --- FAIL: TestPipeHostShutsDownFirst (0.10s)
+    microvm_test.go:160: the browser read 64640 of 212992 bytes, read tcp 127.0.0.1:45286->127.0.0.1:44919: read: connection reset by peer --- FAIL: TestPipeHostShutsDownFirst (0.21s)
+
+-- the first version of the fix: no close after a failed write, but no reading of the browser's side either, 5 runs
+   (4 KiB TCP buffers then, so a run took 4.4 s):
+$ for i in 1 2 3 4 5; do deskbox-guest.test -test.count=1 -test.run TestPipeHostShutsDownFirst -test.v; done
+    microvm_test.go:160: the browser read 196608 of 212992 bytes, read tcp 127.0.0.1:58214->127.0.0.1:44433: read: connection reset by peer
+--- FAIL: TestPipeHostShutsDownFirst (4.40s)
+    microvm_test.go:160: the browser read 196608 of 212992 bytes, read tcp 127.0.0.1:41656->127.0.0.1:41517: read: connection reset by peer
+--- FAIL: TestPipeHostShutsDownFirst (3.98s)
+--- PASS: TestPipeHostShutsDownFirst (4.40s)
+--- PASS: TestPipeHostShutsDownFirst (4.39s)
+--- PASS: TestPipeHostShutsDownFirst (4.62s)
+
+-- this tree (after a failed write the forwarder keeps reading the browser's side until it ends), 10 runs:
+$ for i in $(seq 10); do deskbox-guest.test -test.count=1 -test.run TestPipe -test.v; done
+--- PASS: TestPipeHostShutsDownFirst (1.27s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.26s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.27s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.26s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.26s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.27s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.27s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.26s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.27s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestPipeHostShutsDownFirst (1.26s) --- PASS: TestPipeWithoutHalfClose (0.00s)
+
+== vsock (internal/vsock) and the guest's exec port (TestServeExecHostOnly), without and with the local transport
+   The VM has the virtio guest-to-host transport loaded (Lima's vsock to the Mac), so without vsock_loopback a dial
+   of CID 1 would go to the Mac: each test binds CID 1 first, which fails there, and skips before any dial.
+$ lsmod | grep vsock_loopback
+(not loaded)
+$ vsock.test -test.run "Loopback|AcceptAfterClose|ServeExecHostOnly" -test.v
+    vsock_linux_test.go:27: no local vsock transport: vsock: bind 1:52391: cannot assign requested address
+--- SKIP: TestLoopback (0.00s)
+    vsock_linux_test.go:72: no local vsock transport: vsock: bind 1:52392: cannot assign requested address
+--- SKIP: TestAcceptAfterClose (0.00s)
+PASS
+$ deskbox-guest.test -test.run "Loopback|AcceptAfterClose|ServeExecHostOnly" -test.v
+    microvm_test.go:176: no local vsock transport: vsock: bind 1:52393: cannot assign requested address
+--- SKIP: TestServeExecHostOnly (0.00s)
+PASS
+$ sudo modprobe vsock_loopback
+vsock_loopback         12288  0
+vmw_vsock_virtio_transport_common    61440  2 vsock_loopback,vmw_vsock_virtio_transport
+vsock                  57344  11 vmw_vsock_virtio_transport_common,vsock_loopback,vmw_vsock_virtio_transport
+$ vsock.test -test.run "Loopback|AcceptAfterClose|ServeExecHostOnly" -test.v
+--- PASS: TestLoopback (0.02s)
+--- PASS: TestAcceptAfterClose (0.02s)
+PASS
+$ deskbox-guest.test -test.run "Loopback|AcceptAfterClose|ServeExecHostOnly" -test.v
+--- PASS: TestServeExecHostOnly (0.00s)
+PASS
+$ sudo modprobe -r vsock_loopback
+(not loaded)
+$ sudo modprobe vsock_loopback  # the exec port without its CID check (mutation)
+    microvm_test.go:191: a peer on CID 1: {Output:[99 104 100 105 114 32 47 104 111 109 101 47 100 101 115 107 58 32 110 111 32 115 117 99 104 32 102 105 108 101 32 111 114 32 100 105 114 101 99 116 1
+--- FAIL: TestServeExecHostOnly (0.00s)
+(not loaded)

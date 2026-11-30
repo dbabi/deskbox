@@ -1,0 +1,43 @@
+deskboxd --runtime firecracker started under umask 077, as a systemd unit with UMask=0077 would start it, in the
+deskbox VM on 2026-11-30: first the PR's binaries (1eae1e2, with Firecracker's CI kernel, since their guest sets no
+Yama scope), then this branch's. Each starts from an empty /run/deskbox, so every dir deskboxd needs is made under the
+umask. The script, run on the Mac from the repo:
+
+  for arm in old new; do
+    <install that arm's deskboxd and deskbox-guest in bin/linux/>
+    limactl shell deskbox -- sudo sh -c '/deskbox/vm/deskboxd.sh stop; rm -rf /run/deskbox'
+    limactl shell deskbox -- sudo sh -c 'umask 077; /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 1 [--kernel=...]'
+    <wait up to 30 s for /healthz to say "warm":1>; <the modes>; <deskboxd's log since this start>
+    limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+  done
+
+== old binaries (1eae1e2: 1eae1e2), 2026-11-30T15:35:29Z
+$ sudo sh -c 'umask 077; /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 1 --kernel=/var/lib/deskbox/images/vmlinux-ci-6.18.62'
+pool not warm after 30 s
+$ ls -ld /run/deskbox /run/deskbox/s /run/deskbox/s/dbx-* /run/deskbox/s/dbx-*/sock /run/deskbox/firecracker;
+  ls -l /run/deskbox/firecracker/initrd.cpio /run/deskbox/s/dbx-*/sock/vm.json
+drwx------ 4 root root 80 Nov 30 08:35 /run/deskbox
+drwx------ 2 root root 60 Nov 30 08:35 /run/deskbox/firecracker
+drwx------ 2 root root 40 Nov 30 08:36 /run/deskbox/s
+ls: cannot access '/run/deskbox/s/dbx-*': No such file or directory
+ls: cannot access '/run/deskbox/s/dbx-*/sock': No such file or directory
+-rw------- 1 root root 6639636 Nov 30 08:35 /run/deskbox/firecracker/initrd.cpio
+ls: cannot access '/run/deskbox/s/dbx-*/sock/vm.json': No such file or directory
+$ grep -E 'boot|firecracker|vsock' /var/log/deskboxd.log | tail -3   # deskboxd's log since this start
+2026/11/30 08:36:11.859124 pool: boot: firecracker exited before its vsock was up: signal: aborted: 2026-11-30T08:36:11.858754115 [dbx-f53d3f1e5046:main] Firecracker panicked at src/firecracker/src/main.rs:390:20:
+2026/11/30 08:36:13.862837 pool: boot: firecracker exited before its vsock was up: signal: aborted: 2026-11-30T08:36:13.862160440 [dbx-59d060b144d4:main] Firecracker panicked at src/firecracker/src/main.rs:390:20:
+2026/11/30 08:36:15.865944 pool: boot: firecracker exited before its vsock was up: signal: aborted: 2026-11-30T08:36:15.865439423 [dbx-055ea10cbfa2:main] Firecracker panicked at src/firecracker/src/main.rs:390:20:
+== new binaries (1eae1e2 and this branch's changes), 2026-11-30T15:36:17Z
+$ sudo sh -c 'umask 077; /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 1 '
+pool warm
+$ ls -ld /run/deskbox /run/deskbox/s /run/deskbox/s/dbx-* /run/deskbox/s/dbx-*/sock /run/deskbox/firecracker;
+  ls -l /run/deskbox/firecracker/initrd.cpio /run/deskbox/s/dbx-*/sock/vm.json
+drwx--x--x 4 root    root     80 Nov 30 08:36 /run/deskbox
+drwxr-xr-x 2 root    root     60 Nov 30 08:36 /run/deskbox/firecracker
+drwx--x--x 3 root    root     60 Nov 30 08:36 /run/deskbox/s
+drwx--x--x 4 root    root    100 Nov 30 08:36 /run/deskbox/s/dbx-18307015ff0f
+drwx------ 2 1049576 1049576 120 Nov 30 08:36 /run/deskbox/s/dbx-18307015ff0f/sock
+-rw-r--r-- 1 root root 6641576 Nov 30 08:36 /run/deskbox/firecracker/initrd.cpio
+-rw-r--r-- 1 root root    1191 Nov 30 08:36 /run/deskbox/s/dbx-18307015ff0f/sock/vm.json
+$ grep -E 'boot|firecracker|vsock' /var/log/deskboxd.log | tail -3   # deskboxd's log since this start
+2026/11/30 08:36:18.016858 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0

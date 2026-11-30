@@ -170,6 +170,17 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 		res = sh("cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes")
 		r.add("memory limit is 1 GiB", res.Output == "1073741824", res)
 	}
+	if fc {
+		// A container's pids limit is its cgroup's, which the runtime sets. A microVM's cgroup holds only the VMM, so
+		// the guest sets the session user's RLIMIT_NPROC instead: that user owns every task of the sandbox.
+		res = sh("grep '^Max processes' /proc/self/limits")
+		r.add("pids limit is 1024: the session user's RLIMIT_NPROC", strings.Join(strings.Fields(res.Output), " ") ==
+			"Max processes 1024 1024 processes", res)
+	}
+	// Scope 1: the VM's kernel has it for runc and crun (DECISIONS.md 21), gVisor has it of its own, and a microVM's
+	// guest sets it in its kernel.
+	res = sh("cat /proc/sys/kernel/yama/ptrace_scope")
+	r.add("ptrace: Yama scope 1, so a process may trace only its own descendants", res.Output == "1", res)
 
 	if probes {
 		if err := runProbes(ctx, c, id, out, r); err != nil {

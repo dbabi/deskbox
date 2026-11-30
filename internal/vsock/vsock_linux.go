@@ -12,8 +12,14 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Host is the host's context id, the one every guest dials (VMADDR_CID_HOST). The ports are in internal/proto.
-const Host = unix.VMADDR_CID_HOST
+// Context ids. Host is the one every guest dials (VMADDR_CID_HOST); the ports are in internal/proto. A listener on
+// Any takes peers from every transport the kernel has. Local is the kernel's own loopback transport (vsock_loopback):
+// binding it fails where that transport is absent, so a test can know it would reach nothing outside this kernel.
+const (
+	Host  = unix.VMADDR_CID_HOST
+	Any   = unix.VMADDR_CID_ANY
+	Local = unix.VMADDR_CID_LOCAL
+)
 
 // Addr is a vsock address.
 type Addr struct {
@@ -74,18 +80,18 @@ func conn(fd int, remote Addr) (*Conn, error) {
 type Listener struct {
 	f    *os.File
 	rc   syscall.RawConn
-	port uint32
+	addr Addr
 }
 
-// Listen listens on port, for any peer.
-func Listen(port uint32) (*Listener, error) {
+// Listen listens on port of cid: Any for every peer, or a context id of this kernel's own.
+func Listen(cid, port uint32) (*Listener, error) {
 	fd, err := unix.Socket(unix.AF_VSOCK, unix.SOCK_STREAM|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, 0)
 	if err != nil {
 		return nil, fmt.Errorf("vsock: socket: %w", err)
 	}
-	if err := unix.Bind(fd, &unix.SockaddrVM{CID: unix.VMADDR_CID_ANY, Port: port}); err != nil {
+	if err := unix.Bind(fd, &unix.SockaddrVM{CID: cid, Port: port}); err != nil {
 		unix.Close(fd)
-		return nil, fmt.Errorf("vsock: bind %d: %w", port, err)
+		return nil, fmt.Errorf("vsock: bind %d:%d: %w", cid, port, err)
 	}
 	if err := unix.Listen(fd, 16); err != nil {
 		unix.Close(fd)
@@ -97,7 +103,7 @@ func Listen(port uint32) (*Listener, error) {
 		f.Close()
 		return nil, err
 	}
-	return &Listener{f: f, rc: rc, port: port}, nil
+	return &Listener{f: f, rc: rc, addr: Addr{cid, port}}, nil
 }
 
 // Accept waits for the next connection. The peer's context id is in RemoteAddr: a caller decides whom it serves.
@@ -113,7 +119,7 @@ func (l *Listener) Accept() (*Conn, error) {
 		err = aerr
 	}
 	if err != nil {
-		return nil, fmt.Errorf("vsock: accept %d: %w", l.port, err)
+		return nil, fmt.Errorf("vsock: accept %v: %w", l.addr, err)
 	}
 	remote := Addr{}
 	if vm, ok := sa.(*unix.SockaddrVM); ok {
@@ -126,7 +132,7 @@ func (l *Listener) Accept() (*Conn, error) {
 func (l *Listener) Close() error { return l.f.Close() }
 
 // Addr is the listener's address.
-func (l *Listener) Addr() net.Addr { return Addr{unix.VMADDR_CID_ANY, l.port} }
+func (l *Listener) Addr() net.Addr { return l.addr }
 
 // A Conn is a net.Conn, so the guest's code takes either transport.
 var _ net.Conn = (*Conn)(nil)

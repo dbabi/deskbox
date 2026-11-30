@@ -576,8 +576,12 @@ are a container's, and the microVM does not use them.
 What boots:
 
 - Firecracker v1.18.0, the release binary, checked against its published sha256 (`vm/provision.sh`).
-- The guest kernel that the release's `docs/getting-started.md` names: the newest aarch64 vmlinux (6.18.62) in
-  Firecracker's newest CI artifact set. The CI publishes no checksum, so provision pins its sha256.
+- A guest kernel deskbox builds in the VM (`image/build-kernel.sh`; 462 s to provision, the download included):
+  Linux 6.18.62 from kernel.org, checked against the sha256 in kernel.org's signed `sha256sums.asc`, as an
+  uncompressed arm64 Image. Its config is that of the kernel the release's `docs/getting-started.md` names,
+  Firecracker's CI build of 6.18.62, kept in the repo (`image/kernel/firecracker-ci-aarch64-6.18.62.config`), with
+  deskbox's options on top (`image/kernel/deskbox.config`: Yama). The build fails if one of deskbox's options does not
+  survive olddefconfig, and provision builds again whenever the script or a config changes.
 - An initrd that deskboxd writes at start from the installed deskbox-guest: /init, /dev/console and a mount point,
   in the kernel's newc cpio format. A changed guest needs no image rebuild.
 - The shared rootfs as an ext4 image (`image/build-ext4.sh`: `mkfs.ext4 -d`, no journal; 4.2 s for 1.07 GB), on a
@@ -587,8 +591,10 @@ The guest as init. With `--microvm`, deskbox-guest is the kernel's PID 1, as roo
 nodev) and the kernel's devtmpfs for /dev. Then it mounts everything else the container spec mounts, from one table
 (`oci.Mounts`): proc, devpts, /dev/shm, mqueue, a read-only sysfs and the five tmpfs dirs, but not the cgroup view.
 It bind-mounts itself read-only where exec'd probes look for it, and switches root as switch_root does: `MS_MOVE` and
-chroot, since an initramfs can't be pivoted away. It sets the host name, brings up loopback, and sets the spec's
-open-file limit and environment. Then it drops, on every thread:
+chroot, since an initramfs can't be pivoted away. It sets the host name, brings up loopback, and sets Yama's ptrace
+scope to 1, as the VM has it for containers (21); a kernel without Yama fails the boot. It sets the spec's open-file
+limit and environment, and the spec's pids limit as RLIMIT_NPROC, which the runtime passes as `--pids`. Then it
+drops, on every thread:
 
 1. every capability from the bounding set,
 2. the groups, then gid and uid 1000,
@@ -602,23 +608,29 @@ port P to the Unix socket `<uds_path>_P`, so this runtime names deskboxd's liste
 `<sock dir>/v.sock_1024` for ctl and `v.sock_1025` for egress. The guest dials CID 2 on those ports instead of
 `ctl.sock` and `egress.sock`. The protocol and the proxy are unchanged. Firecracker does not pass a guest's half-close
 on to the host's socket (`results/firecracker/vsock-halfclose.txt`). So when the browser is done sending, the guest's
-forwarder closes the egress connection whole.
+forwarder closes the egress connection whole. It does not when its write to the host failed: Firecracker turns the
+host's half-close into a shutdown of both ways, and what the host sent before it is still to be read and passed on.
+The forwarder then keeps reading the browser's side until it ends, since closing a TCP connection over unread bytes
+is a reset, which drops what is still on its way to the browser.
 
 Exec, for `deskbox verify`. The guest listens on vsock port 1026 only when deskboxd runs with `--allow-exec`, and
-answers only CID 2. It runs each command as its child, so under its uid, limits and filter. deskboxd reaches it
-through Firecracker's host socket (`CONNECT 1026`) and reads at most 4 MiB back.
+answers only CID 2. It runs each command as its child, so under its uid, limits and filter, and its reaper waits while
+the command runs. A command's run ends at most 1 s after the command does, even if a child it left behind still holds
+its output, so neither the reaper nor the next exec waits on such a child. deskboxd reaches it through Firecracker's
+host socket (`CONNECT 1026`) and reads at most 4 MiB back.
 
 The VMM on the host. Each Firecracker process:
 
 - runs as the sandbox's unprivileged host uid (the one its container's session user would map to), with /dev/kvm's
-  group;
+  group, which deskboxd refuses if it is root's or can't open the device read-write;
 - starts inside the sandbox's cgroup (`CLONE_INTO_CGROUP`), with the spec's limits: memory (the guest's plus 128 MiB),
   pids, CPU weight and cap, so the pool's low weight (23) and `--cpus` (20) work unchanged;
 - runs in a network namespace that has only lo, under Firecracker's own seccomp filters;
 - dies with deskboxd (Pdeathsig).
 
 It is not jailed: there is no chroot or mount namespace, so it sees the VM's files as its uid does
-(`results/firecracker/vmm.txt`).
+(`results/firecracker/vmm.txt`). What it must pass or read, deskboxd makes with explicit modes, whatever its umask:
+the state dirs and the sandbox's dir 0711, the initrd's dir 0755, the initrd and `vm.json` 0644.
 
 Why:
 
@@ -632,27 +644,44 @@ Why:
   says so, else the default, ENOSYS. The mount calls are left out: the profile allows them, and the kernel's
   capability check refuses them, in a container and in a microVM alike. Compiling the container's allowlist to BPF
   would need a syscall table per architecture and libseccomp's rule semantics.
-- **PID 1 stays non-dumpable.** The change of uid leaves it so. Firecracker's CI kernel has no Yama, so this, not
-  ptrace_scope (21), keeps the session user from ptrace of PID 1 and from its /proc files, its DevTools pipe ends
-  among them. verify therefore reads /proc/cmdline in place of PID 1's environment: in a microVM that environment is
-  the kernel's, made from the boot command line.
+- **A kernel of deskbox's own, with Yama.** Firecracker's CI kernel has no Yama, so in a microVM a renderer could
+  ptrace the browser process, which is dumpable and the same uid; ptrace scope 1 refuses that in a container (21).
+  The config stays Firecracker's, so the kernel has what Firecracker tests. The source is kernel.org's, pinned by
+  the hash kernel.org signs. The CI kernel instead comes from Amazon Linux's tree with Firecracker's patches, so
+  olddefconfig drops the nine options only that tree has: four for its FIPS crypto module, SYSGENID, MICROVM,
+  PARAVIRT_GUEST_CLOCK, ARCH_MEMORY_PROBE and a jitterentropy memory size (`results/firecracker/kernel.txt`). SYSGENID
+  is a VM generation id for clones, which clone hygiene (#16) may want back.
+- **PID 1 is non-dumpable too.** The change of uid leaves it so, which keeps the session user from its /proc files,
+  its DevTools pipe ends among them, even without Yama. verify therefore reads /proc/cmdline in place of PID 1's
+  environment: in a microVM that environment is the kernel's, made from the boot command line.
+- **RLIMIT_NPROC for the pids limit.** A container's cgroup counts the sandbox's tasks; the VMM's cgroup counts only
+  Firecracker's threads. The session user owns every task in the microVM, so a per-user limit counts the same tasks,
+  and a fork bomb stops at 1024 as in a container.
 - **quiet** on the kernel command line: each console byte is an MMIO exit through the nested hypervisor. Without it,
   the kernel's part of a cold boot was 1906 ms p50 (N=5 runs, `results/firecracker/ab/`); with it, 169 ms (N=10, the
   full run).
 - **2 vCPUs** by default: a cold boot took 2103 ms p50 with 1 (N=5, `ab/`) and 1812 ms with 2 (N=10).
-- **1024 MiB per microVM by default, `--max` 3.** The cap is 1536 MiB. deskboxd refuses a setup whose sessions and
-  pool, each at its full memory plus its VMM's, would leave the machine under 1 GiB: four sessions and a pool of one
-  need 5760 MiB of the VM's 5927. A booted microVM holds 533-551 MiB, but it keeps any guest memory it touches.
+- **1024 MiB per microVM by default, `--max` 3.** The range is 128 to 1536 MiB. deskboxd refuses a setup whose
+  sessions and pool, each at its full memory plus its VMM's, would leave the machine under 1 GiB: four sessions and a
+  pool of one need 5760 MiB of the VM's 5927. A booted microVM holds 533-551 MiB, but it keeps any guest memory it
+  touches. It also refuses what would make that sum wrong or fail every boot: `--max 0`, which the session manager
+  takes as 8, a negative pool, and a size outside the range.
 - **No refill delay.** Warm resets showed none of gVisor's contention (p95 282 ms, the slowest of 10).
 
 verify is runtime-aware where a VM differs (as in 13), and `/healthz` names the runtime. The user-namespace check
 becomes "a kernel of its own": the first user namespace's identity map, and a boot with `--microvm`. The memory check
-reads the VM's MemTotal (1007112 kB of 1 GiB). The rootfs check also reads the drive's ro flag.
+reads the VM's MemTotal (1007304 kB of 1 GiB). The rootfs check also reads the drive's ro flag. Two checks are new:
+Yama scope 1 on every runtime, and for a microVM the pids limit as the session user's RLIMIT_NPROC. A container's
+pids limit stays its runtime's: gVisor's own cgroup view shows none, since runsc puts the limit on the sandbox's host
+cgroup.
 
-In the VM, with N=10, demo passes 17/17 and verify 25/25, and every process in a sandbox cgroup is a VMM running as
+In the VM, with N=10, demo passes 17/17 and verify 27/27, and every process in a sandbox cgroup is a VMM running as
 an unprivileged uid. All 23 probes are refused as expected, 21 by the errno a runc sandbox gets; the other two by
 the kernel's own checks: AF_PACKET wants a capability (a container's filter has no such family), and /proc/kcore is
-root's (a container masks it). A cold boot is 1812 ms p50: 2 ms of Firecracker, 169 ms of kernel and init, X ready
-168 ms later, chromium's window 1366 ms after that, and 135 ms of DevTools attach. A warm reset reaches the page
-request in 229 ms p50, 282 p95, all of it navigate: a fresh chromium's first navigate takes 225 ms in a microVM, and a
-later one 10 ms (`results/firecracker/demo/trace.jsonl`).
+root's (a container masks it). On the branch's first run, at a Mac load of 9 and on the CI kernel, a cold boot was
+1812 ms p50: 2 ms of Firecracker, 169 ms of kernel and init, X ready 168 ms later, chromium's window 1366 ms after
+that, and 135 ms of DevTools attach. A warm reset reached the page request in 229 ms p50, 282 p95, all of it
+navigate: a fresh chromium's first navigate took 225 ms in a microVM, and a later one 10 ms. The run with the
+review's fixes and deskbox's kernel was at a load of 21-33: a cold boot 2955 ms p50 (219 ms of kernel and init) and a
+warm reset to the page 356 ms. An A/B that alternated the two kernels under one load showed no cost from deskbox's
+(kernel and init 240-244 ms p50 against 251-372; `results/firecracker/ab/kernel-ab.txt`).

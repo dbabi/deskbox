@@ -1,0 +1,33 @@
+The first N=10 run of hack/e2e.sh firecracker on this branch, 2026-11-30, at a Mac load of 34-41 (other workflows' VMs
+and builds), ended in its cold bench: Apple's Virtualization framework stopped the deskbox Lima VM. The VM's own kernel was
+6.12.118, newer than the 6.12.115 of #4's run (an unattended upgrade at 06:09). The rerun, e2e.txt, passed; the VM has
+not stopped again in the runs since (the kernel A/B in ab/kernel-ab.txt, regression/, umask.txt).
+
+$ grep -E "^==|run [0-9]:|EOF" e2e log   # the failed run
+== 2026-11-30T15:15:13Z load: 38.56 41.33 36.03
+== firecracker: demo and isolation checks
+== firecracker: timings, warm pool
+2026/11/30 08:15:50 run 0: create 355.2ms (page 358ms) reset 442.0ms (page 446ms)
+2026/11/30 08:15:58 run 1: create 561.9ms (page 565ms) reset 428.0ms (page 431ms)
+2026/11/30 08:16:04 run 2: create 306.3ms (page 310ms) reset 435.0ms (page 438ms)
+2026/11/30 08:16:12 run 3: create 352.4ms (page 355ms) reset 492.6ms (page 499ms)
+2026/11/30 08:16:18 run 4: create 363.6ms (page 367ms) reset 179.7ms (page 187ms)
+2026/11/30 08:16:26 run 5: create 363.6ms (page 367ms) reset 329.3ms (page 331ms)
+2026/11/30 08:16:32 run 6: create 297.9ms (page 300ms) reset 419.1ms (page 421ms)
+2026/11/30 08:16:38 run 7: create 356.6ms (page 360ms) reset 345.6ms (page 355ms)
+2026/11/30 08:16:45 run 8: create 313.2ms (page 315ms) reset 214.1ms (page 218ms)
+2026/11/30 08:16:51 run 9: create 386.7ms (page 389ms) reset 326.0ms (page 333ms)
+== firecracker: timings, no pool (cold)
+2026/11/30 08:17:17 run 0: create 3371.5ms (page 3376ms) reset 3676.9ms (page 3680ms)
+2026/11/30 08:17:26 run 1: create 3651.7ms (page 3655ms) reset 5142.4ms (page 5156ms)
+2026/11/30 08:17:34 run 2: create 4063.3ms (page 4065ms) reset 3687.0ms (page 3689ms)
+2026/11/30 08:17:41 run 3: create 3415.9ms (page 3426ms) reset 3698.1ms (page 3705ms)
+2026/11/30 08:17:48 run 4: create 3595.0ms (page 3598ms) reset 3498.7ms (page 3501ms)
+2026/11/30 08:17:55 run 5: create 3329.9ms (page 3332ms) reset 3643.2ms (page 3645ms)
+2026/11/30 08:18:02 run 6: create 3420.5ms (page 3422ms) reset 3233.2ms (page 3235ms)
+2026/11/30 08:18:10 run 7: create 3547.7ms (page 3549ms) reset 3670.9ms (page 3673ms)
+2026/11/30 08:18:14 Post "http://127.0.0.1:18170/v1/sessions/s-12629ee25b6129f3/reset": EOF
+== 2026-11-30T15:18:14Z load: 25.49 34.51 34.25 exit 1
+
+$ grep -n "vm state change" ~/.lima/deskbox/ha.stderr.log   # the Lima host agent, on the Mac, read before the restart
+423:{"level":"debug","msg":"[VZ] - vm state change: `VirtualMachineStateError`","time":"2026-11-30T08:18:13-07:00"}

@@ -30,11 +30,15 @@ import (
 // boundary, so there are no namespaces, but the sandbox's processes get the same mounts, identity, limits and
 // refusals they get in a container.
 const (
-	rootDev = "/dev/vda" // the read-only root image, Firecracker's first drive
-	newRoot = "/newroot"
+	rootDev     = "/dev/vda" // the read-only root image, Firecracker's first drive
+	newRoot     = "/newroot"
+	ptraceScope = "/proc/sys/kernel/yama/ptrace_scope"
 )
 
-func microVM() error {
+// microVM sets the VM up and drops to the session user. pids is the bundle's pids limit, 0 for none: in a container
+// it is the cgroup's pids.max; here it is RLIMIT_NPROC, which counts the tasks of the session user, who owns every
+// task of the sandbox.
+func microVM(pids uint64) error {
 	if os.Getpid() != 1 || os.Getuid() != 0 {
 		return errors.New("--microvm is for a microVM's init: PID 1, as root")
 	}
@@ -49,8 +53,18 @@ func microVM() error {
 	if err := loopbackUp(); err != nil {
 		return err
 	}
+	// Yama's scope 1, as the VM gives containers (DECISIONS.md 21): a process may trace only its own descendants, so a
+	// renderer can't attach to the browser, nor anything to PID 1. A kernel without Yama fails the boot.
+	if err := os.WriteFile(ptraceScope, []byte("1"), 0); err != nil {
+		return fmt.Errorf("yama: %w", err)
+	}
 	if err := unix.Setrlimit(unix.RLIMIT_NOFILE, &unix.Rlimit{Cur: oci.NoFile, Max: oci.NoFile}); err != nil {
 		return err
+	}
+	if pids > 0 {
+		if err := unix.Setrlimit(unix.RLIMIT_NPROC, &unix.Rlimit{Cur: pids, Max: pids}); err != nil {
+			return err
+		}
 	}
 	os.Clearenv()
 	for _, kv := range oci.Env {
@@ -172,8 +186,7 @@ func loopbackUp() error {
 // dropPrivileges makes every thread of this process the session user with no capability and no way to gain one, under
 // the guest's seccomp filter: what a container's PID 1 starts with. Bounding-set drops need CAP_SETPCAP, so they come
 // first; the change of uid clears the other sets and makes the process non-dumpable, which keeps other processes of
-// the session user from ptrace and from its /proc files. No Yama in Firecracker's guest kernel restricts ptrace, as
-// ptrace_scope 1 does for containers in the VM (DECISIONS.md 21).
+// the session user from its /proc files, and from ptrace of it even without Yama.
 func dropPrivileges() error {
 	b, err := os.ReadFile("/proc/sys/kernel/cap_last_cap")
 	if err != nil {
@@ -238,7 +251,8 @@ func checkDropped(status string) error {
 // Exec, for the isolation checks: the host asks over the guest's exec port, as runc exec does for a container.
 const (
 	execWait   = 30 * time.Second
-	execOutput = 1 << 20 // kept of a command's output; the rest is read and dropped
+	execOrphan = time.Second // how long a command's output may stay open after it has exited
+	execOutput = 1 << 20     // kept of a command's output; the rest is read and dropped
 )
 
 // serveExec runs each command the host sends on the exec port, one per connection. Only the host may ask, whatever
@@ -267,13 +281,14 @@ func serveExec(l *vsock.Listener) {
 }
 
 // runExec runs argv in dir as this process's child, so with its identity, limits, filter and environment. The reaper
-// waits while it runs, or it could take the exit status first.
+// waits while it runs, or it could take the exit status first. So Run must end when the command does: a child it
+// leaves behind holding its output gets execOrphan to finish, then the pipe is closed on it.
 func runExec(dir string, argv []string) proto.ExecResult {
 	ctx, cancel := context.WithTimeout(context.Background(), execWait)
 	defer cancel()
 	out := &capped{max: execOutput}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Stdout, cmd.Stderr, cmd.Dir = out, out, dir
+	cmd.Stdout, cmd.Stderr, cmd.Dir, cmd.WaitDelay = out, out, dir, execOrphan
 	reaping.RLock()
 	err := cmd.Run()
 	reaping.RUnlock()
@@ -285,6 +300,8 @@ func runExec(dir string, argv []string) proto.ExecResult {
 		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 			res.ExitCode = 128 + int(ws.Signal()) // as a shell reports a command killed by a signal
 		}
+	case errors.Is(err, exec.ErrWaitDelay):
+		// The command exited 0; what a child it left behind wrote after execOrphan is not in the output.
 	case err != nil:
 		res.ExitCode, res.Output = 127, []byte(err.Error())
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -53,8 +54,8 @@ func TestReadBundle(t *testing.T) {
 		sb.Shares != want.Shares || sb.Quota != want.Quota || sb.Period != want.Period || sb.HostUID != want.HostUID {
 		t.Errorf("got %+v, want %+v", sb, want)
 	}
-	// Too much memory for a microVM on a shared VM, or not whole MiB.
-	for _, mem := range []int64{(MaxMemoryMiB + 1) << 20, 64 << 20, 1<<30 + 1} {
+	// Too much memory for a microVM on a shared VM, too little to boot, or not whole MiB.
+	for _, mem := range []int64{(MaxMemoryMiB + 1) << 20, (MinMemoryMiB - 1) << 20, 1<<30 + 1} {
 		if _, err := readBundle(bundle(t, oci.Options{MemoryBytes: mem, Pids: 1})); err == nil {
 			t.Errorf("memory %d accepted", mem)
 		}
@@ -62,23 +63,23 @@ func TestReadBundle(t *testing.T) {
 }
 
 func TestBootArgs(t *testing.T) {
-	got, err := bootArgs([]string{"--width=1280", "--ca=QUJD+/9=="}, true)
+	got, err := bootArgs(sandbox{Args: []string{"--width=1280", "--ca=QUJD+/9=="}, Pids: 1024}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := kernelArgs + " -- --microvm --width=1280 --ca=QUJD+/9== --allow-exec"; got != want {
+	if want := kernelArgs + " -- --microvm --width=1280 --ca=QUJD+/9== --pids=1024 --allow-exec"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got, _ := bootArgs(nil, false); strings.Contains(got, "allow-exec") {
-		t.Errorf("exec port opened: %q", got)
+	if got, _ := bootArgs(sandbox{}, false); strings.Contains(got, "allow-exec") || strings.Contains(got, "pids") {
+		t.Errorf("exec port opened or a pids limit with none in the bundle: %q", got)
 	}
 	// Each of these would split, quote or reach past one argument on the kernel's command line.
 	for _, a := range []string{"", "a b", "a\tb", "a\nb", `a"b`, "é", "a\x00b"} {
-		if _, err := bootArgs([]string{a}, false); err == nil {
+		if _, err := bootArgs(sandbox{Args: []string{a}}, false); err == nil {
 			t.Errorf("%q accepted", a)
 		}
 	}
-	if _, err := bootArgs([]string{"--ca=" + strings.Repeat("A", maxCmdline)}, false); err == nil {
+	if _, err := bootArgs(sandbox{Args: []string{"--ca=" + strings.Repeat("A", maxCmdline)}}, false); err == nil {
 		t.Error("an over-long command line accepted")
 	}
 }
@@ -279,7 +280,15 @@ type rw struct {
 func (x *rw) Read(b []byte) (int, error)  { return x.r.Read(b) }
 func (x *rw) Write(b []byte) (int, error) { return x.w.Write(b) }
 
+// umask sets the process's umask for the rest of the test, as a systemd unit's UMask=0077 would set deskboxd's.
+func umask(t *testing.T, mask int) {
+	old := syscall.Umask(mask)
+	t.Cleanup(func() { syscall.Umask(old) })
+}
+
+// What the VMM reads as the sandbox's unprivileged uid keeps its modes under a umask that would take them away.
 func TestNew(t *testing.T) {
+	umask(t, 0o077)
 	dir := t.TempDir()
 	for _, f := range []string{"fc", "k", "img", "guest"} {
 		os.WriteFile(filepath.Join(dir, f), []byte(f), 0o644)
@@ -292,6 +301,13 @@ func TestNew(t *testing.T) {
 	}
 	if fi, err := os.Stat(r.initrd); err != nil || fi.Mode().Perm() != 0o644 {
 		t.Errorf("initrd %v %v: the VMM reads it as an unprivileged uid", fi, err)
+	}
+	if fi, err := os.Stat(cfg.Dir); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("initrd dir %v %v", fi, err)
+	}
+	p, err := writeConfig(dir, vmConfig{})
+	if fi, serr := os.Stat(p); err != nil || serr != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("vm.json %v %v %v", fi, err, serr)
 	}
 	for _, v := range []int{0, 3} {
 		c := cfg

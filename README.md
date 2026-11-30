@@ -49,7 +49,8 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
 ```
 
 With `--runtime firecracker` the sandbox is a Firecracker microVM instead: no network device, the same guest as its
-init, and vsock in place of the two sockets (Firecracker maps the guest's vsock ports onto them).
+init, a guest kernel built from pinned sources (`image/build-kernel.sh`), and vsock in place of the two sockets
+(Firecracker maps the guest's vsock ports onto them).
 
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
 - `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, puts the sandbox's CA certificate in

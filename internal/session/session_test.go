@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -405,9 +406,11 @@ type namedSockets struct{ *fakert.Runtime }
 
 func (namedSockets) SocketNames() (ctl, egress string) { return "v.sock_1024", "v.sock_1025" }
 
-// A runtime that names its sockets gets the manager's listeners there, and only there; the sandbox dir lets a runtime
-// running as the sandbox's uid pass to them.
+// A runtime that names its sockets gets the manager's listeners there, and only there; the state dir and the sandbox
+// dir let a runtime running as the sandbox's uid pass to them, under a umask that would keep it out.
 func TestSocketNames(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "page") }))
 	defer up.Close()
 	dir, err := os.MkdirTemp("/tmp", "deskbox-test-")
@@ -438,8 +441,10 @@ func TestSocketNames(t *testing.T) {
 	if code, body := f.Get(t, in.Sandbox, "http://app.test/"); code != 200 || body != "page" {
 		t.Errorf("egress through v.sock_1025: %d %q", code, body)
 	}
-	if fi, err := os.Stat(filepath.Join(dir, in.Sandbox)); err != nil || fi.Mode().Perm() != 0o711 {
-		t.Errorf("sandbox dir %v %v", fi.Mode(), err)
+	for _, d := range []string{dir, filepath.Join(dir, in.Sandbox)} {
+		if fi, err := os.Stat(d); err != nil || fi.Mode().Perm() != 0o711 {
+			t.Errorf("%s: %v %v", d, fi.Mode(), err)
+		}
 	}
 	if m.Runtime() != "fake" {
 		t.Errorf("runtime %q", m.Runtime())

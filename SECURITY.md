@@ -40,10 +40,12 @@ How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test th
   proxy refuses TRACE and TRACK to credential hosts, the methods that do this on any server that answers them.
 - Under Firecracker (`--runtime firecracker`) the microVM is the boundary and its kernel is the sandbox's own. Inside
   it the guest drops to the session user and filters a denylist of calls, which takes its errnos from the container
-  profile but is not its allowlist. That kernel, Firecracker's CI build, has no Yama, so PID 1 stays non-dumpable to
-  keep the session user from ptrace of it. The VMM is not jailed: it has no chroot or mount namespace, and runs as the
-  sandbox's unprivileged uid in its own cgroup and network namespace, under Firecracker's seccomp filters. With
-  `deskboxd --allow-exec` (tests only) the guest runs commands the host sends to its vsock port 1026.
+  profile but is not its allowlist. deskbox builds that kernel itself (`image/build-kernel.sh`: kernel.org's source,
+  Firecracker's CI config, and Yama), and the guest sets ptrace scope 1, as the VM does for containers. The session
+  user's tasks are capped by RLIMIT_NPROC in place of a container's pids.max. The VMM is not jailed: it has no chroot
+  or mount namespace, and runs as the sandbox's unprivileged uid in its own cgroup and network namespace, under
+  Firecracker's seccomp filters. With `deskboxd --allow-exec` (tests only) the guest runs commands the host sends to
+  its vsock port 1026.
 - runc and crun share the VM's kernel with the sandbox; gVisor is the stronger boundary. Chromium runs with
   `--no-sandbox` because the sandbox's seccomp filter denies the user namespaces chromium's own sandbox needs.
 - The guest is untrusted, and deskboxd parses its messages; size caps and strict framing limit that surface. Go fuzz

@@ -54,6 +54,7 @@ for rt in "${runtimes[@]}"; do
   [ "$left" -eq 0 ]
   vm sh -c 'uname -r; nproc; free -m | sed -n 2p' >"$out/vm.txt"
   vm "$rt" --version >>"$out/vm.txt" 2>&1 || true
-  # A microVM boots its own kernel, from the image made out of the rootfs.
-  [ "$rt" != firecracker ] || vm sh -c 'ls -l /var/lib/deskbox/images/base.ext4; sha256sum /var/lib/deskbox/images/vmlinux' >>"$out/vm.txt"
+  # A microVM boots its own kernel, the one image/build-kernel.sh made, from the image made out of the rootfs.
+  [ "$rt" != firecracker ] || vm sh -c 'cd /var/lib/deskbox/images; ls -l base.ext4; sha256sum vmlinux;
+    grep -x CONFIG_SECURITY_YAMA=y vmlinux.config' >>"$out/vm.txt"
 done

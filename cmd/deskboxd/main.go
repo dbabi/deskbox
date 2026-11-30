@@ -89,8 +89,11 @@ func main() {
 		*maxS = 3
 	}
 	// Before the runtime first runs: runc and crun make their root's missing parents 0700, which would keep the
-	// --allow-gid group from a socket in the state dir.
+	// --allow-gid group from a socket in the state dir, and a VMM from its sandbox's dir. 0711 whatever the umask.
 	if err := os.MkdirAll(*state, 0o711); err != nil {
+		log.Fatal(err)
+	}
+	if err := os.Chmod(*state, 0o711); err != nil {
 		log.Fatal(err)
 	}
 	sandboxes := filepath.Join(*state, "s")
@@ -253,10 +256,18 @@ func defaultRefillDelay(rt string) time.Duration {
 
 // vmBudget refuses a firecracker setup whose microVMs, every session and the pool each at its full memory plus its
 // VMM's, would not fit in this machine's memory with 1 GiB left for deskboxd, the page cache and the system. A
-// microVM keeps the guest memory it has touched, and a guest's page cache fills it over time.
+// microVM keeps the guest memory it has touched, and a guest's page cache fills it over time. It also refuses what
+// would make the sum wrong, or every boot fail: --max 0, which the session manager takes as 8, a negative pool, and a
+// microVM size the runtime refuses.
 func vmBudget(sessions, pool int, memMiB, totalMiB int64) error {
-	if memMiB > firecracker.MaxMemoryMiB {
-		return fmt.Errorf("--memory %d: a microVM gets at most %d MiB", memMiB, firecracker.MaxMemoryMiB)
+	switch {
+	case sessions < 1:
+		return fmt.Errorf("--max %d: a microVM setup needs at least one session, counted in its memory", sessions)
+	case pool < 0:
+		return fmt.Errorf("--pool %d: a pool can't be negative", pool)
+	case memMiB < firecracker.MinMemoryMiB || memMiB > firecracker.MaxMemoryMiB:
+		return fmt.Errorf("--memory %d: a microVM gets %d to %d MiB", memMiB, firecracker.MinMemoryMiB,
+			firecracker.MaxMemoryMiB)
 	}
 	need := int64(sessions+pool) * (memMiB + firecracker.VMMOverheadMiB)
 	if need > totalMiB-1024 {

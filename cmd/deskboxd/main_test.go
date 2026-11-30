@@ -39,7 +39,11 @@ func TestVMBudget(t *testing.T) {
 		sessions, pool int
 		mem            int64
 		ok             bool
-	}{{3, 1, 1024, true}, {4, 1, 1024, false}, {4, 1, 768, true}, {1, 0, 1536, true}, {1, 0, 1537, false}} {
+	}{{3, 1, 1024, true}, {4, 1, 1024, false}, {4, 1, 768, true}, {1, 0, 1536, true}, {1, 0, 1537, false},
+		// --max 0 is 8 sessions to the session manager; a pool of -1 would take one VM off the sum.
+		{0, 1, 1024, false}, {-1, 1, 1024, false}, {3, -1, 1024, false},
+		// The runtime refuses a microVM under 128 MiB at every boot.
+		{1, 0, 128, true}, {1, 0, 127, false}, {1, 0, 0, false}} {
 		if err := vmBudget(c.sessions, c.pool, c.mem, 5927); (err == nil) != c.ok {
 			t.Errorf("%+v: %v", c, err)
 		}

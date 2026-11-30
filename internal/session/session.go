@@ -220,7 +220,11 @@ func New(cfg Config) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 0711 whatever the umask, as each sandbox dir under it: a runtime running as a sandbox's uid passes through.
 	if err := os.MkdirAll(cfg.StateDir, 0o711); err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(cfg.StateDir, 0o711); err != nil {
 		return nil, err
 	}
 	m := &Manager{cfg: cfg, sc: sc, deny: &egress.Policy{}, sessions: map[string]*Session{}, tokens: map[string]string{},
@@ -348,8 +352,11 @@ func (m *Manager) boot(ctx context.Context, pool bool) (*sandbox, error) {
 	sock := filepath.Join(sb.dir, "sock")
 	bundle := filepath.Join(sb.dir, "bundle")
 	// 0711: a runtime that runs as the sandbox's uid, as Firecracker does, must pass it to reach the sock dir. Its
-	// entries are each the sandbox's or root's own.
+	// entries are each the sandbox's or root's own. Set again after the umask has had its say.
 	if err := os.Mkdir(sb.dir, 0o711); err != nil {
+		return fail(err)
+	}
+	if err := os.Chmod(sb.dir, 0o711); err != nil {
 		return fail(err)
 	}
 	for _, d := range []string{sock, bundle} {
