@@ -25,11 +25,15 @@ How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test th
 
 ## Known limits
 
-- The API on 127.0.0.1:18170 has no authentication: anyone who can reach it can drive every sandbox.
+- The TCP API on 127.0.0.1:18170 has no authentication: anyone who can reach it can drive every sandbox.
+  `deskboxd --socket` serves the API on a Unix socket that admits only the uids and the group given with
+  `--allow-uid` and `--allow-gid`, as the kernel reports them (SO_PEERCRED, SO_PEERGROUPS); `--listen=` turns the TCP
+  API off. Every allowed caller can drive every session.
 - Credential injection covers plain HTTP only; HTTPS goes through an opaque CONNECT tunnel.
 - runc and crun share the VM's kernel with the sandbox; gVisor is the stronger boundary. Chromium runs with
   `--no-sandbox` because the sandbox's seccomp filter denies the user namespaces chromium's own sandbox needs.
-- The guest is untrusted, and deskboxd parses its messages; size caps and strict framing limit that surface, but it
-  has not been fuzzed.
+- The guest is untrusted, and deskboxd parses its messages; size caps and strict framing limit that surface. Go fuzz
+  targets cover that framing, the allow rules and the proxy's request and response handling, but each runs only
+  30 seconds per pull request and once a week (`.github/workflows/fuzz.yml`).
 
 A report that finds a way past one of these limits is still welcome.

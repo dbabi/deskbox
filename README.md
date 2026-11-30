@@ -11,8 +11,9 @@
 # deskbox
 
 > [!WARNING]
-> **Early alpha.** Tested only in a Lima VM on one Mac, with fake credentials and a local stand-in web app. The API
-> has no authentication and listens on loopback only. Do not point it at anything that matters.
+> **Early alpha.** Tested only in a Lima VM on one Mac, with fake credentials and a local stand-in web app. The TCP
+> API has no authentication and listens on loopback only; `--socket` serves it on a Unix socket to the callers you
+> allow. Do not point it at anything that matters.
 
 [Results](results/README.md) · [Decisions](DECISIONS.md) · [Roadmap](docs/Roadmap.md) · [Security](SECURITY.md) · [Mascot](mascot/README.md)
 
@@ -61,13 +62,23 @@ POST   /v1/sessions                 {"allow":["app.deskbox.test"], "credentials"
 POST   /v1/sessions/{id}/actions    {"action":"left_click","coordinate":[400,314]}   {"action":"type","text":"hi"}   {"action":"screenshot"}
 GET    /v1/sessions/{id}/screenshot image/png
 POST   /v1/sessions/{id}/reset      fresh sandbox, fresh credential, same session id
-GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header
+GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header, generation
+                                    ?format=jsonl: the same as JSON Lines (application/x-ndjson), one event per line
 DELETE /v1/sessions/{id}
 ```
 
+The egress log keeps a session's last 1000 allowed and last 1000 refused decisions, across resets, each tagged with the
+sandbox generation it came from. Refusals have a cap of their own because they cost a sandbox nothing, so a flood of
+them cannot push an allowed decision out. Both formats carry `Deskbox-Egress-Dropped-Allowed` and
+`Deskbox-Egress-Dropped-Refused` headers: how many older decisions of each kind the caps have dropped, so `0` in both
+means the log is whole.
+
 Allow entries are `host`, `*.suffix` or either with `:port` (no port means 80 and 443). The proxy checks the entry
 before it looks anything up, refuses a name whose answers include a non-public address, and dials only the addresses
-it checked.
+it checked. It also caps each sandbox's requests and tunnels in flight (`--egress-conns`, default 64), and the bytes a
+session carries both ways over its whole life, resets included (`--egress-bytes`, default 1 GiB). Each connection also
+costs 512 bytes plus its host name, for the lookup and the handshake. The egress log shows those refusals as
+`conn_limit` and `byte_limit`.
 
 ## Run it
 

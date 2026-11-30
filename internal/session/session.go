@@ -6,6 +6,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,6 +53,8 @@ type Config struct {
 	AllowExec   bool              // tests only: run commands in a sandbox
 	ReadyWait   time.Duration     // how long a sandbox may take to say hello
 	CgroupRoot  string            // host dir of sandbox cgroups ("" skips removal); runtimes don't all remove them
+	EgressConns int               // requests and tunnels a sandbox may have in flight through its proxy (0: no cap)
+	EgressBytes int64             // bytes a session's egress may carry, both ways, across resets (0: no cap)
 	Logf        func(format string, a ...any)
 }
 
@@ -88,17 +92,40 @@ type Session struct {
 	gen    int
 	token  string
 	policy atomic.Pointer[egress.Policy]
-	events []Event
-	resets int
+	// Allowed and refused decisions have a cap each: a refusal costs a sandbox nothing, so a flood of them must not
+	// push out the requests that did get through.
+	allowed eventLog
+	refused eventLog
+	seq     uint64 // events logged so far; it puts the two logs back in one order
+	resets  int
+}
+
+// eventLog is one kind of a session's egress decisions, the newest maxEvents of them.
+type eventLog struct {
+	events  []Event
+	dropped int // events the cap has pushed out, so a reader knows the log is not whole
 }
 
 // Event is one egress decision tagged with the sandbox generation it came from.
 type Event struct {
 	egress.Event
 	Generation int `json:"generation"`
+	seq        uint64
 }
 
-const maxEvents = 1000
+// Dropped is how many of a session's oldest allowed and refused events its caps have dropped.
+type Dropped struct {
+	Allowed int
+	Refused int
+}
+
+// Caps on a session's egress log: events of each kind, and the bytes kept of the two fields a sandbox chooses. 253
+// bytes is the longest DNS name, so only a host that is no real name gets cut.
+const (
+	maxEvents = 1000
+	maxHost   = 253
+	maxMethod = 32
+)
 
 // Info is the session as the API shows it.
 type Info struct {
@@ -124,9 +151,18 @@ type sandbox struct {
 	hello   proto.Hello
 	mu      sync.Mutex // one request at a time
 	next    uint64
-	owner   atomic.Pointer[Session]
+	owner   atomic.Pointer[Session] // whose policy the proxy applies; reset and delete clear it
+	logTo   atomic.Pointer[binding] // whose log the proxy's decisions go to; set once by attach, never cleared
 	dead    atomic.Bool
 	started time.Time
+}
+
+// binding is the session and generation a sandbox's egress decisions are logged under. A reset does not clear it: the
+// proxy logs a decision when it ends, after a dial or an upstream's answer, so one still in flight when its sandbox is
+// replaced must still reach the log, with its own sandbox's generation.
+type binding struct {
+	s   *Session
+	gen int
 }
 
 // Manager owns every session and the warm pool.
@@ -281,10 +317,11 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 			return m.deny
 		},
 		Log: func(e egress.Event) {
-			if s := sb.owner.Load(); s != nil {
-				s.logEvent(e)
+			if b := sb.logTo.Load(); b != nil {
+				b.s.logEvent(e, b.gen)
 			}
 		},
+		MaxConns: m.cfg.EgressConns,
 	}
 	go sb.proxy.Serve(sb.egressL)
 	spec, err := oci.Spec(oci.Options{
@@ -413,8 +450,8 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // policy builds a session's egress policy and validates its spec.
-func (m *Manager) policy(spec Spec, token string) (*egress.Policy, error) {
-	p := &egress.Policy{Static: m.cfg.Static}
+func (m *Manager) policy(spec Spec, token string, budget *egress.Budget) (*egress.Policy, error) {
+	p := &egress.Policy{Static: m.cfg.Static, Budget: budget}
 	if len(spec.Allow) > 64 {
 		return nil, fmt.Errorf("%w: at most 64 allow entries", ErrBadReq)
 	}
@@ -464,7 +501,7 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Session, Timing, erro
 		return nil, Timing{}, fmt.Errorf("%w: url too long", ErrBadReq)
 	}
 	token := "dbx_fake_" + randID(16)
-	pol, err := m.policy(spec, token)
+	pol, err := m.policy(spec, token, &egress.Budget{Max: m.cfg.EgressBytes})
 	if err != nil {
 		return nil, Timing{}, err
 	}
@@ -501,6 +538,7 @@ func (m *Manager) attach(s *Session, sb *sandbox, token string) {
 	s.mu.Lock()
 	s.sb, s.token = sb, token
 	s.gen++
+	sb.logTo.Store(&binding{s, s.gen}) // before owner, so every decision under s's policy has a log to go to
 	s.mu.Unlock()
 	sb.owner.Store(s)
 	m.mu.Lock()
@@ -611,7 +649,7 @@ func (m *Manager) Reset(ctx context.Context, id string) (Timing, error) {
 	}
 	t0 := time.Now()
 	token := "dbx_fake_" + randID(16)
-	pol, err := m.policy(s.Spec, token)
+	pol, err := m.policy(s.Spec, token, s.policy.Load().Budget) // a fresh sandbox, not a fresh byte budget
 	if err != nil {
 		return Timing{}, err
 	}
@@ -662,24 +700,38 @@ func (m *Manager) Delete(id string) error {
 	return nil
 }
 
-// Events is session id's egress log.
-func (m *Manager) Events(id string) ([]Event, error) {
+// Events is session id's egress log, oldest first, and how many older events of each kind the caps have dropped.
+// Both come from one snapshot, so the counts match the events returned.
+func (m *Manager) Events(id string) ([]Event, Dropped, error) {
 	s, err := m.get(id)
 	if err != nil {
-		return nil, err
+		return nil, Dropped{}, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]Event(nil), s.events...), nil
+	ev := slices.Concat(s.allowed.events, s.refused.events)
+	d := Dropped{Allowed: s.allowed.dropped, Refused: s.refused.dropped}
+	s.mu.Unlock()
+	slices.SortFunc(ev, func(a, b Event) int { return cmp.Compare(a.seq, b.seq) })
+	return ev, d, nil
 }
 
-func (s *Session) logEvent(e egress.Event) {
+// logEvent logs one decision of sandbox generation gen. The sandbox picks the host and method, so both are cut and
+// copied: an event stays a few hundred bytes and does not keep its request line alive.
+func (s *Session) logEvent(e egress.Event, gen int) {
+	e.Host = strings.Clone(e.Host[max(0, len(e.Host)-maxHost):]) // the end of a name is its domain
+	e.Method = strings.Clone(e.Method[:min(len(e.Method), maxMethod)])
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.events) >= maxEvents {
-		s.events = s.events[1:]
+	s.seq++
+	l := &s.refused
+	if e.Allowed {
+		l = &s.allowed
 	}
-	s.events = append(s.events, Event{Event: e, Generation: s.gen})
+	if len(l.events) >= maxEvents {
+		l.events = l.events[1:]
+		l.dropped++
+	}
+	l.events = append(l.events, Event{Event: e, Generation: gen, seq: s.seq})
 }
 
 // Whose is the session a live credential belongs to. Stand-in upstreams use it to check what the proxy injected.
