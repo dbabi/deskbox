@@ -16,6 +16,17 @@ for c in deskboxd deskbox-guest; do
 done
 go build -o bin/deskbox ./cmd/deskbox
 vm() { limactl shell deskbox -- "$@"; }
+# (Re)starts deskboxd in the VM with the given flags and waits until the Mac reaches its API: Lima forwards the port
+# only after the VM listens on it, so a call right after the start could find nothing there (#5's runs).
+start() {
+  vm sudo /deskbox/vm/deskboxd.sh start "$@"
+  for _ in $(seq 100); do
+    curl -fs 127.0.0.1:18170/healthz >/dev/null && return
+    sleep 0.1
+  done
+  echo "deskboxd's API is not forwarded to the Mac" >&2
+  return 1
+}
 # Waits for deskboxd's pool to hold a warm sandbox, up to 90 s as bench does. A refill starts only --refill-delay
 # after the last claim (2 s under runsc).
 warm() {
@@ -36,7 +47,7 @@ for rt in "${runtimes[@]}"; do
   fi
   mkdir -p "$out"
   echo "== $rt: demo and isolation checks"
-  vm sudo /deskbox/vm/deskboxd.sh start "${flags[@]}" --pool 1 --allow-exec
+  start "${flags[@]}" --pool 1 --allow-exec
   ./bin/deskbox demo --record --out "$out/demo"
   ./bin/deskbox verify --out "$out" --direct "$direct" --probes
   # Host side, any runtime: the host uid of every process in a sandbox cgroup. None may be root. demo and verify
@@ -44,10 +55,10 @@ for rt in "${runtimes[@]}"; do
   warm
   vm sudo /deskbox/hack/host-uids.sh >"$out/host-uids.txt"
   echo "== $rt: timings, warm pool"
-  vm sudo /deskbox/vm/deskboxd.sh start "${flags[@]}" --pool 1
+  start "${flags[@]}" --pool 1
   ./bin/deskbox bench --out "$out" --n "$n" --label pool1 --trace --page-wait "$page_wait"
   echo "== $rt: timings, no pool (cold)"
-  vm sudo /deskbox/vm/deskboxd.sh start "${flags[@]}" --pool 0
+  start "${flags[@]}" --pool 0
   ./bin/deskbox bench --out "$out" --n "$n" --label pool0 --trace --page-wait "$page_wait"
   vm sudo /deskbox/vm/deskboxd.sh stop
   # The median run of each configuration as a timeline.
