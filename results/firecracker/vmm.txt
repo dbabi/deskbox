@@ -1,0 +1,39 @@
+The VMMs on the host, and what happens to them when deskboxd dies. In the deskbox VM, 2026-11-30, after
+N=10 hack/e2e.sh firecracker:
+
+  limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 1
+  ./bin/deskbox demo --out /tmp/deskbox-fc-demo2
+  curl -X POST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}'
+  then, in the VM as root, for each firecracker process: its cgroup, ids, network namespace and the links in it
+  (nsenter -n ip link), its threads' seccomp mode, and its cgroup's memory, weight and pids limit; then kill -9 deskboxd.
+
+Two microVMs: the session's (slot 2: host uid 2^20 + 2*65536 + 1000, claimed, so cpu.weight 100) and the pool's refill
+(slot 0, cpu.weight 1). Each runs as the sandbox's own unprivileged uid with /dev/kvm's group (992, kvm) as its only
+other group, in its sandbox's cgroup, in a network namespace of its own that has only lo, under Firecracker's seccomp
+filters on every thread. A booted microVM with chromium up holds 533-551 MiB of host memory, of the 1152 MiB its
+cgroup allows (1024 MiB of guest memory plus 128 MiB for the VMM).
+
+$ ps -o user,pid,rss,args -C firecracker
+USER         PID   RSS COMMAND
+1180648   557120 547440 /usr/local/bin/firecracker --no-api --config-file /run/deskbox/s/dbx-9e316f115957/sock/vm.json --id dbx-9e316f115957 --level W
+1049576   557123 565900 /usr/local/bin/firecracker --no-api --config-file /run/deskbox/s/dbx-c4ead9e7acf5/sock/vm.json --id dbx-c4ead9e7acf5 --level W
+-- pid 557120
+cgroup: 0::/deskbox/dbx-9e316f115957
+uid/gid/groups: Uid: 1180648 1180648 1180648 1180648 Gid: 1180648 1180648 1180648 1180648 Groups: 992  
+netns: net:[4026532510] (deskboxd: net:[4026531840]); links in it: lo 
+seccomp: 2 threads: 3, each filtered:       3 Seccomp:	2 
+memory.current 533 MiB of memory.max 1152 MiB, cpu.weight 1, pids.max 1024
+-- pid 557123
+cgroup: 0::/deskbox/dbx-c4ead9e7acf5
+uid/gid/groups: Uid: 1049576 1049576 1049576 1049576 Gid: 1049576 1049576 1049576 1049576 Groups: 992  
+netns: net:[4026532321] (deskboxd: net:[4026531840]); links in it: lo 
+seccomp: 2 threads: 3, each filtered:       3 Seccomp:	2 
+memory.current 551 MiB of memory.max 1152 MiB, cpu.weight 100, pids.max 1024
+$ free -m
+               total        used        free      shared  buff/cache   available
+Mem:            5927        1584        1833          79        2779        4343
+
+$ kill -9 deskboxd   # the VMMs die with it: Pdeathsig
+firecracker processes 1 s later: 0
+sandbox cgroups left: 2
+after a new deskboxd starts: sandbox cgroups 0, sandbox dirs 0

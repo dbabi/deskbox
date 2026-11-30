@@ -5,6 +5,9 @@
 // unprivileged session user with no capabilities; the host is its only peer. It opens pages over the browser's
 // DevTools pipe: two anonymous pipes with no network address, which other processes of the session user can still
 // reach through /proc (see internal/cdp).
+//
+// With --microvm it is a Firecracker microVM's init instead: it sets the VM up as root, drops to the session user
+// (microvm.go), and reaches the host over vsock rather than Unix sockets.
 package main
 
 import (
@@ -29,6 +32,7 @@ import (
 	"deskbox/internal/guest"
 	"deskbox/internal/probe"
 	"deskbox/internal/proto"
+	"deskbox/internal/vsock"
 	"deskbox/internal/x11"
 )
 
@@ -45,6 +49,12 @@ const (
 )
 
 var start = time.Now()
+
+// How the guest reaches deskboxd: by default the Unix sockets an OCI runtime bind-mounts in; in a microVM, vsock.
+var (
+	dialCtl    = func() (net.Conn, error) { return net.Dial("unix", ctlSock) }
+	dialEgress = func() (net.Conn, error) { return net.Dial("unix", egressSock) }
+)
 
 func main() {
 	// `deskbox-guest probe` runs the escape-probe suite and prints its JSON report. The host execs it inside a
@@ -71,10 +81,29 @@ func main() {
 	url := flag.String("url", startURL, "page the browser opens")
 	browserBin := flag.String("browser", "/usr/bin/chromium", "browser binary")
 	ca := flag.String("ca", "", "the sandbox CA's certificate, base64 DER: the browser trusts it for TLS")
+	micro := flag.Bool("microvm", false, "run as a Firecracker microVM's init: set it up as root, drop to the session "+
+		"user, reach the host over vsock")
+	allowExec := flag.Bool("allow-exec", false, "microVM: run the host's commands on the exec port (isolation tests only)")
 	flag.Parse()
 	log.SetPrefix("deskbox-guest: ")
 	log.SetFlags(log.Lmicroseconds)
 
+	if *allowExec && !*micro {
+		log.Fatal("--allow-exec is for --microvm: in a container the runtime runs commands")
+	}
+	if *micro {
+		if err := microVM(); err != nil {
+			log.Fatal(err)
+		}
+		dialCtl, dialEgress = vsockHost()
+		if *allowExec {
+			l, err := vsock.Listen(proto.ExecPort)
+			if err != nil {
+				log.Fatal(err)
+			}
+			go serveExec(l)
+		}
+	}
 	watch := reaper()
 	if err := forwardProxy(); err != nil {
 		log.Fatal(err)
@@ -312,7 +341,7 @@ func forwardProxy() error {
 
 func pipe(c net.Conn) {
 	defer c.Close()
-	u, err := net.Dial("unix", egressSock)
+	u, err := dialEgress()
 	if err != nil {
 		log.Printf("egress dial: %v", err)
 		return
@@ -321,7 +350,13 @@ func pipe(c net.Conn) {
 	done := make(chan struct{})
 	go func() {
 		io.Copy(u, c)
-		u.(*net.UnixConn).CloseWrite()
+		// The browser is done sending. A Unix socket passes that on as a half-close. A vsock conn has none, since
+		// Firecracker does not pass a guest's half-close to the host, so it ends whole, or the proxy would wait on it.
+		if hc, ok := u.(interface{ CloseWrite() error }); ok {
+			hc.CloseWrite()
+		} else {
+			u.Close()
+		}
 		close(done)
 	}()
 	io.Copy(c, u)
@@ -331,7 +366,7 @@ func pipe(c net.Conn) {
 
 // serve dials the host and runs its requests in order until the host hangs up.
 func serve(d guest.Desktop, hello proto.Hello) error {
-	c, err := net.Dial("unix", ctlSock)
+	c, err := dialCtl()
 	if err != nil {
 		return err
 	}

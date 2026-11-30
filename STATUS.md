@@ -27,6 +27,12 @@ egress caps off and on shows no measurable cost from them either (`results/READM
 Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
 of VM memory each.
 
+Firecracker (#4): every sandbox can be a microVM instead (`--runtime firecracker`), with the same guest, over vsock.
+It passes the same demo (17/17) and isolation checks (25/25, all 23 escape probes refused as expected), with every
+VMM running as an unprivileged host uid and no cgroup left behind (`N=10 hack/e2e.sh firecracker`). A cold boot is
+1.8 s p50, most of it chromium's start; a warm reset reaches the page request in 229 ms p50, almost all of it a fresh
+chromium's first navigate (`results/firecracker/`, `DECISIONS.md` 27).
+
 ## What works
 
 - `deskboxd` in the Lima VM: loopback API, warm pool, per-sandbox egress proxy, stand-in upstream.
@@ -116,6 +122,15 @@ of VM memory each.
   in 115 ms, and the browser answers `Page.navigate` 69 ms after that. A cold gVisor boot is 1.9 s of guest: 1.5 s of
   chromium's start and 195 ms of DevTools attach (`results/<runtime>/trace-pool{1,0}.{json,svg}`,
   `results/trace-check.txt`, `DECISIONS.md` 24).
+- Firecracker microVMs: `deskboxd --runtime firecracker` boots each sandbox as a microVM (Firecracker v1.18.0, its
+  CI's 6.18 kernel, 2 vCPUs and 1 GiB by default, at most 2 and 1.5 GiB) from the shared rootfs as a read-only ext4
+  image (`image/build-ext4.sh`) and an initrd of just deskbox-guest. The guest is the VM's init: it mounts what a
+  container gets, drops to uid 1000 with no capabilities and no_new_privs under a seccomp denylist of the probed
+  calls, and reaches deskboxd over vsock, which Firecracker maps onto the Unix sockets `v.sock_1024` (ctl) and
+  `v.sock_1025` (egress). There is no network device. Each VMM runs as the sandbox's own unprivileged host uid, in its
+  cgroup and in a network namespace with only lo. In the VM, demo passes 17/17 and verify 25/25; a cold boot is 1812 ms
+  p50 (169 ms of kernel and init with `quiet`, 1906 ms without), and a warm reset reaches the page in 229 ms p50
+  (`results/firecracker/`, `DECISIONS.md` 27).
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
   runs each for 30 s on every pull request and weekly (`.github/workflows/fuzz.yml`).
@@ -129,10 +144,13 @@ of VM memory each.
    session a reset 1 s after the refill navigated in 22 ms. Measure a fresh gVisor chromium's first navigates against
    later ones. Also from #1: a DevTools navigate leaves the keyboard focus where it was, so after an agent clicks the
    address bar and calls navigate, keys still go to the address bar (the keyboard path moved focus to the page).
-1. Firecracker backend. Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed). Plan: the same
-   guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
-   on), boot once, snapshot after the browser is up, restore per session. Expected win: reset as a memory-snapshot
-   restore, and clones sharing the snapshot's pages copy-on-write.
+1. Firecracker backend: boot done (#4, `DECISIONS.md` 27). Next: snapshot after the browser is up and restore per
+   session (#5), then clone hygiene (#16). A warm reset is now 229 ms p50, all of it a fresh chromium's first
+   navigate (225 ms; a later one takes 10 ms), so a snapshot taken after a first navigate may cut most of it. Also
+   from #4: the microVM's seccomp filter is a denylist of the probed calls, not the container's allowlist profile;
+   the VMM is not jailed (no chroot or mount namespace); a VMM keeps any guest memory it has touched, so `--max` is 3
+   under Firecracker by default and deskboxd refuses a setup that could not hold every microVM at its full memory.
+   Screenshots are slower than in a container (97 ms p50, against 31 on runc and 37 on gVisor).
 2. HTTPS credential injection: done (#7, `DECISIONS.md` 26). Follow-ups: intercepted HTTPS is HTTP/1.1 only and drops
    WebSocket upgrades, so wss:// to a credential host fails (ws:// is an opaque tunnel without the credential). The
    CA has no name constraints, since it is made before a session claims the sandbox. Real credential hosts are checked
@@ -271,6 +289,16 @@ of VM memory each.
   interception first, it took none. And a request in a tunnel still open after the budget is spent is refused before
   the credential goes in: without that it got the credential, and only the meter on the upstream connection stopped
   it. The proxy's own TLS also no longer asks for gzip on the sandbox's behalf (`TestHTTPSEncodingPassesThrough`).
+
+## Found and fixed during the Firecracker boot (#4)
+
+- Firecracker does not pass a guest's half-close (shutdown SHUT_WR on vsock) on to the host's Unix socket: in a test
+  microVM the host saw no end of stream 3 s after it (`results/firecracker/vsock-halfclose.txt`). The guest's egress
+  forwarder half-closed when the browser was done sending, so over vsock the proxy would have waited on such a
+  connection for as long as it stayed open. Over vsock it now closes the connection whole (`TestPipeWithoutHalfClose`).
+- Firecracker's CI kernel has no Yama, so ptrace_scope 1 (`DECISIONS.md` 21) can't keep the session user from ptrace
+  of the guest's PID 1 in a microVM. PID 1 stays non-dumpable after it drops to uid 1000 instead, and the ptrace probe
+  is refused with EPERM (`results/firecracker/probes.json`).
 
 ## Blocked
 

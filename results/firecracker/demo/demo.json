@@ -1,0 +1,671 @@
+{
+  "started": "2026-11-30T14:10:20.959792Z",
+  "checks": [
+    {
+      "name": "create session",
+      "pass": true,
+      "detail": {
+        "session": {
+          "id": "s-9d987649d0da5c99",
+          "created": "2026-11-30T14:10:23.126196483Z",
+          "generation": 1,
+          "sandbox": "dbx-bd1963bb1053",
+          "width": 1280,
+          "height": 800,
+          "allow": [
+            "app.deskbox.test"
+          ],
+          "credential_hosts": [
+            "app.deskbox.test"
+          ],
+          "resets": 0
+        },
+        "timing": {
+          "total_ms": 282.804,
+          "warm": true,
+          "claim_ms": 0.16,
+          "navigate_ms": 282.64,
+          "devtools": true
+        }
+      }
+    },
+    {
+      "name": "create opened the page over DevTools, not the keyboard",
+      "pass": true,
+      "detail": {
+        "total_ms": 282.804,
+        "warm": true,
+        "claim_ms": 0.16,
+        "navigate_ms": 282.64,
+        "devtools": true
+      }
+    },
+    {
+      "name": "browser loaded the page through the proxy with the session credential",
+      "pass": true,
+      "detail": {
+        "requests": 1,
+        "authorized": 1,
+        "typed": "",
+        "max_cookie_visits": 0,
+        "first_visits": 1,
+        "https_requests": 0,
+        "https_authorized": 0
+      }
+    },
+    {
+      "name": "screenshot",
+      "pass": true,
+      "detail": {
+        "bytes": 35233,
+        "ms": 38.804
+      }
+    },
+    {
+      "name": "typing right after create, with no click, reached the page",
+      "pass": true,
+      "detail": {
+        "page_saw": "hi"
+      }
+    },
+    {
+      "name": "typed text reached the page",
+      "pass": true,
+      "detail": {
+        "action_ms": [
+          1.646,
+          1.326,
+          1.49,
+          73.611
+        ],
+        "page_saw": "hello from deskbox"
+      }
+    },
+    {
+      "name": "cursor_position after click",
+      "pass": true,
+      "detail": [
+        400,
+        314
+      ]
+    },
+    {
+      "name": "browser kept a cookie before reset",
+      "pass": true,
+      "detail": {
+        "requests": 22,
+        "authorized": 22,
+        "typed": "hello from deskbox",
+        "max_cookie_visits": 1,
+        "first_visits": 1,
+        "https_requests": 0,
+        "https_authorized": 0
+      }
+    },
+    {
+      "name": "egress to a host off the allowlist was refused",
+      "pass": true,
+      "detail": "http://other.deskbox.test/"
+    },
+    {
+      "name": "reset",
+      "pass": true,
+      "detail": {
+        "session": {
+          "id": "s-9d987649d0da5c99",
+          "created": "2026-11-30T14:10:23.126196483Z",
+          "generation": 2,
+          "sandbox": "dbx-90721dd8be15",
+          "width": 1280,
+          "height": 800,
+          "allow": [
+            "app.deskbox.test"
+          ],
+          "credential_hosts": [
+            "app.deskbox.test"
+          ],
+          "resets": 1
+        },
+        "timing": {
+          "total_ms": 234.757,
+          "warm": true,
+          "claim_ms": 0.062,
+          "navigate_ms": 234.687,
+          "devtools": true
+        }
+      }
+    },
+    {
+      "name": "reset opened the page over DevTools, not the keyboard",
+      "pass": true,
+      "detail": {
+        "total_ms": 234.757,
+        "warm": true,
+        "claim_ms": 0.062,
+        "navigate_ms": 234.687,
+        "devtools": true
+      }
+    },
+    {
+      "name": "after reset the page sees a first visit (cookie jar is empty)",
+      "pass": true,
+      "detail": {
+        "after": {
+          "requests": 24,
+          "authorized": 24,
+          "typed": "hello from deskbox",
+          "max_cookie_visits": 1,
+          "first_visits": 2,
+          "https_requests": 0,
+          "https_authorized": 0
+        },
+        "before": {
+          "requests": 22,
+          "authorized": 22,
+          "typed": "hello from deskbox",
+          "max_cookie_visits": 1,
+          "first_visits": 1,
+          "https_requests": 0,
+          "https_authorized": 0
+        }
+      }
+    },
+    {
+      "name": "HTTPS page loaded through the proxy's TLS interception with the session credential",
+      "pass": true,
+      "detail": {
+        "requests": 26,
+        "authorized": 26,
+        "typed": "hello from deskbox",
+        "max_cookie_visits": 1,
+        "first_visits": 2,
+        "https_requests": 1,
+        "https_authorized": 1
+      }
+    },
+    {
+      "name": "egress log: the HTTPS tunnel was intercepted and the credential added inside it",
+      "pass": true,
+      "detail": {
+        "credential_inside": true,
+        "intercepted_connect": true
+      }
+    },
+    {
+      "name": "egress log",
+      "pass": true,
+      "detail": [
+        {
+          "time": "2026-11-30T14:10:23.204198052Z",
+          "method": "CONNECT",
+          "host": "update.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.348882127Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.389560011Z",
+          "method": "POST",
+          "host": "update.googleapis.com",
+          "port": 80,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.709909785Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.755340672Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.811901456Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.937460391Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.948501996Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.980466547Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.985004507Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.992040448Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.991779112Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.992117782Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.996107987Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:23.998261715Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.003106594Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.003508307Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.005378199Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.009273611Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.01196722Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.014861205Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.020262381Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.042365882Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.049624284Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.049497532Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.0495462Z",
+          "method": "POST",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.191780376Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.253954213Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.255901981Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.476896818Z",
+          "method": "GET",
+          "host": "other.deskbox.test",
+          "port": 80,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.514555715Z",
+          "method": "GET",
+          "host": "other.deskbox.test",
+          "port": 80,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:24.641921668Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:25.732031628Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:25.79952464Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T14:10:25.84412177Z",
+          "method": "CONNECT",
+          "host": "update.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.053492747Z",
+          "method": "POST",
+          "host": "update.googleapis.com",
+          "port": 80,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.053759291Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.069145686Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.096232525Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.408755477Z",
+          "method": "CONNECT",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "intercepted": true,
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.482467131Z",
+          "method": "CONNECT",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "intercepted": true,
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.563098392Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "intercepted": true,
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.63010665Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.651527603Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.667386752Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "intercepted": true,
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T14:10:26.808776754Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        }
+      ]
+    },
+    {
+      "name": "session recorded: recording.gif, trace.jsonl",
+      "pass": true,
+      "detail": {
+        "fps": 4,
+        "achieved_fps": 4.06,
+        "max_gap_ms": 522.857,
+        "duration_ms": 3693.847,
+        "truncated": false,
+        "shots": 15,
+        "frames": 9,
+        "dropped": 0,
+        "steps": 18,
+        "steps_cut": 0
+      }
+    },
+    {
+      "name": "recording held its rate: no gap over 1000 ms",
+      "pass": true,
+      "detail": {
+        "achieved_fps": 4.06,
+        "max_gap_ms": 522.857
+      }
+    }
+  ],
+  "pass": true
+}

@@ -41,6 +41,17 @@ type Runtime struct {
 	Browse bool
 	// Shot is what screenshot returns for a sandbox; nil means "png:<sandbox id>".
 	Shot func(id string) []byte
+	// CtlSock and EgressSock, if set before the first Start, are the socket names the guest dials instead of ctl.sock
+	// and egress.sock, as a runtime that is a session.SocketNamer has them.
+	CtlSock, EgressSock string
+}
+
+func (f *Runtime) names() (ctl, egress string) {
+	ctl, egress = "ctl.sock", "egress.sock"
+	if f.CtlSock != "" {
+		ctl, egress = f.CtlSock, f.EgressSock
+	}
+	return ctl, egress
 }
 
 // New returns a fake runtime.
@@ -71,7 +82,8 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 			return err
 		}
 	}
-	c, err := net.Dial("unix", filepath.Join(sock, "ctl.sock"))
+	ctl, egress := f.names()
+	c, err := net.Dial("unix", filepath.Join(sock, ctl))
 	if err != nil {
 		return err
 	}
@@ -105,7 +117,7 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 				f.Mu.Unlock()
 				resp.DevTools = true // as deskbox-guest answers when the browser took the URL over DevTools
 				if browse {
-					fetch(sock, req.Action.URL) // a page that fails to load doesn't fail the navigation
+					fetch(filepath.Join(sock, egress), req.Action.URL) // a page that fails to load doesn't fail the navigation
 				}
 			case "bad":
 				resp.Error = "unknown action"
@@ -169,8 +181,9 @@ func (f *Runtime) Exec(_ context.Context, id string, argv []string) ([]byte, err
 // Client sends requests through sandbox id's egress socket, as the sandbox's browser does, CONNECT for HTTPS
 // included. It trusts roots for TLS, as the browser trusts its NSS store.
 func (f *Runtime) Client(id string, roots *x509.CertPool) *http.Client {
+	_, egress := f.names()
 	f.Mu.Lock()
-	sock := filepath.Join(f.dirs[id], "egress.sock")
+	sock := filepath.Join(f.dirs[id], egress)
 	f.Mu.Unlock()
 	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "egress.sock"}),
@@ -185,8 +198,9 @@ func (f *Runtime) Client(id string, roots *x509.CertPool) *http.Client {
 // Get fetches url through sandbox id's egress socket, as the guest's forwarder would.
 func (f *Runtime) Get(t testing.TB, id, url string) (int, string) {
 	t.Helper()
+	_, egress := f.names()
 	f.Mu.Lock()
-	sock := f.dirs[id]
+	sock := filepath.Join(f.dirs[id], egress)
 	f.Mu.Unlock()
 	code, body, err := fetch(sock, url)
 	if err != nil {
@@ -195,9 +209,9 @@ func (f *Runtime) Get(t testing.TB, id, url string) (int, string) {
 	return code, body
 }
 
-// fetch GETs url through the egress socket in sock.
+// fetch GETs url through the egress socket at sock.
 func fetch(sock, url string) (int, string, error) {
-	c, err := net.Dial("unix", filepath.Join(sock, "egress.sock"))
+	c, err := net.Dial("unix", sock)
 	if err != nil {
 		return 0, "", err
 	}

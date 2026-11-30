@@ -35,3 +35,33 @@ if ! [ -x /usr/local/bin/runsc ] || ! [ -d /usr/local/bin/gvisor-bin ]; then
   chmod -R a+rX,go-w /usr/local/bin/gvisor-bin
   rm -rf "$tmp"
 fi
+
+# Firecracker: the release binary, checked against its published sha256, and a guest kernel from Firecracker's CI.
+fc_version=v1.18.0
+if [ "$(/usr/local/bin/firecracker --version 2>/dev/null | head -1)" != "Firecracker $fc_version" ]; then
+  fc_url=https://github.com/firecracker-microvm/firecracker/releases/download/$fc_version
+  fc_tgz=firecracker-$fc_version-aarch64.tgz
+  tmp=$(mktemp -d /tmp/deskbox-firecracker.XXXXXX)
+  curl -fsSL -o "$tmp/$fc_tgz" "$fc_url/$fc_tgz"
+  curl -fsSL -o "$tmp/$fc_tgz.sha256.txt" "$fc_url/$fc_tgz.sha256.txt"
+  (cd "$tmp" && sha256sum -c "$fc_tgz.sha256.txt")
+  tar -C "$tmp" -xzf "$tmp/$fc_tgz"
+  install -m 0755 "$tmp/release-$fc_version-aarch64/firecracker-$fc_version-aarch64" /usr/local/bin/firecracker
+  rm -rf "$tmp"
+fi
+# The kernel docs/getting-started.md of that release names: the newest vmlinux in the newest CI artifact set. The CI
+# publishes no sha256 for it, so this one is pinned: the file as downloaded on 2026-11-30, its size the listing's.
+kernel=/var/lib/deskbox/images/vmlinux
+kernel_sha256=26e902eac6afa7ccb53ae42d1f27417751578618a5ccf6ee0ade3bb660ad0398
+if ! echo "$kernel_sha256  $kernel" | sha256sum -c --status 2>/dev/null; then
+  curl -fsSL -o "$kernel.new" \
+    https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261125-454a9e84e707-0/aarch64/vmlinux-6.18.62
+  echo "$kernel_sha256  $kernel.new" | sha256sum -c
+  chmod 0644 "$kernel.new"
+  mv "$kernel.new" "$kernel"
+fi
+# The microVMs' root image, made again whenever the rootfs is newer.
+rootfs=/var/lib/deskbox/images/base
+if ! [ -f "$rootfs.ext4" ] || [ "$rootfs" -nt "$rootfs.ext4" ]; then
+  /deskbox/image/build-ext4.sh "$rootfs" "$rootfs.ext4"
+fi

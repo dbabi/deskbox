@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 
 	"deskbox/internal/seccomp"
@@ -60,12 +61,40 @@ const (
 	idRange   = 65536
 )
 
-type mount struct {
+// Mount is one mount in a sandbox.
+type Mount struct {
 	Destination string   `json:"destination"`
 	Type        string   `json:"type,omitempty"`
 	Source      string   `json:"source"`
 	Options     []string `json:"options,omitempty"`
 }
+
+// Mounts are the sandbox's own filesystems, in mount order: proc, /dev and what is under it, sysfs, and the tmpfs dirs
+// that hold all of its writable state. A Firecracker microVM's guest mounts the same ones itself, with the kernel's
+// devtmpfs for /dev and without the container's cgroup view (cmd/deskbox-guest).
+var Mounts = []Mount{
+	{"/proc", "proc", "proc", []string{"nosuid", "noexec", "nodev"}},
+	{"/dev", "tmpfs", "tmpfs", []string{"nosuid", "strictatime", "mode=755", "size=65536k"}},
+	{"/dev/pts", "devpts", "devpts", []string{"nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"}},
+	{"/dev/shm", "tmpfs", "shm", []string{"nosuid", "noexec", "nodev", "mode=1777", "size=268435456"}},
+	{"/dev/mqueue", "mqueue", "mqueue", []string{"nosuid", "noexec", "nodev"}},
+	// A fresh sysfs, not a bind of the host's: sysfs shows the network devices of the netns that mounted it.
+	{"/sys", "sysfs", "sysfs", []string{"nosuid", "noexec", "nodev", "ro"}},
+	{"/sys/fs/cgroup", "cgroup", "cgroup", []string{"nosuid", "noexec", "nodev", "relatime", "ro"}},
+	{"/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=268435456"}},
+	{"/var/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=67108864"}},
+	{"/run", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=755", "size=16777216"}},
+	{Home, "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=700", "uid=" + strconv.Itoa(UID), "gid=" + strconv.Itoa(UID), "size=536870912"}},
+}
+
+// The session user's process: its environment and dir, the sandbox's host name, and its open-file limit.
+var Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + Home, "LANG=C.UTF-8", "TZ=UTC"}
+
+const (
+	Home     = "/home/desk"
+	Hostname = "deskbox"
+	NoFile   = 4096
+)
 
 type idMap struct {
 	ContainerID uint32 `json:"containerID"`
@@ -96,22 +125,9 @@ func Spec(o Options) ([]byte, error) {
 		// The runtime writes these to the sandbox cgroup's cpu.max; no quota there means no cap.
 		cpu["quota"], cpu["period"] = quota, uint64(CPUPeriod)
 	}
-	mounts := []mount{
-		{"/proc", "proc", "proc", []string{"nosuid", "noexec", "nodev"}},
-		{"/dev", "tmpfs", "tmpfs", []string{"nosuid", "strictatime", "mode=755", "size=65536k"}},
-		{"/dev/pts", "devpts", "devpts", []string{"nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"}},
-		{"/dev/shm", "tmpfs", "shm", []string{"nosuid", "noexec", "nodev", "mode=1777", "size=268435456"}},
-		{"/dev/mqueue", "mqueue", "mqueue", []string{"nosuid", "noexec", "nodev"}},
-		// A fresh sysfs, not a bind of the host's: sysfs shows the network devices of the netns that mounted it.
-		{"/sys", "sysfs", "sysfs", []string{"nosuid", "noexec", "nodev", "ro"}},
-		{"/sys/fs/cgroup", "cgroup", "cgroup", []string{"nosuid", "noexec", "nodev", "relatime", "ro"}},
-		{"/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=268435456"}},
-		{"/var/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=67108864"}},
-		{"/run", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=755", "size=16777216"}},
-		{"/home/desk", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=700", "uid=" + strconv.Itoa(UID), "gid=" + strconv.Itoa(UID), "size=536870912"}},
-		{SockMount, "none", o.SockDir, []string{"bind", "nosuid", "nodev", "noexec"}},
-		{GuestPath, "none", o.GuestBin, []string{"bind", "ro", "nosuid", "nodev"}},
-	}
+	mounts := append(slices.Clone(Mounts),
+		Mount{SockMount, "none", o.SockDir, []string{"bind", "nosuid", "nodev", "noexec"}},
+		Mount{GuestPath, "none", o.GuestBin, []string{"bind", "ro", "nosuid", "nodev"}})
 	resources := map[string]any{
 		"memory": map[string]any{"limit": o.MemoryBytes, "swap": o.MemoryBytes},
 		"pids":   map[string]any{"limit": o.Pids},
@@ -124,14 +140,14 @@ func Spec(o Options) ([]byte, error) {
 		"process": map[string]any{
 			"user":            map[string]any{"uid": UID, "gid": UID},
 			"args":            append([]string{GuestPath}, o.Args...),
-			"env":             []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/home/desk", "LANG=C.UTF-8", "TZ=UTC"},
-			"cwd":             "/home/desk",
+			"env":             Env,
+			"cwd":             Home,
 			"capabilities":    map[string]any{"bounding": []string{}, "effective": []string{}, "permitted": []string{}},
-			"rlimits":         []map[string]any{{"type": "RLIMIT_NOFILE", "hard": 4096, "soft": 4096}},
+			"rlimits":         []map[string]any{{"type": "RLIMIT_NOFILE", "hard": NoFile, "soft": NoFile}},
 			"noNewPrivileges": true,
 		},
 		"root":     map[string]any{"path": o.Rootfs, "readonly": true},
-		"hostname": "deskbox",
+		"hostname": Hostname,
 		"mounts":   mounts,
 		"linux": map[string]any{
 			"uidMappings": []idMap{{0, o.HostUID, idRange}},

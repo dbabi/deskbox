@@ -26,10 +26,26 @@ func TestLoopback(t *testing.T) {
 
 // Only gVisor measured refill contention, so only it waits by default.
 func TestDefaultRefillDelay(t *testing.T) {
-	for rt, want := range map[string]time.Duration{"runsc": 2 * time.Second, "runc": 0, "crun": 0} {
+	for rt, want := range map[string]time.Duration{"runsc": 2 * time.Second, "runc": 0, "crun": 0, "firecracker": 0} {
 		if got := defaultRefillDelay(rt); got != want {
 			t.Errorf("%s: %v, want %v", rt, got, want)
 		}
+	}
+}
+
+// The deskbox VM has 5927 MiB: three sessions and a pool of one fit at 1 GiB each, four and one do not.
+func TestVMBudget(t *testing.T) {
+	for _, c := range []struct {
+		sessions, pool int
+		mem            int64
+		ok             bool
+	}{{3, 1, 1024, true}, {4, 1, 1024, false}, {4, 1, 768, true}, {1, 0, 1536, true}, {1, 0, 1537, false}} {
+		if err := vmBudget(c.sessions, c.pool, c.mem, 5927); (err == nil) != c.ok {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	if total, err := memTotalMiB(); err == nil && total <= 0 {
+		t.Errorf("MemTotal %d MiB", total)
 	}
 }
 

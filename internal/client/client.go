@@ -88,8 +88,9 @@ func (c *Client) send(ctx context.Context, method, path string, in any) (http.He
 
 // Health is GET /healthz.
 type Health struct {
-	OK   bool `json:"ok"`
-	Warm int  `json:"warm"`
+	OK      bool   `json:"ok"`
+	Warm    int    `json:"warm"`
+	Runtime string `json:"runtime"`
 }
 
 func (c *Client) Health(ctx context.Context) (Health, error) {

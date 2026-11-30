@@ -20,6 +20,13 @@ type Runtime interface {
 	Exec(ctx context.Context, id string, argv []string) ([]byte, error)
 }
 
+// SocketNamer is a Runtime whose guest reaches deskboxd's ctl and egress sockets under names of its own, in the
+// sandbox's sock dir. Without it they are ctl.sock and egress.sock, which OCI runtimes bind-mount into the sandbox.
+// Firecracker connects a guest's vsock connections to <uds_path>_<port> instead.
+type SocketNamer interface {
+	SocketNames() (ctl, egress string)
+}
+
 // OCI drives an OCI runtime CLI: runc, crun, or runsc (gVisor) with its global flags in Flags.
 type OCI struct {
 	Bin   string

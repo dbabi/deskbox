@@ -33,7 +33,7 @@ Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed).
 
 | Task | Done when |
 |---|---|
-| Boot a microVM session | Same guest over vsock (Firecracker maps guest ports to the host Unix sockets deskboxd already serves); demo and verify pass. |
+| Boot a microVM session: **built** (#4) | Same guest over vsock (Firecracker maps guest ports to the host Unix sockets deskboxd already serves); demo and verify pass. Built: `deskboxd --runtime firecracker` boots each sandbox as a Firecracker v1.18.0 microVM with no network device, from its CI's 6.18 kernel, an initrd of just deskbox-guest and the shared rootfs as a read-only ext4 image. deskbox-guest is the VM's init: it mounts what a container gets, drops to uid 1000 with no capabilities under a seccomp denylist, and dials vsock ports 1024 (ctl) and 1025 (egress), which Firecracker maps onto `v.sock_1024` and `v.sock_1025` beside the sandbox's other sockets. Each VMM runs as the sandbox's unprivileged host uid in its own cgroup and network namespace (`DECISIONS.md` 27). In the VM with N=10, demo passes 17/17 and verify 25/25 with all 23 probes refused as expected; a cold boot is 1.8 s p50 and a warm reset reaches the page request in 229 ms p50, almost all of it a fresh chromium's first navigate (`results/firecracker/`). |
 | Snapshot and restore | Boot once, snapshot after the browser is up, restore per session; restore time and per-clone memory measured. |
 | Clone hygiene | Each restored clone gets fresh randomness, clock and identity; a test shows two clones from one snapshot differ where they must. |
 

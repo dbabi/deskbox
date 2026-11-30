@@ -399,6 +399,53 @@ func TestEventSizeCap(t *testing.T) {
 	}
 }
 
+// namedSockets is the fake runtime with its guest dialing the host's sockets under names of its own, as Firecracker's
+// guest reaches them through <uds_path>_<port>.
+type namedSockets struct{ *fakert.Runtime }
+
+func (namedSockets) SocketNames() (ctl, egress string) { return "v.sock_1024", "v.sock_1025" }
+
+// A runtime that names its sockets gets the manager's listeners there, and only there; the sandbox dir lets a runtime
+// running as the sandbox's uid pass to them.
+func TestSocketNames(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "page") }))
+	defer up.Close()
+	dir, err := os.MkdirTemp("/tmp", "deskbox-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	f := fakert.New()
+	f.CtlSock, f.EgressSock = namedSockets{}.SocketNames()
+	m, err := New(Config{Runtime: namedSockets{f}, Rootfs: "/r", GuestBin: "/g", StateDir: dir, MaxSessions: 1,
+		MemoryBytes: 1 << 30, Pids: 100, ReadyWait: 5 * time.Second,
+		Static: map[string]string{"app.test": strings.TrimPrefix(up.URL, "http://")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	s, _, err := m.Create(context.Background(), Spec{Allow: []string{"app.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	sock := filepath.Join(dir, in.Sandbox, "sock")
+	for name, want := range map[string]bool{"v.sock_1024": true, "v.sock_1025": true, "ctl.sock": false, "egress.sock": false} {
+		if _, err := os.Stat(filepath.Join(sock, name)); (err == nil) != want {
+			t.Errorf("%s: exists %v, want %v", name, err == nil, want)
+		}
+	}
+	if code, body := f.Get(t, in.Sandbox, "http://app.test/"); code != 200 || body != "page" {
+		t.Errorf("egress through v.sock_1025: %d %q", code, body)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, in.Sandbox)); err != nil || fi.Mode().Perm() != 0o711 {
+		t.Errorf("sandbox dir %v %v", fi.Mode(), err)
+	}
+	if m.Runtime() != "fake" {
+		t.Errorf("runtime %q", m.Runtime())
+	}
+}
+
 // heldKill holds every Kill until release is closed.
 type heldKill struct {
 	*fakert.Runtime

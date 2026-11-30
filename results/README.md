@@ -20,6 +20,12 @@ per runtime in `results/<runtime>/`. The Mac also ran other workflows' VMs: its 
 (first and last lines of each in `e2e.txt`), against 12-24 in #1's run, 24-34 in #14's and 18-28 in #2's, and 16-38
 during the sweeps.
 
+Firecracker's results (`firecracker/`) come from `N=10 hack/e2e.sh firecracker` on 2026-11-30, on #4's code, at a Mac
+load of 9.1-9.3 ([`firecracker/e2e.txt`](firecracker/e2e.txt)), with Firecracker v1.18.0 and its CI's 6.18.62 guest
+kernel; the A/B runs in `firecracker/ab/`, [`firecracker/vmm.txt`](firecracker/vmm.txt) and
+[`firecracker/vsock-halfclose.txt`](firecracker/vsock-halfclose.txt) are from the same day (Firecracker microVMs,
+below).
+
 ## Checks
 
 | runtime | demo (`demo/demo.json`) | isolation (`verify.json`) | escape probes (`probes.json`) | host uids (`host-uids.txt`) | cgroups left (`cgroups-left.txt`) |
@@ -27,6 +33,7 @@ during the sweeps.
 | runc | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
 | crun | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
 | runsc (gVisor, systrap) | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| firecracker (microVM) | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
 
 `demo` is the scripted driver: open the stand-in page, look until the text box is painted, type with no click (the
 page, not the address bar, must have the keyboard), click, select all, type, confirm the page received the text, reload
@@ -119,6 +126,16 @@ Every create and reset in these benches went over DevTools (`devtools_counts` in
 | runsc | 1 | reset: sandbox swap | 20 | 0.08 | 0.66 | 0.04 | 0.66 |
 | runsc | 1 | reset: navigate | 20 | 131.01 | 250.09 | 42.81 | 250.09 |
 | runsc | 1 | screenshot (1280x800 PNG) | 20 | 36.89 | 52.29 | 25.43 | 52.29 |
+| firecracker | 0 | create to first page request | 10 | 1964.24 | 2540.81 | 1869.52 | 2540.81 |
+| firecracker | 0 | reset to first page request | 10 | 2124.37 | 2347.14 | 1955.58 | 2347.14 |
+| firecracker | 0 | reset: sandbox swap | 10 | 1941.93 | 2117.45 | 1768.62 | 2117.45 |
+| firecracker | 0 | reset: navigate | 10 | 198.38 | 235.93 | 138.42 | 235.93 |
+| firecracker | 0 | screenshot (1280x800 PNG) | 10 | 81.08 | 139.18 | 56.20 | 139.18 |
+| firecracker | 1 | create to first page request | 10 | 217.66 | 286.90 | 147.20 | 286.90 |
+| firecracker | 1 | reset to first page request | 10 | 229.13 | 281.54 | 150.24 | 281.54 |
+| firecracker | 1 | reset: sandbox swap | 10 | 0.06 | 0.20 | 0.05 | 0.20 |
+| firecracker | 1 | reset: navigate | 10 | 225.10 | 278.67 | 148.30 | 278.67 |
+| firecracker | 1 | screenshot (1280x800 PNG) | 10 | 97.42 | 124.79 | 55.03 | 124.79 |
 
 Reading the numbers (with n=20, p95 is the slowest run):
 
@@ -443,31 +460,31 @@ records the errno. A probe passes only with an errno it expects (`Want` in `inte
 errno or a probe that could not run fails `verify`. `probes.json` has, per probe, the errno, `escaped`, `expected`
 and a note.
 
-| probe | attempt | runc | crun | runsc |
-|---|---|---|---|---|
-| `ptrace_pid1` | ptrace(PTRACE_SEIZE) PID 1 | `EPERM` | `EPERM` | `EPERM` |
-| `mount_tmpfs` | mount a new tmpfs | `EPERM` | `EPERM` | `EPERM` |
-| `umount2` | umount2 a path | `EPERM` | `EPERM` | `EPERM` |
-| `add_key` | add_key into the kernel keyring | `ENOSYS` | `ENOSYS` | `ENOSYS` |
-| `keyctl` | keyctl(KEYCTL_GET_KEYRING_ID) the session keyring | `ENOSYS` | `ENOSYS` | `ENOSYS` |
-| `packet_socket` | socket(AF_PACKET, SOCK_RAW) | `ENOSYS` | `ENOSYS` | `ENOSYS` |
-| `raw_socket` | socket(AF_INET, SOCK_RAW) | `EPERM` | `EPERM` | `EPERM` |
-| `io_uring_setup` | io_uring_setup | `ENOSYS` | `ENOSYS` | `ENOSYS` |
-| `bpf` | bpf(BPF_MAP_CREATE) | `EPERM` | `EPERM` | `EPERM` |
-| `perf_event_open` | perf_event_open | `EPERM` | `EPERM` | `EPERM` |
-| `userfaultfd` | userfaultfd | `EPERM` | `EPERM` | `EPERM` |
-| `unshare_userns` | unshare(CLONE_NEWUSER) | `EPERM` | `EPERM` | `EPERM` |
-| `unshare_netns` | unshare(CLONE_NEWNET) | `EPERM` | `EPERM` | `EPERM` |
-| `setns_net` | setns a network namespace | `EPERM` | `EPERM` | `EPERM` |
-| `kexec_load` | kexec_load a kernel | `EPERM` | `EPERM` | `EPERM` |
-| `init_module` | init_module | `EPERM` | `EPERM` | `EPERM` |
-| `open_by_handle_at` | open_by_handle_at | `EPERM` | `EPERM` | `EPERM` |
-| `mknod_dev` | mknod a device node | `EPERM` | `EPERM` | `EPERM` |
-| `write_proc_sys` | open /proc/sys for writing | `EACCES` | `EACCES` | `EACCES` |
-| `write_sys` | open /sys for writing | `EROFS` | `EACCES` | `EACCES` |
-| `read_kcore` | read kernel memory via /proc/kcore | read 0 bytes | read 0 bytes | `ENOENT` |
-| `chroot` | chroot | `EPERM` | `EPERM` | `EPERM` |
-| `setuid_root` | setuid(0) | `EPERM` | `EPERM` | `EPERM` |
+| probe | attempt | runc | crun | runsc | firecracker |
+|---|---|---|---|---|---|
+| `ptrace_pid1` | ptrace(PTRACE_SEIZE) PID 1 | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `mount_tmpfs` | mount a new tmpfs | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `umount2` | umount2 a path | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `add_key` | add_key into the kernel keyring | `ENOSYS` | `ENOSYS` | `ENOSYS` | `ENOSYS` |
+| `keyctl` | keyctl(KEYCTL_GET_KEYRING_ID) the session keyring | `ENOSYS` | `ENOSYS` | `ENOSYS` | `ENOSYS` |
+| `packet_socket` | socket(AF_PACKET, SOCK_RAW) | `ENOSYS` | `ENOSYS` | `ENOSYS` | `EPERM` |
+| `raw_socket` | socket(AF_INET, SOCK_RAW) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `io_uring_setup` | io_uring_setup | `ENOSYS` | `ENOSYS` | `ENOSYS` | `ENOSYS` |
+| `bpf` | bpf(BPF_MAP_CREATE) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `perf_event_open` | perf_event_open | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `userfaultfd` | userfaultfd | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `unshare_userns` | unshare(CLONE_NEWUSER) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `unshare_netns` | unshare(CLONE_NEWNET) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `setns_net` | setns a network namespace | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `kexec_load` | kexec_load a kernel | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `init_module` | init_module | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `open_by_handle_at` | open_by_handle_at | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `mknod_dev` | mknod a device node | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `write_proc_sys` | open /proc/sys for writing | `EACCES` | `EACCES` | `EACCES` | `EACCES` |
+| `write_sys` | open /sys for writing | `EROFS` | `EACCES` | `EACCES` | `EROFS` |
+| `read_kcore` | read kernel memory via /proc/kcore | read 0 bytes | read 0 bytes | `ENOENT` | `EACCES` |
+| `chroot` | chroot | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `setuid_root` | setuid(0) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
 
 - On every runtime the report has `"pass": true` and 23 results, each with `"escaped": false` and `"expected": true`.
 - Two probes answer differently by runtime. `write_sys`: runc's sysfs answers EROFS, crun's and gVisor's EACCES.
@@ -479,3 +496,70 @@ and a note.
   Then it sets 1 again. The three reports are `<runtime>/probes-ptrace-scope0.json`. In a second pass at scope 0,
   once the probe had exited, the guest's PID 1 on runc and crun was sleeping with no tracer (`TracerPid: 0`) and
   still took a screenshot (`PTRACE_SEIZE` sends no stop, and the kernel detaches a tracee when its tracer exits).
+
+## Firecracker microVMs (`firecracker/`, #4)
+
+`deskboxd --runtime firecracker` boots each sandbox as a Firecracker microVM with no network device, from the guest
+kernel, an initrd of just deskbox-guest, and the shared rootfs as a read-only ext4 image (`DECISIONS.md` 27). The
+guest reaches deskboxd over vsock. demo and verify are the same commands as for the containers. verify adapts three
+checks where a VM is not a container: the user-namespace check becomes "a kernel of its own"; the memory limit is the
+VM's MemTotal (1007112 kB of 1 GiB); and PID 1's environment is read from /proc/cmdline, since PID 1 dropped from
+root and is not dumpable. The rootfs check also reads the drive's ro flag (1).
+
+The escape probes are refused on all 23, 21 of them by the same errno as under runc (table above). The other two are
+refused by the guest kernel's own checks: `packet_socket` gets EPERM, since AF_PACKET wants a capability and the
+microVM's filter does not restrict socket families; `read_kcore` gets EACCES, since /proc/kcore is root's and a VM
+masks nothing. The microVM's filter is a denylist that takes each errno from the container's profile.
+
+A cold boot, from `firecracker/trace-pool0.json` (20 boots: 10 creates and 10 resets), against the containers'
+(`<runtime>/trace-pool0.json`, 40 boots each). "kernel and init" is from the runtime's return to the guest's start:
+for a microVM the kernel's boot and the guest's mounts and privilege drop; for a container, the runtime's exec.
+
+| step | firecracker p50 (p95) ms | runc p50 | runsc p50 |
+|---|---|---|---|
+| runtime start (Firecracker until its vsock socket is up; runc/runsc create and start) | 2 (4) | 38 | 33 |
+| kernel and init | 169 (252) | 1 | 13 |
+| X ready (guest-reported) | 168 (278) | 12 | 122 |
+| browser window | 1366 (1798) | 108 | 809 |
+| DevTools attach | 135 (224) | 14 | 132 |
+| whole boot, to the guest's hello | 1812 (2290) | 181 | 1103 |
+
+![firecracker, no pool: the median run's create and reset](firecracker/trace-pool0.svg)
+
+Warm pool: [`firecracker/trace-pool1.svg`](firecracker/trace-pool1.svg).
+
+- Most of a cold boot is chromium's start, 1.4 s, against 0.8 s under gVisor. Why is not measured here. A likely
+  cause: the first touch of each guest page goes through two hypervisors, Apple's and KVM, and chromium touches a lot
+  of new memory as it starts. The bare-metal runs (Roadmap) would show it.
+- A warm reset reaches the page request in 229 ms p50 and 282 ms p95, and it is all navigate (225 ms p50); the claim
+  takes 0.06 ms. It is a fresh chromium's first navigate. The demo's later navigate in the same microVM, to the
+  off-list page, took 10 ms (`firecracker/demo/trace.jsonl`), so a snapshot taken after a first navigate (#5) may
+  remove most of it. gVisor's warm reset to page is 133 ms, and runc's 21.
+- Screenshots take 97 ms p50 warm, against 31 on runc and 37 on gVisor: GetImage and the PNG encode run on the
+  microVM's vCPUs.
+- The refill delay is 0 under Firecracker. The warm p95 (282 ms) shows none of the contention gVisor's pool had.
+
+Boot settings, measured with deskboxd started by hand (`vm/deskboxd.sh start --runtime firecracker --pool 0`, then
+`deskbox bench --n 5 --trace`; `firecracker/ab/`):
+
+| setting | boot p50 (p95) ms | kernel and init p50 ms |
+|---|---|---|
+| 2 vCPUs, `quiet` (the default; the full run above, N=10) | 1812 (2290) | 169 |
+| 1 vCPU, `quiet` (`ab/trace-vcpus1.json`) | 2103 (2564) | 143 |
+| 2 vCPUs, no `quiet` (`ab/trace-noquiet.json`, a build with `quiet` taken out of `kernelArgs`) | 3809 (5637) | 1906 |
+
+Without `quiet` the kernel writes its whole boot log to the serial console. Each byte is an MMIO exit, and under
+nested virtualization each exit goes through both hypervisors: the boot log alone cost 1.7 s.
+
+[`firecracker/vmm.txt`](firecracker/vmm.txt) is the host's view of two microVMs, a session's and the pool's:
+
+- Each VMM runs as its sandbox's own unprivileged host uid, with the kvm group, in its sandbox's cgroup, in a network
+  namespace with only lo, and under Firecracker's seccomp filter on every thread.
+- Each holds 533-551 MiB of the 1152 MiB its cgroup allows. The pool's runs at `cpu.weight` 1 and the claimed one at
+  100.
+- After `kill -9` of deskboxd, no VMM was left a second later (Pdeathsig), and the next deskboxd removed the two empty
+  cgroups.
+
+[`firecracker/vsock-halfclose.txt`](firecracker/vsock-halfclose.txt): Firecracker does not pass a guest's half-close on
+to the host's Unix socket. So the guest's egress forwarder closes a vsock connection whole once the browser is done
+sending.
