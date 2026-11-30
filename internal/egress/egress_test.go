@@ -3,6 +3,7 @@ package egress
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -10,9 +11,12 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestParseRule(t *testing.T) {
@@ -66,12 +70,15 @@ func TestPublic(t *testing.T) {
 
 type harness struct {
 	proxyURL *url.URL
+	p        *Proxy
 	events   []Event
 	mu       sync.Mutex
 	dialed   []string
+	route    map[string]string // dialed address -> the local listener that plays it
+	sent     atomic.Int64      // bytes the proxy wrote to upstreams
 }
 
-func newHarness(t *testing.T, pol *Policy, resolve func(context.Context, string) ([]netip.Addr, error)) *harness {
+func newHarness(t *testing.T, pol *Policy, resolve func(context.Context, string) ([]netip.Addr, error), opts ...func(*Proxy)) *harness {
 	t.Helper()
 	h := &harness{}
 	p := &Proxy{
@@ -83,8 +90,21 @@ func newHarness(t *testing.T, pol *Policy, resolve func(context.Context, string)
 	p.Dial = func(ctx context.Context, n, a string) (net.Conn, error) {
 		h.mu.Lock()
 		h.dialed = append(h.dialed, a)
+		if to, ok := h.route[a]; ok {
+			a = to
+		}
 		h.mu.Unlock()
-		return real(ctx, n, a)
+		if ap, err := netip.ParseAddrPort(a); err != nil || !ap.Addr().IsLoopback() {
+			return nil, fmt.Errorf("test dialer: %s is off this machine", a)
+		}
+		c, err := real(ctx, n, a)
+		if err != nil {
+			return nil, err
+		}
+		return counted{c, &h.sent}, nil
+	}
+	for _, o := range opts {
+		o(p)
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -92,8 +112,50 @@ func newHarness(t *testing.T, pol *Policy, resolve func(context.Context, string)
 	}
 	go p.Serve(l)
 	t.Cleanup(func() { p.Close() })
+	h.p = p
 	h.proxyURL, _ = url.Parse("http://" + l.Addr().String())
 	return h
+}
+
+// counted counts what the proxy writes to an upstream, as the upstream gets it.
+type counted struct {
+	net.Conn
+	n *atomic.Int64
+}
+
+func (c counted) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.n.Add(int64(n))
+	return n, err
+}
+func (c counted) CloseWrite() error { return c.Conn.(*net.TCPConn).CloseWrite() }
+
+func (h *harness) dials() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.dialed...)
+}
+
+// waitFor polls until ok, for what the proxy does after the sandbox's side of a connection has closed.
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for i := 0; i < 200 && !ok(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !ok() {
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+func (h *harness) logged(reason string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, e := range h.events {
+		if e.Reason == reason {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *harness) client() *http.Client {
@@ -182,22 +244,28 @@ func connect(t *testing.T, h *harness, target string) (int, net.Conn) {
 	return resp.StatusCode, c
 }
 
-func TestConnect(t *testing.T) {
-	echo, err := net.Listen("tcp", "127.0.0.1:0")
+// echoServer is a local upstream that sends back what it gets.
+func echoServer(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer echo.Close()
+	t.Cleanup(func() { l.Close() })
 	go func() {
 		for {
-			c, err := echo.Accept()
+			c, err := l.Accept()
 			if err != nil {
 				return
 			}
 			go func() { io.Copy(c, c); c.Close() }()
 		}
 	}()
-	pol := &Policy{Allow: []Rule{{"tls.test", 443}}, Static: map[string]string{"tls.test": echo.Addr().String()}}
+	return l.Addr().String()
+}
+
+func TestConnect(t *testing.T) {
+	pol := &Policy{Allow: []Rule{{"tls.test", 443}}, Static: map[string]string{"tls.test": echoServer(t)}}
 	h := newHarness(t, pol, nil)
 	code, c := connect(t, h, "tls.test:443")
 	if code != 200 {
@@ -258,6 +326,66 @@ func TestPinnedDial(t *testing.T) {
 	}
 }
 
+func TestHTTPDialFailed(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close() // nothing listens there now
+	h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": l.Addr().String()}}, nil)
+	resp, err := h.client().Get("http://app.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 502 || h.last(t).Reason != DialFailed {
+		t.Fatalf("%d %+v", resp.StatusCode, h.last(t))
+	}
+}
+
+// fake is an upstream that takes every write and fills every read.
+type fake struct{ net.Conn }
+
+func (fake) Read(b []byte) (int, error)  { return len(b), nil }
+func (fake) Write(b []byte) (int, error) { return len(b), nil }
+
+// One budget serves every connection, and it is exact under any interleaving: reads and writes on eight connections
+// at once get exactly MaxBytes through, and then nothing.
+func TestMeterShared(t *testing.T) {
+	const limit = 100_000
+	p := &Proxy{MaxBytes: limit}
+	var through atomic.Int64
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, b := p.meter(fake{}), make([]byte, 1+i*97) // sizes that straddle the cap
+			op := c.Write
+			if i%2 == 0 {
+				op = c.Read
+			}
+			for {
+				n, err := op(b)
+				through.Add(int64(n))
+				if err != nil {
+					if !errors.Is(err, errByteLimit) {
+						t.Error(err)
+					}
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if n := through.Load(); n != limit {
+		t.Fatalf("%d bytes through, cap %d", n, limit)
+	}
+	if n, err := p.meter(fake{}).Read(make([]byte, 8)); n != 0 || !errors.Is(err, errByteLimit) {
+		t.Fatalf("read after the cap: %d %v", n, err)
+	}
+}
+
 func TestHTTPSAbsoluteRefused(t *testing.T) {
 	h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}}, nil)
 	c, err := net.Dial("tcp", h.proxyURL.Host)
@@ -272,5 +400,222 @@ func TestHTTPSAbsoluteRefused(t *testing.T) {
 	}
 	if resp.StatusCode != 400 || h.last(t).Reason != HTTPSAbsolute {
 		t.Fatalf("%d %+v", resp.StatusCode, h.last(t))
+	}
+}
+
+// A rebinding name answers the check with public addresses and every later lookup with a private one. The proxy looks
+// a name up once per connection and dials only the answers it checked, falling back through them without a second
+// lookup, so the private answer can refuse a later connection but is never dialed.
+func TestRebinding(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "hello") }))
+	defer up.Close()
+	var mu sync.Mutex
+	lookups := map[string]int{}
+	h := newHarness(t, &Policy{Allow: []Rule{{"*.rebind.test", 0}}}, func(_ context.Context, host string) ([]netip.Addr, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if lookups[host]++; lookups[host] > 1 {
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		}
+		return []netip.Addr{netip.MustParseAddr("192.88.99.1"), netip.MustParseAddr("192.88.99.2")}, nil
+	})
+	// The first answer is off this machine, so its dial fails and the proxy moves on to the second.
+	h.mu.Lock()
+	h.route = map[string]string{"192.88.99.2:443": echoServer(t), "192.88.99.2:80": up.Listener.Addr().String()}
+	h.mu.Unlock()
+
+	code, c := connect(t, h, "tls.rebind.test:443")
+	if code != 200 {
+		t.Fatalf("first connect %d", code)
+	}
+	fmt.Fprint(c, "ping")
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(c, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("echo %q %v", buf, err)
+	}
+	c.Close()
+	code, c = connect(t, h, "tls.rebind.test:443")
+	c.Close()
+	if code != 403 || h.last(t).Reason != NonPublic {
+		t.Fatalf("second connect %d %+v", code, h.last(t))
+	}
+	for i, want := range []int{200, 403} {
+		resp, err := h.client().Get("http://web.rebind.test/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want || want == 403 && h.last(t).Reason != NonPublic {
+			t.Fatalf("GET %d: %d %+v", i+1, resp.StatusCode, h.last(t))
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if lookups["tls.rebind.test"] != 2 || lookups["web.rebind.test"] != 2 {
+		t.Errorf("lookups %v, want one per connection", lookups)
+	}
+	want := []string{"192.88.99.1:443", "192.88.99.2:443", "192.88.99.1:80", "192.88.99.2:80"}
+	if d := h.dials(); !slices.Equal(d, want) {
+		t.Errorf("dialed %v, want %v", d, want)
+	}
+}
+
+// The proxy hands a redirect back as it came. The browser's request to where it points meets the allowlist like any
+// other, so an off-list target is refused before any lookup. Over HTTPS the redirect is inside the tunnel and the
+// follow-up is a CONNECT, refused the same way (TestConnect).
+func TestRedirect(t *testing.T) {
+	var hits atomic.Int32
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Redirect(w, r, "http://evil.test/steal", http.StatusFound)
+	}))
+	defer up.Close()
+	pol := &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Listener.Addr().String()}}
+	h := newHarness(t, pol, func(context.Context, string) ([]netip.Addr, error) {
+		t.Error("resolver called for a name off the allowlist")
+		return nil, nil
+	})
+	c := h.client()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := c.Get("http://app.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 302 || resp.Header.Get("Location") != "http://evil.test/steal" || hits.Load() != 1 {
+		t.Fatalf("got %d %q, upstream hit %d times", resp.StatusCode, resp.Header.Get("Location"), hits.Load())
+	}
+	resp, err = h.client().Get("http://app.test/") // a client that follows, as the browser does
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if e := h.last(t); resp.StatusCode != 403 || resp.Request.URL.Host != "evil.test" || e.Host != "evil.test" || e.Reason != NotAllowed {
+		t.Fatalf("follow-up %d %s %+v", resp.StatusCode, resp.Request.URL, e)
+	}
+	if d := h.dials(); len(d) != 2 || hits.Load() != 2 {
+		t.Fatalf("dialed %v, upstream hit %d times", d, hits.Load())
+	}
+}
+
+func TestConnLimit(t *testing.T) {
+	echo := echoServer(t)
+	pol := &Policy{Allow: []Rule{{"tls.test", 443}, {"app.test", 0}}, Static: map[string]string{"tls.test": echo, "app.test": echo}}
+	h := newHarness(t, pol, nil, func(p *Proxy) { p.MaxConns = 2 })
+	var open []net.Conn
+	defer func() {
+		for _, c := range open {
+			c.Close()
+		}
+	}()
+	for range 2 {
+		code, c := connect(t, h, "tls.test:443")
+		open = append(open, c)
+		if code != 200 {
+			t.Fatalf("connect %d", code)
+		}
+	}
+	code, c := connect(t, h, "tls.test:443")
+	c.Close()
+	if code != 429 || h.last(t).Reason != ConnLimit {
+		t.Fatalf("third tunnel %d %+v", code, h.last(t))
+	}
+	resp, err := h.client().Get("http://app.test/") // plain HTTP counts against the same cap
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 429 || h.last(t).Reason != ConnLimit {
+		t.Fatalf("GET at the cap %d %+v", resp.StatusCode, h.last(t))
+	}
+	code, c = connect(t, h, "evil.example:443") // the allowlist still comes first
+	c.Close()
+	if code != 403 || h.last(t).Reason != NotAllowed {
+		t.Fatalf("off-list at the cap %d %+v", code, h.last(t))
+	}
+	open[0].Close()
+	waitFor(t, "the closed tunnel's slot", func() bool { return h.p.conns.Load() < 2 })
+	code, c = connect(t, h, "tls.test:443")
+	c.Close()
+	if code != 200 {
+		t.Fatalf("connect after a slot freed %d", code)
+	}
+	if d := h.dials(); len(d) != 3 {
+		t.Errorf("dialed %v: a refused request must dial nothing", d)
+	}
+}
+
+// The byte cap holds in both directions, through tunnels and plain HTTP: what the upstreams get plus what the sandbox
+// gets never passes the cap, a live connection is cut where it would, and once the budget is spent new requests are
+// refused before any dial.
+func TestByteLimit(t *testing.T) {
+	const limit = 1024
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		w.Write(make([]byte, 4*limit))
+	}))
+	defer up.Close()
+	pol := &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Listener.Addr().String()}}
+	body := strings.Repeat("x", 4*limit)
+	tunnel := func(t *testing.T, h *harness, req string) int64 {
+		code, c := connect(t, h, "app.test:443")
+		defer c.Close()
+		if code != 200 {
+			t.Fatalf("connect %d", code)
+		}
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		io.WriteString(c, req)
+		n, _ := io.Copy(io.Discard, c) // until the proxy cuts the tunnel
+		return n
+	}
+	// Each case returns how many upstream bytes reached the sandbox.
+	for name, use := range map[string]func(*testing.T, *harness) int64{
+		"connect download": func(t *testing.T, h *harness) int64 { return tunnel(t, h, "GET / HTTP/1.1\r\nHost: app.test\r\n\r\n") },
+		"connect upload": func(t *testing.T, h *harness) int64 {
+			return tunnel(t, h, fmt.Sprintf("POST / HTTP/1.1\r\nHost: app.test\r\nContent-Length: %d\r\n\r\n%s", len(body), body))
+		},
+		"http download": func(t *testing.T, h *harness) int64 {
+			resp, err := h.client().Get("http://app.test/")
+			if err != nil {
+				return 0
+			}
+			defer resp.Body.Close()
+			n, err := io.Copy(io.Discard, resp.Body)
+			if err == nil {
+				t.Errorf("a body the cap cut short read as complete: %d, %d bytes", resp.StatusCode, n)
+			}
+			return n
+		},
+		"http upload": func(t *testing.T, h *harness) int64 {
+			resp, err := h.client().Post("http://app.test/", "text/plain", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 403 {
+				t.Errorf("upload %d", resp.StatusCode)
+			}
+			return 0 // the 403 is the proxy's own page
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, pol, nil, func(p *Proxy) { p.MaxBytes = limit })
+			got := use(t, h)
+			waitFor(t, "a byte_limit event", func() bool { return h.logged(ByteLimit) })
+			if sent := h.sent.Load(); sent+got > limit || got == 0 && sent == 0 {
+				t.Errorf("upstreams got %d bytes and the sandbox %d, cap %d", sent, got, limit)
+			}
+			dialed := len(h.dials())
+			code, c := connect(t, h, "app.test:443")
+			c.Close()
+			resp, err := h.client().Get("http://app.test/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if code != 403 || resp.StatusCode != 403 || h.last(t).Reason != ByteLimit || len(h.dials()) != dialed {
+				t.Errorf("after the cap: connect %d, GET %d, %+v, dialed %v", code, resp.StatusCode, h.last(t), h.dials())
+			}
+		})
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,10 +25,15 @@ const (
 	DialFailed    = "dial_failed"
 	BadRequest    = "bad_request"
 	HTTPSAbsolute = "https_needs_connect"
+	ConnLimit     = "conn_limit" // MaxConns requests and tunnels already in flight
+	ByteLimit     = "byte_limit" // MaxBytes moved: new requests are refused, live ones cut at their next byte
 )
 
 // DialBudget is the time one connection's addresses share.
 const DialBudget = 10 * time.Second
+
+// errByteLimit is what a metered connection returns once the proxy has moved MaxBytes.
+var errByteLimit = &refused{ByteLimit}
 
 // Event is one proxy decision.
 type Event struct {
@@ -46,8 +52,13 @@ type Proxy struct {
 	Log     func(Event)
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error) // nil: the system resolver
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
-	srv     *http.Server
-	once    sync.Once
+	// Caps, 0 for none. They are the proxy's own, and a proxy serves one sandbox, so a reset starts fresh ones.
+	MaxConns int   // requests and tunnels in flight at once
+	MaxBytes int64 // bytes to and from upstreams, both directions, over the proxy's life
+	srv      *http.Server
+	once     sync.Once
+	conns    atomic.Int64
+	moved    atomic.Int64
 }
 
 func (p *Proxy) init() {
@@ -99,7 +110,7 @@ func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16)
 		if err != nil {
 			return nil, &refused{DialFailed}
 		}
-		return c, nil
+		return p.meter(c), nil
 	}
 	addrs, err := p.Resolve(ctx, host)
 	if err != nil || len(addrs) == 0 {
@@ -113,10 +124,84 @@ func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16)
 	for _, a := range addrs {
 		c, err := p.Dial(ctx, "tcp", netip.AddrPortFrom(a.Unmap(), port).String())
 		if err == nil {
-			return c, nil
+			return p.meter(c), nil
 		}
 	}
 	return nil, &refused{DialFailed}
+}
+
+// admit takes a connection slot for e's host:port if the policy allows it and the caps have room, and denies it
+// otherwise. The allowlist comes first, so an off-list name is refused as such, before any lookup.
+func (p *Proxy) admit(w http.ResponseWriter, pol *Policy, e Event) bool {
+	code := http.StatusForbidden
+	if !pol.Allowed(e.Host, e.Port) {
+		e.Reason = NotAllowed
+	} else if p.MaxBytes > 0 && p.moved.Load() >= p.MaxBytes {
+		e.Reason = ByteLimit
+	} else if n := p.conns.Add(1); p.MaxConns > 0 && n > int64(p.MaxConns) {
+		p.conns.Add(-1)
+		e.Reason, code = ConnLimit, http.StatusTooManyRequests
+	} else {
+		return true
+	}
+	p.deny(w, e, code)
+	return false
+}
+
+// meter counts c's traffic against MaxBytes.
+func (p *Proxy) meter(c net.Conn) net.Conn {
+	if p.MaxBytes <= 0 {
+		return c
+	}
+	return &metered{Conn: c, p: p}
+}
+
+// metered is an upstream connection whose bytes, both ways, count against its proxy's MaxBytes. Every connection
+// shares the one counter. A read or write that crosses the cap is cut at it and fails, and so does everything after,
+// so the proxy never carries more than MaxBytes; what a read took past the cap is dropped.
+type metered struct {
+	net.Conn
+	p *Proxy
+}
+
+// spend counts n bytes and returns how many of them fit under the cap.
+func (c *metered) spend(n int) int {
+	over := c.p.moved.Add(int64(n)) - c.p.MaxBytes
+	return n - int(min(max(over, 0), int64(n)))
+}
+
+func (c *metered) Read(b []byte) (int, error) {
+	left := c.p.MaxBytes - c.p.moved.Load()
+	if left <= 0 {
+		return 0, errByteLimit
+	}
+	n, err := c.Conn.Read(b[:min(int64(len(b)), left)])
+	if k := c.spend(n); k < n {
+		return k, errByteLimit // the budget shrank while this read waited
+	}
+	return n, err
+}
+
+func (c *metered) Write(b []byte) (int, error) {
+	if k := c.spend(len(b)); k < len(b) {
+		n, _ := c.Conn.Write(b[:k])
+		return n, errByteLimit
+	}
+	return c.Conn.Write(b)
+}
+
+// CloseWrite keeps half-close working through tunnels.
+func (c *metered) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}
+
+// cut logs that the byte cap ended e's connection.
+func (p *Proxy) cut(e Event) {
+	e.Time, e.Allowed, e.Reason, e.Injected = time.Now().UTC(), false, ByteLimit, ""
+	p.Log(e)
 }
 
 func reason(err error) string {
@@ -164,6 +249,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e.Host, e.Port = host, port
+		if !p.admit(w, pol, e) {
+			return
+		}
+		defer p.conns.Add(-1)
 		up, err := p.dial(r.Context(), pol, host, port)
 		if err != nil {
 			e.Reason = reason(err)
@@ -172,7 +261,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		e.Allowed, e.Reason = true, OK
 		p.Log(e)
-		p.tunnel(w, up)
+		if p.tunnel(w, up) {
+			p.cut(e)
+		}
 		return
 	}
 	if r.URL.Scheme != "http" || r.URL.Host == "" {
@@ -190,11 +281,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e.Host, e.Port = host, port
-	if !pol.Allowed(host, port) {
-		e.Reason = NotAllowed
-		p.deny(w, e, http.StatusForbidden)
+	if !p.admit(w, pol, e) {
 		return
 	}
+	defer p.conns.Add(-1)
 	out := r.Clone(r.Context())
 	out.RequestURI = ""
 	for _, h := range []string{"Proxy-Connection", "Proxy-Authorization", "Connection", "Keep-Alive", "Te", "Trailer", "Upgrade"} {
@@ -214,7 +304,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resp, err := t.RoundTrip(out)
 	if err != nil {
 		e.Reason, e.Injected = reason(err), ""
-		p.deny(w, e, http.StatusBadGateway)
+		code := http.StatusForbidden // refused by policy or cap, as on CONNECT
+		if e.Reason == DialFailed {
+			code = http.StatusBadGateway
+		}
+		p.deny(w, e, code)
 		return
 	}
 	defer resp.Body.Close()
@@ -226,37 +320,47 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	io.Copy(w, resp.Body)
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		if reason(err) == ByteLimit {
+			p.cut(e)
+		}
+		panic(http.ErrAbortHandler) // drop the connection: a cut-short chunked body must not look complete
+	}
 }
 
-func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) {
+// tunnel pipes the sandbox's connection and up together until both are done. It reports whether the byte cap cut it.
+func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) bool {
 	defer up.Close()
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		http.Error(w, "no hijack", http.StatusInternalServerError)
-		return
+		return false
 	}
 	c, rw, err := hj.Hijack()
 	if err != nil {
-		return
+		return false
 	}
 	defer c.Close()
 	if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
-		return
+		return false
 	}
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		io.Copy(up, bufReader(rw.Reader, c))
-		if cw, ok := up.(interface{ CloseWrite() error }); ok {
+		_, err := io.Copy(up, bufReader(rw.Reader, c))
+		if errors.Is(err, errByteLimit) {
+			up.Close() // wakes the other direction, which reads up
+		} else if cw, ok := up.(interface{ CloseWrite() error }); ok {
 			cw.CloseWrite()
 		}
-		close(done)
+		done <- err
 	}()
-	io.Copy(c, up)
-	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+	_, err = io.Copy(c, up)
+	if errors.Is(err, errByteLimit) {
+		c.Close() // wakes the other direction, which reads c
+	} else if cw, ok := c.(interface{ CloseWrite() error }); ok {
 		cw.CloseWrite()
 	}
-	<-done
+	return errors.Is(<-done, errByteLimit) || errors.Is(err, errByteLimit)
 }
 
 // bufReader drains what the server already buffered before reading c.

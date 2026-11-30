@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"deskbox/internal/egress"
 	"deskbox/internal/fakert"
 	"deskbox/internal/proto"
 )
@@ -192,6 +193,32 @@ func TestPolicyAndCredentials(t *testing.T) {
 	m.Delete(s.ID)
 	if _, ok := m.Whose(tok2); ok {
 		t.Fatal("credential live after delete")
+	}
+}
+
+// The manager's egress caps reach each sandbox's proxy, and its refusals reach the session's log.
+func TestEgressCaps(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ok") }))
+	defer up.Close()
+	m, f := newManager(t, 0, map[string]string{"app.test": up.Listener.Addr().String()})
+	m.cfg.EgressConns, m.cfg.EgressBytes = 2, 1
+	s, _, err := m.Create(context.Background(), Spec{Allow: []string{"app.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	if code, _ := f.Get(t, in.Sandbox, "http://app.test/"); code != 403 {
+		t.Fatalf("request over the byte cap: %d", code)
+	}
+	ev, _ := m.Events(s.ID)
+	if len(ev) != 1 || ev[0].Reason != egress.ByteLimit || ev[0].Generation != 1 {
+		t.Fatalf("events %+v", ev)
+	}
+	s.mu.Lock()
+	p := s.sb.proxy
+	s.mu.Unlock()
+	if p.MaxConns != 2 {
+		t.Fatalf("proxy conn cap %d", p.MaxConns)
 	}
 }
 

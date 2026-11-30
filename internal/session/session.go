@@ -51,6 +51,8 @@ type Config struct {
 	AllowExec   bool              // tests only: run commands in a sandbox
 	ReadyWait   time.Duration     // how long a sandbox may take to say hello
 	CgroupRoot  string            // host dir of sandbox cgroups ("" skips removal); runtimes don't all remove them
+	EgressConns int               // requests and tunnels a sandbox may have in flight through its proxy (0: no cap)
+	EgressBytes int64             // bytes a sandbox's proxy carries, both ways, before it refuses (0: no cap)
 	Logf        func(format string, a ...any)
 }
 
@@ -285,6 +287,8 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 				s.logEvent(e)
 			}
 		},
+		MaxConns: m.cfg.EgressConns,
+		MaxBytes: m.cfg.EgressBytes,
 	}
 	go sb.proxy.Serve(sb.egressL)
 	spec, err := oci.Spec(oci.Options{
