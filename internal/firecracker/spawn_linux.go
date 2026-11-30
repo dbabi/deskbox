@@ -1,8 +1,6 @@
 package firecracker
 
 import (
-	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -13,7 +11,7 @@ import (
 // in a network namespace of its own: Firecracker needs no network to serve a VM that has none. It dies with deskboxd.
 // wait reaps it; stop kills it.
 func spawn(bin string, args []string, uid uint32, cgroup string, log io.Writer) (wait, stop func() error, err error) {
-	kvm, err := os.Stat("/dev/kvm")
+	kvm, err := os.Stat(kvmDevice)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -39,20 +37,4 @@ func spawn(bin string, args []string, uid uint32, cgroup string, log io.Writer) 
 		return nil, nil, err
 	}
 	return cmd.Wait, cmd.Process.Kill, nil
-}
-
-// kvmGroup is the group the VMM opens /dev/kvm through, as a supplementary group. Never root's: with it the VMM, the
-// sandbox's host-side process, could read whatever group root may read. And one that may open the device read-write.
-func kvmGroup(kvm os.FileInfo) (uint32, error) {
-	st, ok := kvm.Sys().(*syscall.Stat_t)
-	switch {
-	case !ok:
-		return 0, errors.New("/dev/kvm: no owner")
-	case st.Gid == 0:
-		return 0, errors.New("/dev/kvm belongs to group root: give it a group of its own, such as kvm (a udev rule), " +
-			"so the VMM need not run with gid 0")
-	case kvm.Mode().Perm()&0o060 != 0o060:
-		return 0, fmt.Errorf("/dev/kvm is mode %o: its group %d can't open it read-write", kvm.Mode().Perm(), st.Gid)
-	}
-	return st.Gid, nil
 }

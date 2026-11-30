@@ -11,21 +11,30 @@
 // installed with; the root filesystem is the shared rootfs as a read-only ext4 image (image/build-ext4.sh). Each
 // Firecracker process runs as the sandbox's own unprivileged host uid, in the sandbox's cgroup, in a network namespace
 // of its own, with Firecracker's built-in seccomp filters.
+//
+// With a SnapshotDir the runtime is a session.Snapshotter: Snapshot pauses a booted microVM and saves its state and all
+// of its memory to files on disk, and every later Start restores from them instead of booting. Firecracker maps the
+// memory file copy-on-write, so clones share every page none of them has written. Restore resets a guest's vsock
+// connections: the guest gets its sandbox's own CA on its restore port, then dials deskboxd again.
 package firecracker
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"deskbox/internal/oci"
@@ -42,11 +51,25 @@ const (
 	VMMOverheadMiB = 128
 )
 
-// Socket names in a sandbox's sock dir. The guest's ports are in internal/proto.
+// Socket names in a sandbox's sock dir, and file names in a snapshot's dir. The guest's ports are in internal/proto.
 const (
-	udsName = "v.sock"
-	cfgName = "vm.json"
+	udsName   = "v.sock"
+	cfgName   = "vm.json"
+	apiName   = "api.sock"
+	stateName = "vm.snap"
+	memName   = "mem"
 )
+
+// How long a snapshot may take (its memory, written to the page cache), and a restore: the load, then the guest's swap
+// of its CA, which runs certutil in a guest whose every page is still in the snapshot's file. The session manager
+// gives a booting guest as long to say hello.
+const (
+	snapshotWait = 2 * time.Minute
+	restoreWait  = 60 * time.Second
+)
+
+// kvmDevice is KVM's device node: each VMM opens it through its group, which also reads the snapshot's files.
+var kvmDevice = "/dev/kvm"
 
 // CtlSocket and EgressSocket are where deskboxd listens for a microVM's guest: Firecracker connects the guest's
 // connections to host ports proto.CtlPort and proto.EgressPort there.
@@ -70,19 +93,26 @@ type Config struct {
 	// manager raises a claimed sandbox's CPU weight and removes the cgroup after Kill.
 	Cgroups   string
 	AllowExec bool // start guests with their exec port open (isolation tests only)
+	// SnapshotDir is where Snapshot keeps the snapshot it takes, and it is emptied at New: on disk, not tmpfs, so the
+	// memory file is page cache that clones share and the kernel can reclaim. Empty: no snapshots, and every VMM runs
+	// without its API.
+	SnapshotDir string
+	Logf        func(format string, a ...any) // what each snapshot and restore took, if set
 }
 
-// Runtime is a session.Runtime that boots microVMs.
+// Runtime is a session.Runtime that boots microVMs, and restores them from a snapshot once it has one.
 type Runtime struct {
 	cfg    Config
 	initrd string
 
-	mu  sync.Mutex
-	vms map[string]*vm
+	mu   sync.Mutex
+	vms  map[string]*vm
+	snap string // the snapshot's dir; "" for none
 }
 
 type vm struct {
-	sock string // the sandbox's sock dir: Firecracker's vsock socket and deskboxd's listeners
+	sock string // the sandbox's sock dir: Firecracker's vsock and API sockets and deskboxd's listeners
+	uid  uint32 // the VMM's
 	stop func() error
 	done chan struct{} // closed when the VMM has exited and been reaped
 	err  error
@@ -129,6 +159,19 @@ func New(cfg Config) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("firecracker: initrd: %w", err)
 	}
+	if cfg.SnapshotDir != "" {
+		// A snapshot an earlier deskboxd left is of a guest that may no longer be the installed one. 0711: each VMM
+		// passes through to its snapshot's dir, whatever the umask.
+		if err := os.RemoveAll(cfg.SnapshotDir); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(cfg.SnapshotDir, 0o711); err != nil {
+			return nil, err
+		}
+		if err := os.Chmod(cfg.SnapshotDir, 0o711); err != nil {
+			return nil, err
+		}
+	}
 	return r, nil
 }
 
@@ -138,7 +181,8 @@ func (r *Runtime) Name() string { return "firecracker" }
 func (r *Runtime) SocketNames() (ctl, egress string) { return CtlSocket, EgressSocket }
 
 // Start boots sandbox id from bundle and returns once Firecracker has its vsock socket up, so the guest can reach
-// deskboxd from its first instruction; the session manager then waits for the guest's hello. The serial console (the
+// deskboxd from its first instruction; the session manager then waits for the guest's hello. Once the runtime has a
+// snapshot, Start restores from it instead and returns once the guest has its sandbox's CA. The serial console (the
 // guest kernel's and the guest's own output) and Firecracker's warnings go to log. bundle sits beside the sandbox's
 // sock dir, which holds the session manager's listeners.
 func (r *Runtime) Start(ctx context.Context, id, bundle string, log io.Writer) error {
@@ -147,21 +191,37 @@ func (r *Runtime) Start(ctx context.Context, id, bundle string, log io.Writer) e
 		return err
 	}
 	sock := filepath.Join(filepath.Dir(bundle), "sock")
-	boot, err := bootArgs(sb, r.cfg.AllowExec)
-	if err != nil {
-		return err
+	r.mu.Lock()
+	snap := r.snap
+	r.mu.Unlock()
+	args := []string{"--id", id, "--level", "Warning"}
+	if r.cfg.SnapshotDir == "" {
+		args = append(args, "--no-api")
+	} else {
+		// Snapshots and restores go through the VMM's API. Only the VMM and root can reach its socket: the sock dir
+		// is the VMM's uid's, mode 0700.
+		args = append(args, "--api-sock", filepath.Join(sock, apiName))
 	}
-	cfgPath, err := writeConfig(sock, r.vmConfig(sb, sock, boot))
-	if err != nil {
+	var ca []byte
+	if snap == "" {
+		boot, err := bootArgs(sb, r.cfg.AllowExec, r.cfg.SnapshotDir != "")
+		if err != nil {
+			return err
+		}
+		cfgPath, err := writeConfig(sock, r.vmConfig(sb, sock, boot))
+		if err != nil {
+			return err
+		}
+		args = append(args, "--config-file", cfgPath)
+	} else if ca, err = caArg(sb.Args); err != nil {
 		return err
 	}
 	cg := filepath.Join(r.cfg.Cgroups, id)
 	if err := setupCgroup(r.cfg.Cgroups, cg, sb); err != nil {
 		return fmt.Errorf("firecracker: cgroup: %w", err)
 	}
-	v := &vm{sock: sock, done: make(chan struct{})}
-	wait, stop, err := spawn(r.cfg.Bin, []string{"--no-api", "--config-file", cfgPath, "--id", id, "--level", "Warning"},
-		sb.HostUID+oci.UID, cg, log)
+	v := &vm{sock: sock, uid: sb.HostUID + oci.UID, done: make(chan struct{})}
+	wait, stop, err := spawn(r.cfg.Bin, args, v.uid, cg, log)
 	if err != nil {
 		return fmt.Errorf("firecracker: start: %w", err)
 	}
@@ -170,7 +230,250 @@ func (r *Runtime) Start(ctx context.Context, id, bundle string, log io.Writer) e
 	r.mu.Lock()
 	r.vms[id] = v
 	r.mu.Unlock()
+	if snap != "" {
+		return v.restore(ctx, snap, ca, r.cfg.Logf)
+	}
 	return v.up(ctx, filepath.Join(sock, udsName), 10*time.Second)
+}
+
+// restore loads the snapshot in dir snap into v's VMM and resumes it, with v's own vsock socket in place of the
+// template's. Then it swaps the guest's CA, its template's, for ca, the sandbox's, before the guest dials deskboxd.
+// logf, if set, gets how long each step took.
+func (v *vm) restore(ctx context.Context, snap string, ca []byte, logf func(string, ...any)) error {
+	t0 := time.Now()
+	api := filepath.Join(v.sock, apiName)
+	if err := v.up(ctx, api, 10*time.Second); err != nil {
+		return err
+	}
+	t1 := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, restoreWait)
+	defer cancel()
+	uds := filepath.Join(v.sock, udsName)
+	load := loadParams(snap, uds)
+	err := call(ctx, api, http.MethodPut, "/snapshot/load", load)
+	// The socket's file appears at bind, a moment before Firecracker listens on it. A refused connection never reached
+	// Firecracker, so the load can go again.
+	for end := time.Now().Add(time.Second); errors.Is(err, syscall.ECONNREFUSED) && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+		err = call(ctx, api, http.MethodPut, "/snapshot/load", load)
+	}
+	if err != nil {
+		return err
+	}
+	t2 := time.Now()
+	c, err := new(net.Dialer).DialContext(ctx, "unix", uds)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	if err := restoreOver(c, proto.Restore{CA: ca}); err != nil {
+		return fmt.Errorf("firecracker: restore: %w", err)
+	}
+	if logf != nil {
+		r := func(d time.Duration) time.Duration { return d.Round(time.Millisecond) }
+		logf("firecracker: %s restored: API up in %v, snapshot loaded in %v, the guest's CA swapped in %v",
+			filepath.Base(filepath.Dir(v.sock)), r(t1.Sub(t0)), r(t2.Sub(t1)), r(time.Since(t2)))
+	}
+	return nil
+}
+
+// loadParams is the body of Firecracker's snapshot load: the state, the memory as a file it maps copy-on-write, the
+// VMM's own vsock socket, and run once loaded.
+func loadParams(snap, uds string) map[string]any {
+	return map[string]any{
+		"snapshot_path":  filepath.Join(snap, stateName),
+		"mem_backend":    map[string]string{"backend_type": "File", "backend_path": filepath.Join(snap, memName)},
+		"vsock_override": map[string]string{"uds_path": uds},
+		"resume_vm":      true,
+	}
+}
+
+// caArg is the sandbox CA's certificate in the guest's arguments. A restored guest's own arguments are its
+// template's, so it gets this one over its restore port instead.
+func caArg(args []string) ([]byte, error) {
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, "--ca="); ok {
+			return base64.StdEncoding.DecodeString(v)
+		}
+	}
+	return nil, errors.New("firecracker: the bundle gives the guest no CA")
+}
+
+// Snapshot pauses sandbox id's microVM and saves its state and all of its memory to a dir of its own under
+// SnapshotDir, in place of any earlier snapshot; from then on Start restores from it. The VM stays paused.
+func (r *Runtime) Snapshot(ctx context.Context, id string) error {
+	if r.cfg.SnapshotDir == "" {
+		return errors.New("firecracker: snapshots need a snapshot dir")
+	}
+	r.mu.Lock()
+	v := r.vms[id]
+	r.mu.Unlock()
+	if v == nil {
+		return fmt.Errorf("firecracker: no microVM %s", id)
+	}
+	ctx, cancel := context.WithTimeout(ctx, snapshotWait)
+	defer cancel()
+	cg := filepath.Join(r.cfg.Cgroups, id)
+	// A guest says hello once its browser can navigate, while chromium is still starting. Snapshotted then, every
+	// clone would finish that start again, and a clone pays a 4 KiB page fault for each page it touches, which under
+	// nested virtualization costs tens to hundreds of µs (results/firecracker/snapshot/faults.txt).
+	idle := quiesce(ctx, cg, quiesceEvery, quiesceMax)
+	t0 := time.Now()
+	// The memory file goes to the page cache, charged to the template's cgroup. Under the cgroup's limit it would be
+	// written back and dropped as it is written, and the clones would read it from disk.
+	if err := os.WriteFile(filepath.Join(cg, "memory.max"), []byte("max"), 0o644); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// The VMM writes the files as the template's uid, into a dir only that uid and root can reach.
+	dir := filepath.Join(r.cfg.SnapshotDir, id)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return err
+	}
+	api := filepath.Join(v.sock, apiName)
+	err := os.Chown(dir, int(v.uid), -1)
+	if err == nil {
+		err = call(ctx, api, http.MethodPatch, "/vm", map[string]string{"state": "Paused"})
+	}
+	if err == nil {
+		// No fsync: the snapshot lasts only as long as this deskboxd, and the page cache, which is what the clones
+		// read, has every page either way.
+		err = call(ctx, api, http.MethodPut, "/snapshot/create", map[string]any{"snapshot_type": "Full",
+			"snapshot_path": filepath.Join(dir, stateName), "mem_file_path": filepath.Join(dir, memName),
+			"sync_snapshot_files": false})
+	}
+	if err == nil {
+		err = publish(dir)
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+		return err
+	}
+	r.mu.Lock()
+	old := r.snap
+	r.snap = dir
+	r.mu.Unlock()
+	if old != "" {
+		os.RemoveAll(old)
+	}
+	if r.cfg.Logf != nil {
+		r.cfg.Logf("firecracker: %s idle after %v, paused and saved in %v", id, idle.Round(time.Millisecond),
+			time.Since(t0).Round(time.Millisecond))
+	}
+	return nil
+}
+
+// A template is idle once it uses under a twentieth of a CPU for two quiesceEvery in a row. Past quiesceMax it is
+// snapshotted anyway: clones of a busy template are slower, not wrong.
+const (
+	quiesceEvery = 250 * time.Millisecond
+	quiesceMax   = 60 * time.Second
+)
+
+// quiesce waits until the processes in cgroup dir cg use under a twentieth of a CPU for two intervals of every in a
+// row, or max has passed, and says how long it waited. A cgroup it can't read is no reason to wait.
+func quiesce(ctx context.Context, cg string, every, max time.Duration) time.Duration {
+	t0 := time.Now()
+	last, err := cpuUsage(cg)
+	calm := 0
+	for err == nil && calm < 2 && time.Since(t0) < max {
+		select {
+		case <-ctx.Done():
+			return time.Since(t0)
+		case <-time.After(every):
+		}
+		var now time.Duration
+		if now, err = cpuUsage(cg); err != nil {
+			break
+		}
+		if now-last < every/20 {
+			calm++
+		} else {
+			calm = 0
+		}
+		last = now
+	}
+	return time.Since(t0)
+}
+
+// cpuUsage is the CPU time cgroup dir cg's processes have used, from its cpu.stat.
+func cpuUsage(cg string) (time.Duration, error) {
+	b, err := os.ReadFile(filepath.Join(cg, "cpu.stat"))
+	if err != nil {
+		return 0, err
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, "usage_usec "); ok {
+			us, err := strconv.ParseInt(v, 10, 64)
+			return time.Duration(us) * time.Microsecond, err
+		}
+	}
+	return 0, fmt.Errorf("%s/cpu.stat: no usage_usec", cg)
+}
+
+// DropSnapshot makes Start boot in full again and removes the snapshot's files. Its clones keep their memory: each
+// VMM has the memory file mapped until it exits.
+func (r *Runtime) DropSnapshot() {
+	r.mu.Lock()
+	old := r.snap
+	r.snap = ""
+	r.mu.Unlock()
+	if old != "" {
+		os.RemoveAll(old)
+	}
+}
+
+// publish gives a snapshot's dir and files from the template's uid to deskboxd's, readable by /dev/kvm's group: every
+// VMM reads them as a uid of its own that has that group. No session ever ran in the template, but its memory is the
+// state every clone starts from, its randomness included (#16), so no one else may read it.
+func publish(dir string) error {
+	kvm, err := os.Stat(kvmDevice)
+	if err != nil {
+		return err
+	}
+	gid, err := kvmGroup(kvm)
+	if err != nil {
+		return err
+	}
+	for p, mode := range map[string]os.FileMode{filepath.Join(dir, stateName): 0o640, filepath.Join(dir, memName): 0o640,
+		dir: 0o750} {
+		if err := os.Chown(p, os.Geteuid(), int(gid)); err != nil {
+			return err
+		}
+		if err := os.Chmod(p, mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// call sends one request to a VMM's API socket. Any answer but 204 is an error, with what the VMM said, cut short: the
+// VMM runs as the sandbox's uid, so a guest that escaped into it could answer anything.
+func call(ctx context.Context, sock, method, path string, body any) error {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "unix", sock)
+	}}
+	defer tr.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, method, "http://localhost"+path, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		return fmt.Errorf("firecracker: %s %s: %w", method, path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return fmt.Errorf("firecracker: %s %s: %s: %s", method, path, resp.Status, bytes.TrimSpace(msg))
+	}
+	return nil
 }
 
 // writeConfig writes a VM's config into its sock dir, where the VMM can read it: it runs as the sandbox's uid, which
@@ -262,21 +565,50 @@ func (r *Runtime) Exec(ctx context.Context, id string, argv []string) ([]byte, e
 // execOver asks Firecracker to connect c to the guest's exec port, then sends argv and reads the result.
 func execOver(c io.ReadWriter, argv []string) (proto.ExecResult, error) {
 	var res proto.ExecResult
-	if _, err := fmt.Fprintf(c, "CONNECT %d\n", proto.ExecPort); err != nil {
-		return res, err
-	}
-	br := bufio.NewReader(io.LimitReader(c, maxExecOutput+64<<10))
-	line, err := br.ReadSlice('\n')
+	br, err := connect(c, proto.ExecPort, maxExecOutput+64<<10)
 	if err != nil {
-		return res, fmt.Errorf("no answer to CONNECT: %w", err)
-	}
-	if !strings.HasPrefix(string(line), "OK ") {
-		return res, fmt.Errorf("CONNECT answered %q", strings.TrimSpace(string(line)))
+		return res, err
 	}
 	if err := proto.WriteMsg(c, proto.Exec{Argv: argv}); err != nil {
 		return res, err
 	}
 	return res, proto.ReadMsg(br, &res, maxExecOutput)
+}
+
+// restoreOver asks Firecracker to connect c to a restored guest's restore port, then sends msg and reads the answer.
+func restoreOver(c io.ReadWriter, msg proto.Restore) error {
+	br, err := connect(c, proto.RestorePort, 4096)
+	if err != nil {
+		return err
+	}
+	if err := proto.WriteMsg(c, msg); err != nil {
+		return err
+	}
+	var res proto.Restored
+	if err := proto.ReadMsg(br, &res, 4000); err != nil {
+		return err
+	}
+	if res.Error != "" {
+		return fmt.Errorf("the guest: %s", res.Error)
+	}
+	return nil
+}
+
+// connect asks Firecracker, over c to its vsock socket, to connect c to the guest's port. It returns c's reader, which
+// reads at most max bytes in all, its answer to CONNECT included.
+func connect(c io.ReadWriter, port int, max int64) (*bufio.Reader, error) {
+	if _, err := fmt.Fprintf(c, "CONNECT %d\n", port); err != nil {
+		return nil, err
+	}
+	br := bufio.NewReader(io.LimitReader(c, max))
+	line, err := br.ReadSlice('\n')
+	if err != nil {
+		return nil, fmt.Errorf("no answer to CONNECT: %w", err)
+	}
+	if !strings.HasPrefix(string(line), "OK ") {
+		return nil, fmt.Errorf("CONNECT answered %q", strings.TrimSpace(string(line)))
+	}
+	return br, nil
 }
 
 // exitError is a command that ran and exited non-zero: the API reports its code, as it does os/exec's.
@@ -351,15 +683,19 @@ func readBundle(path string) (sandbox, error) {
 const kernelArgs = "console=ttyS0 reboot=k panic=1 quiet"
 
 // bootArgs is the kernel command line for sandbox sb's guest: its arguments, and the limit its cgroup's pids.max
-// would be in a container, which the guest sets as the session user's RLIMIT_NPROC. The kernel splits its command
-// line at spaces and treats quotes, so each argument must be printable ASCII with neither.
-func bootArgs(sb sandbox, exec bool) (string, error) {
+// would be in a container, which the guest sets as the session user's RLIMIT_NPROC. With snapshot, the guest is ready
+// to be restored from a snapshot of it. The kernel splits its command line at spaces and treats quotes, so each
+// argument must be printable ASCII with neither.
+func bootArgs(sb sandbox, exec, snapshot bool) (string, error) {
 	g := append([]string{"--microvm"}, sb.Args...)
 	if sb.Pids > 0 {
 		g = append(g, "--pids="+strconv.FormatInt(sb.Pids, 10))
 	}
 	if exec {
 		g = append(g, "--allow-exec")
+	}
+	if snapshot {
+		g = append(g, "--snapshot")
 	}
 	for _, a := range g {
 		if a == "" || strings.ContainsFunc(a, func(r rune) bool { return r <= ' ' || r > '~' || r == '"' }) {
@@ -476,4 +812,20 @@ func killCgroup(dir string, wait time.Duration) error {
 			return fmt.Errorf("firecracker: cgroup %s still populated after %v", dir, wait)
 		}
 	}
+}
+
+// kvmGroup is the group the VMM opens /dev/kvm through, as a supplementary group. Never root's: with it the VMM, the
+// sandbox's host-side process, could read whatever group root may read. And one that may open the device read-write.
+func kvmGroup(kvm os.FileInfo) (uint32, error) {
+	st, ok := kvm.Sys().(*syscall.Stat_t)
+	switch {
+	case !ok:
+		return 0, errors.New("/dev/kvm: no owner")
+	case st.Gid == 0:
+		return 0, errors.New("/dev/kvm belongs to group root: give it a group of its own, such as kvm (a udev rule), " +
+			"so the VMM need not run with gid 0")
+	case kvm.Mode().Perm()&0o060 != 0o060:
+		return 0, fmt.Errorf("/dev/kvm is mode %o: its group %d can't open it read-write", kvm.Mode().Perm(), st.Gid)
+	}
+	return st.Gid, nil
 }

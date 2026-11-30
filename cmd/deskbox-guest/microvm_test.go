@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -17,6 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"deskbox/internal/egress"
 	"deskbox/internal/oci"
 	"deskbox/internal/proto"
 	"deskbox/internal/vsock"
@@ -241,5 +243,145 @@ func TestPipeWithoutHalfClose(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("pipe still running after both ends closed")
+	}
+}
+
+// One restore message per connection: the guest answers with apply's error, a message it can't read gets an error,
+// and one over the cap gets no answer at all.
+func TestRestore(t *testing.T) {
+	ask := func(msg any, apply func(json.RawMessage, proto.Restore) error) (proto.Restored, error) {
+		host, g := net.Pipe()
+		defer host.Close()
+		go func() { restore(g, apply); g.Close() }()
+		host.SetDeadline(time.Now().Add(5 * time.Second))
+		if b, ok := msg.([]byte); ok {
+			host.Write(b)
+		} else if err := proto.WriteMsg(host, msg); err != nil {
+			return proto.Restored{}, err
+		}
+		var res proto.Restored
+		return res, proto.ReadMsg(host, &res, 4096)
+	}
+	var got json.RawMessage
+	res, err := ask(proto.Restore{CA: []byte("ABC")}, func(raw json.RawMessage, m proto.Restore) error {
+		got = raw
+		if string(m.CA) != "ABC" {
+			return errors.New("wrong CA")
+		}
+		return nil
+	})
+	if err != nil || res.Error != "" || string(got) != `{"ca":"QUJD"}` {
+		t.Errorf("%+v %v, applied %s", res, err, got)
+	}
+	never := func(json.RawMessage, proto.Restore) error { t.Error("applied"); return nil }
+	if res, err := ask(proto.Restore{}, func(json.RawMessage, proto.Restore) error { return errors.New("nss: boom") }); err != nil ||
+		res.Error != "nss: boom" {
+		t.Errorf("a failed apply: %+v %v", res, err)
+	}
+	if res, err := ask("not an object", never); err != nil || res.Error == "" {
+		t.Errorf("not a restore message: %+v %v", res, err)
+	}
+	if _, err := ask([]byte{0, 1, 0, 1}, never); err == nil {
+		t.Error("a message over the cap got an answer")
+	}
+}
+
+// Applied, a restore swaps the CA in the browser's store, keeps the message as it came, drops the connection to the
+// template's host and tells serve to dial again. A swap that fails does none of the rest.
+func TestApplyRestore(t *testing.T) {
+	ca, err := egress.NewCA("deskbox test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	host, g := net.Pipe()
+	defer host.Close()
+	ctl.Lock()
+	ctl.c = g
+	ctl.Unlock()
+	raw, _ := json.Marshal(proto.Restore{CA: ca.Cert.Raw})
+	var calls []string
+	certutil := func(args ...string) error { calls = append(calls, args[0]); return nil }
+	restored := make(chan struct{}, 1)
+	if err := applyRestore(home, raw, proto.Restore{CA: ca.Cert.Raw}, certutil, restored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(calls, " ") != "-D -A" {
+		t.Errorf("certutil %v", calls)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, restoreRecord)); err != nil || !bytes.Equal(b, raw) {
+		t.Errorf("record %q %v", b, err)
+	}
+	host.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := host.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+		t.Errorf("the old connection after the restore: %v, want it closed", err)
+	}
+	select {
+	case <-restored:
+	default:
+		t.Error("serve not told to dial again")
+	}
+	home = t.TempDir()
+	fail := func(...string) error { return errors.New("boom") }
+	if err := applyRestore(home, raw, proto.Restore{CA: ca.Cert.Raw}, fail, restored); err == nil {
+		t.Error("a failed swap applied")
+	}
+	if _, err := os.Stat(filepath.Join(home, restoreRecord)); !os.IsNotExist(err) || len(restored) != 0 {
+		t.Errorf("a failed swap kept the message (%v) or told serve to dial (%d)", err, len(restored))
+	}
+}
+
+// After a restore, serve dials the host again and says hello again, whether the old connection ended on its own or a
+// restore dropped it. Without a restore channel, as in a container or a microVM that is never snapshotted, serve
+// returns once the host hangs up.
+func TestServeAfterRestore(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "ctl.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	old := dialCtl
+	defer func() { dialCtl = old }()
+	dialCtl = func() (net.Conn, error) { return net.Dial("unix", sock) }
+	hello := func() (net.Conn, proto.Hello) {
+		t.Helper()
+		c, err := l.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetDeadline(time.Now().Add(5 * time.Second))
+		var h proto.Hello
+		if err := proto.ReadMsg(c, &h, 4096); err != nil {
+			t.Fatal(err)
+		}
+		return c, h
+	}
+	restored := make(chan struct{}, 1)
+	go serve(nil, proto.Hello{Width: 1280, Height: 800}, restored)
+	c1, h1 := hello()
+	c1.Close() // as a restore resets it
+	restored <- struct{}{}
+	c2, h2 := hello()
+	defer c2.Close()
+	if h2.Width != 1280 || h2.HelloMS < h1.HelloMS {
+		t.Errorf("hellos %+v then %+v", h1, h2)
+	}
+	dropCtl() // the restore message came first: the connection is still up
+	restored <- struct{}{}
+	c3, _ := hello()
+	defer c3.Close()
+
+	done := make(chan error, 1)
+	go func() { done <- serve(nil, proto.Hello{}, nil) }()
+	c4, _ := hello()
+	c4.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("serve after the host hung up: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("serve without a restore channel kept going after the host hung up")
 	}
 }

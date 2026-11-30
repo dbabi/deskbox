@@ -38,6 +38,7 @@ func main() {
 	probes := fs.Bool("probes", false, "verify: also run the escape-probe suite, writing <out>/probes.json")
 	label := fs.String("label", "", "bench, density: label for this configuration, in the output file's name")
 	trace := fs.Bool("trace", false, "bench: also save every run's session timeline to trace-<label>.json")
+	pageWait := fs.Duration("page-wait", 30*time.Second, "bench: how long a page may take to reach the stand-in")
 	sessions := fs.Int("sessions", maxDensity, fmt.Sprintf("density: most sessions to start (at most %d)", maxDensity))
 	floor := fs.Float64("floor", 20, "density: stop before the VM's available memory falls under this percent")
 	settle := fs.Duration("settle", 3*time.Second, "density: wait after each page paints, before measuring")
@@ -63,7 +64,7 @@ func main() {
 	case "verify":
 		err = verify(ctx, c, *out, *direct, *probes)
 	case "bench":
-		err = bench(ctx, c, *out, *n, *label, *trace)
+		err = bench(ctx, c, *out, *n, *label, *trace, *pageWait)
 	case "density":
 		err = density(ctx, c, *out, densityOpts{Sessions: *sessions, Floor: *floor, Settle: *settle,
 			Load: 60 * time.Second, Label: *label, Probe: commandProbe(fs.Args())})

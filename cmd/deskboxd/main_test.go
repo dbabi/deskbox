@@ -289,3 +289,18 @@ func TestStandinTLS(t *testing.T) {
 		t.Error("stand-in served a certificate for evil.test")
 	}
 }
+
+// Only Firecracker takes snapshots, and they go to disk, not the state dir's tmpfs.
+func TestSnapshotDir(t *testing.T) {
+	if d, err := snapshotDir("firecracker", true); err != nil || d != fcSnapshotDir {
+		t.Errorf("firecracker: %q %v", d, err)
+	}
+	if d, err := snapshotDir("runc", false); err != nil || d != "" {
+		t.Errorf("no --snapshot: %q %v", d, err)
+	}
+	for _, rt := range []string{"runc", "crun", "runsc"} {
+		if _, err := snapshotDir(rt, true); err == nil {
+			t.Errorf("--snapshot accepted with %s", rt)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,10 +22,12 @@ import (
 
 const proxy = "http://127.0.0.1:3128"
 
-// The browser's certificate store in the sandbox, and the sandbox CA's name in it.
+// The browser's certificate store in the sandbox, the sandbox CA's name in it, and the restore message a microVM's
+// guest keeps once restored from a snapshot (cmd/deskbox-guest).
 const (
-	nssdb   = "sql:/home/desk/.pki/nssdb"
-	nssNick = "deskbox"
+	nssdb         = "sql:/home/desk/.pki/nssdb"
+	nssNick       = "deskbox"
+	restoreRecord = "/home/desk/.pki/deskbox-restore.json"
 )
 
 // verify runs probes inside a sandbox. Every target is the sandbox itself, the VM, or the stand-in on the VM's
@@ -95,8 +98,19 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	stored := sh("certutil -L -d " + nssdb + " -n " + nssNick + " -a")
 	args := sh(`tr '\0' '\n' </proc/1/cmdline`)
 	given, kind := caArg(args.Output)
-	r.add("the guest was given its CA's certificate, no key, and it is the one in the NSS store",
-		given != nil && bytes.Equal(given.Raw, pemDER(stored.Output)), map[string]any{"ca_argument": kind, "nss": stored})
+	if fc && slices.Contains(strings.Split(args.Output, "\n"), "--snapshot") {
+		// A clone of a snapshot: its arguments are its template's, and their CA went with the template. Its own CA came
+		// on its restore port, and the guest kept that message as it came.
+		record := sh("cat " + restoreRecord)
+		own, okind := restoredCA(record.Output)
+		r.add("the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its "+
+			"snapshot's, in its arguments, holds no key either and is not",
+			own != nil && given != nil && bytes.Equal(own.Raw, pemDER(stored.Output)) && !bytes.Equal(given.Raw, own.Raw),
+			map[string]any{"restore_message": okind, "ca_argument": kind, "nss": stored})
+	} else {
+		r.add("the guest was given its CA's certificate, no key, and it is the one in the NSS store",
+			given != nil && bytes.Equal(given.Raw, pemDER(stored.Output)), map[string]any{"ca_argument": kind, "nss": stored})
+	}
 	res = sh("certutil -L -d " + nssdb + " -n " + nssNick + " -a >/tmp/deskbox-ca.pem && " +
 		"curl -sS -m 5 -o /dev/null -w '%{http_code}' -x " + proxy + " --cacert /tmp/deskbox-ca.pem https://app.deskbox.test/")
 	st, _ := c.Standin(ctx, id)
@@ -239,27 +253,44 @@ func pemDER(s string) []byte {
 // private key in any encoding Go reads is refused, even if a certificate came with it.
 func caArg(cmdline string) (*x509.Certificate, string) {
 	for _, a := range strings.Split(cmdline, "\n") {
-		v, ok := strings.CutPrefix(a, "--ca=")
-		if !ok {
-			continue
+		if v, ok := strings.CutPrefix(a, "--ca="); ok {
+			return caCert(v)
 		}
-		der, err := base64.StdEncoding.DecodeString(v)
-		if err != nil {
-			return nil, "not base64"
-		}
-		if _, err := x509.ParsePKCS8PrivateKey(der); err == nil {
-			return nil, "a private key"
-		}
-		if _, err := x509.ParseECPrivateKey(der); err == nil {
-			return nil, "a private key"
-		}
-		cert, err := x509.ParseCertificate(der)
-		if err != nil || !cert.IsCA {
-			return nil, "not a CA certificate"
-		}
-		return cert, "CA certificate " + cert.Subject.CommonName
 	}
 	return nil, "no --ca argument"
+}
+
+// restoredCA is the certificate in the restore message a clone kept, and what the message held. It must hold the CA's
+// certificate and nothing else.
+func restoredCA(record string) (*x509.Certificate, string) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(record), &m); err != nil {
+		return nil, "no restore message"
+	}
+	var ca string
+	if len(m) != 1 || json.Unmarshal(m["ca"], &ca) != nil {
+		return nil, fmt.Sprintf("a restore message with %d fields", len(m))
+	}
+	return caCert(ca)
+}
+
+// caCert is the CA certificate in b64, base64 DER, and what b64 held.
+func caCert(b64 string) (*x509.Certificate, string) {
+	der, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil, "not base64"
+	}
+	if _, err := x509.ParsePKCS8PrivateKey(der); err == nil {
+		return nil, "a private key"
+	}
+	if _, err := x509.ParseECPrivateKey(der); err == nil {
+		return nil, "a private key"
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil || !cert.IsCA {
+		return nil, "not a CA certificate"
+	}
+	return cert, "CA certificate " + cert.Subject.CommonName
 }
 
 // runProbes execs the escape-probe suite inside the sandbox, writes <out>/probes.json, and adds one summary check

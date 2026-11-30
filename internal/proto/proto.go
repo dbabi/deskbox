@@ -1,8 +1,9 @@
 // Package proto is the wire format between deskboxd (host) and deskbox-guest (inside the sandbox).
 //
 // The guest dials the host's per-session ctl.sock and sends one Hello. After that the host sends Requests and the
-// guest answers each with one Response, in order. Every message is a 4-byte big-endian length and a JSON body. The
-// host treats everything the guest sends as untrusted: ReadMsg caps every message at a size the caller picks.
+// guest answers each with one Response, in order. A microVM restored from a snapshot dials again and sends a new
+// Hello. Every message is a 4-byte big-endian length and a JSON body. The host treats everything the guest sends as
+// untrusted: ReadMsg caps every message at a size the caller picks.
 package proto
 
 import (
@@ -61,12 +62,26 @@ type Hello struct {
 
 // A Firecracker microVM's guest reaches deskboxd over vsock instead of Unix sockets: these are its ports. Firecracker
 // connects a guest's connection to host port P to the host's Unix socket <uds_path>_P, so deskboxd listens on the host
-// side of CtlPort and EgressPort. The guest listens on ExecPort only when it runs with --allow-exec.
+// side of CtlPort and EgressPort. The guest listens on ExecPort only when it runs with --allow-exec, and on RestorePort
+// only when it runs with --snapshot.
 const (
-	CtlPort    = 1024
-	EgressPort = 1025
-	ExecPort   = 1026
+	CtlPort     = 1024
+	EgressPort  = 1025
+	ExecPort    = 1026
+	RestorePort = 1027
 )
+
+// Restore tells a guest restored from a snapshot what is its own: CA is the DER certificate of its sandbox's CA, which
+// the browser must trust in place of the snapshot's. It is the only message on its own connection to RestorePort; the
+// answer is one Restored. A restored guest then dials CtlPort again and sends a new Hello.
+type Restore struct {
+	CA []byte `json:"ca"`
+}
+
+// Restored is the guest's answer to a Restore: what went wrong, if anything.
+type Restored struct {
+	Error string `json:"error,omitempty"`
+}
 
 // Exec asks a microVM's guest to run Argv as the session user, for the isolation checks (deskboxd --allow-exec). It
 // is the only message on its own connection to ExecPort; the answer is one ExecResult.

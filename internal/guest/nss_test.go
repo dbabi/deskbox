@@ -55,6 +55,25 @@ func TestTrustCA(t *testing.T) {
 	}
 }
 
+// A restored microVM's store already holds its snapshot's CA: ReplaceCA deletes that one and adds the sandbox's.
+func TestReplaceCA(t *testing.T) {
+	ca := testCA(t)
+	home := t.TempDir()
+	var calls [][]string
+	err := ReplaceCA(home, ca.Cert.Raw, func(args ...string) error { calls = append(calls, args); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := NSSDB(home)
+	if len(calls) != 2 || !slices.Equal(calls[0], []string{"-D", "-d", db, "-n", "deskbox"}) ||
+		!slices.Equal(calls[1][:7], []string{"-A", "-d", db, "-n", "deskbox", "-t", "C,,"}) {
+		t.Fatalf("certutil calls %q", calls)
+	}
+	if err := ReplaceCA(home, []byte("junk"), func(...string) error { t.Error("certutil ran"); return nil }); err == nil {
+		t.Error("not a certificate: replaced")
+	}
+}
+
 func TestTrustCARefuses(t *testing.T) {
 	ca := testCA(t)
 	leaf, err := ca.Leaf("app.test")
@@ -119,5 +138,17 @@ func TestTrustCAWithCertutil(t *testing.T) {
 	out, _ = exec.Command(bin, "-K", "-d", NSSDB(home)).CombinedOutput()
 	if !strings.Contains(string(out), "no keys found") {
 		t.Fatalf("certutil -K:\n%s", out)
+	}
+	// A restore swaps in another CA: the store then holds that one alone.
+	next := testCA(t)
+	if err := ReplaceCA(home, next.Cert.Raw, func(args ...string) error { _, err := certutil(args...); return err }); err != nil {
+		t.Fatal(err)
+	}
+	out, err = certutil("-L", "-d", NSSDB(home), "-n", NSSNick, "-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, rest := pem.Decode(out); b == nil || !bytes.Equal(b.Bytes, next.Cert.Raw) || bytes.Contains(rest, []byte("BEGIN")) {
+		t.Fatalf("after ReplaceCA the store holds:\n%s", out)
 	}
 }

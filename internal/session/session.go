@@ -3,7 +3,8 @@
 // from one read-only rootfs with fresh tmpfs, so every new sandbox is clean. A warm pool keeps sandboxes booted with
 // no session and a deny-all policy; creating or resetting a session claims one, so neither waits for a browser to
 // start. The pool refills behind the sessions: it waits RefillDelay after a claim, and boots at the lowest CPU weight,
-// which the claim raises. Reset throws the old sandbox away and revokes the old credential.
+// which the claim raises. Reset throws the old sandbox away and revokes the old credential. With Config.Snapshot, a
+// runtime that can snapshot boots one template in full and starts every sandbox from its snapshot instead.
 package session
 
 import (
@@ -61,8 +62,18 @@ type Config struct {
 	RefillDelay time.Duration     // after a claim, how long the pool waits to boot a replacement (0: no wait)
 	EgressConns int               // requests and tunnels a sandbox may have in flight through its proxy (0: no cap)
 	EgressBytes int64             // bytes a session's egress may carry, both ways, across resets (0: no cap)
+	// Snapshot starts every sandbox from a snapshot (Runtime must be a Snapshotter). The snapshot is of a template: a
+	// sandbox booted in full, under the pool's deny-all policy, snapshotted once its guest has said hello and then
+	// destroyed, so no session ever used it and its CA's key goes with it. It is retaken once SnapshotAge old.
+	Snapshot    bool
+	SnapshotAge time.Duration // 0: 30 minutes
 	Logf        func(format string, a ...any)
 }
+
+// defaultSnapshotAge bounds how far behind a clone's clock starts. A restored guest's wall clock goes on from the
+// snapshot's time (#16), and a sandbox's CA is valid from an hour before it was made, so a clone of a snapshot older
+// than an hour would see its own CA as not yet valid.
+const defaultSnapshotAge = 30 * time.Minute
 
 // Timing is how long a lifecycle step took, in milliseconds. Warm says the sandbox came from the pool. DevTools says
 // the guest reported opening the session's URL over the browser's DevTools pipe rather than the keyboard.
@@ -193,6 +204,9 @@ type Manager struct {
 	wg        sync.WaitGroup
 	stop      chan struct{}
 	refill    chan struct{}
+
+	snapMu sync.Mutex // held while a template boots and is snapshotted, so no other sandbox boots meanwhile
+	snapAt time.Time  // when the runtime's snapshot was taken; zero for none
 }
 
 // New starts a manager and begins filling its pool.
@@ -216,6 +230,12 @@ func New(cfg Config) (*Manager, error) {
 	if _, err := oci.CPUQuota(cfg.CPUs); err != nil {
 		return nil, err
 	}
+	if _, ok := cfg.Runtime.(Snapshotter); cfg.Snapshot && !ok {
+		return nil, fmt.Errorf("session: runtime %s takes no snapshots", cfg.Runtime.Name())
+	}
+	if cfg.SnapshotAge == 0 {
+		cfg.SnapshotAge = defaultSnapshotAge
+	}
 	sc, err := seccomp.Native()
 	if err != nil {
 		return nil, err
@@ -234,6 +254,16 @@ func New(cfg Config) (*Manager, error) {
 		m.wg.Add(1)
 		go m.filler()
 		m.kick()
+	}
+	if cfg.Snapshot {
+		// Now, so that without a pool the first create need not wait for the template too.
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			if err := m.snapshot(context.Background()); err != nil {
+				m.cfg.Logf("%v", err)
+			}
+		}()
 	}
 	return m, nil
 }
@@ -332,9 +362,50 @@ const (
 	claimedCPUWeight = 100
 )
 
-// boot starts one sandbox and waits for its guest's hello. A pool sandbox starts at the pool's CPU weight if deskboxd
-// manages the cgroups, since only then can a claim raise it.
+// boot starts one sandbox and waits for its guest's hello: from the snapshot, if the manager takes snapshots.
 func (m *Manager) boot(ctx context.Context, pool bool) (*sandbox, error) {
+	if err := m.snapshot(ctx); err != nil {
+		return nil, err
+	}
+	return m.start(ctx, pool)
+}
+
+// snapshot makes sure the runtime has a snapshot younger than SnapshotAge, if the manager takes snapshots: else it
+// boots a template in full, at the pool's CPU weight, has the runtime snapshot it, and destroys it. A failure leaves
+// no snapshot, so the next boot tries again.
+func (m *Manager) snapshot(ctx context.Context) error {
+	if !m.cfg.Snapshot {
+		return nil
+	}
+	m.snapMu.Lock()
+	defer m.snapMu.Unlock()
+	if !m.snapAt.IsZero() && time.Since(m.snapAt) < m.cfg.SnapshotAge {
+		return nil
+	}
+	rt := m.cfg.Runtime.(Snapshotter)
+	rt.DropSnapshot()
+	m.snapAt = time.Time{}
+	t0 := time.Now()
+	sb, err := m.start(ctx, true)
+	if err != nil {
+		return fmt.Errorf("snapshot: template: %w", err)
+	}
+	booted := time.Now()
+	err = rt.Snapshot(ctx, sb.id)
+	at := time.Now()
+	m.destroy(sb)
+	if err != nil {
+		return fmt.Errorf("snapshot of %s: %w", sb.id, err)
+	}
+	m.snapAt = at
+	m.cfg.Logf("snapshot: template %s booted in %v, snapshotted in %v", sb.id, booted.Sub(t0).Round(time.Millisecond),
+		at.Sub(booted).Round(time.Millisecond))
+	return nil
+}
+
+// start starts one sandbox and waits for its guest's hello. A pool sandbox starts at the pool's CPU weight if deskboxd
+// manages the cgroups, since only then can a claim raise it.
+func (m *Manager) start(ctx context.Context, pool bool) (*sandbox, error) {
 	slot, err := m.slot()
 	if err != nil {
 		return nil, err
@@ -535,7 +606,11 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 		return nil, Timing{}, err
 	}
 	m.kick()
-	return sb, Timing{ClaimMS: sb.claimed(t0), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
+	tm := Timing{ClaimMS: sb.claimed(t0), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}
+	if m.cfg.Snapshot {
+		tm.BrowserMS = 0 // the hello's times are its template's: a clone's browser was up before it started
+	}
+	return sb, tm, nil
 }
 
 // ready gets a sandbox from the pool ready for a session: alive, and at a live session's CPU weight. One whose weight

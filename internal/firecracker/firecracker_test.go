@@ -63,23 +63,24 @@ func TestReadBundle(t *testing.T) {
 }
 
 func TestBootArgs(t *testing.T) {
-	got, err := bootArgs(sandbox{Args: []string{"--width=1280", "--ca=QUJD+/9=="}, Pids: 1024}, true)
+	got, err := bootArgs(sandbox{Args: []string{"--width=1280", "--ca=QUJD+/9=="}, Pids: 1024}, true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := kernelArgs + " -- --microvm --width=1280 --ca=QUJD+/9== --pids=1024 --allow-exec"; got != want {
+	if want := kernelArgs + " -- --microvm --width=1280 --ca=QUJD+/9== --pids=1024 --allow-exec --snapshot"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got, _ := bootArgs(sandbox{}, false); strings.Contains(got, "allow-exec") || strings.Contains(got, "pids") {
-		t.Errorf("exec port opened or a pids limit with none in the bundle: %q", got)
+	if got, _ := bootArgs(sandbox{}, false, false); strings.Contains(got, "allow-exec") || strings.Contains(got, "pids") ||
+		strings.Contains(got, "snapshot") {
+		t.Errorf("exec port opened, a pids limit with none in the bundle, or a snapshot without one: %q", got)
 	}
 	// Each of these would split, quote or reach past one argument on the kernel's command line.
 	for _, a := range []string{"", "a b", "a\tb", "a\nb", `a"b`, "é", "a\x00b"} {
-		if _, err := bootArgs(sandbox{Args: []string{a}}, false); err == nil {
+		if _, err := bootArgs(sandbox{Args: []string{a}}, false, false); err == nil {
 			t.Errorf("%q accepted", a)
 		}
 	}
-	if _, err := bootArgs(sandbox{Args: []string{"--ca=" + strings.Repeat("A", maxCmdline)}}, false); err == nil {
+	if _, err := bootArgs(sandbox{Args: []string{"--ca=" + strings.Repeat("A", maxCmdline)}}, false, false); err == nil {
 		t.Error("an over-long command line accepted")
 	}
 }

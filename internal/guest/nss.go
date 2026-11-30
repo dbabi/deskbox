@@ -18,6 +18,18 @@ func NSSDB(home string) string { return "sql:" + filepath.Join(home, ".pki", "ns
 // certificates. The certificate is all the sandbox gets: the CA's key stays in deskboxd. certutil runs one certutil
 // command with args.
 func TrustCA(home string, der []byte, certutil func(args ...string) error) error {
+	return trust(home, der, certutil, "-N", "-d", NSSDB(home), "--empty-password")
+}
+
+// ReplaceCA puts der in the NSS store under home in place of the CA it holds. A microVM restored from a snapshot has
+// its snapshot's store, and its browser is already running: chromium reads the store at each verification, so the
+// next TLS handshake trusts der and no longer the snapshot's CA (results/firecracker/snapshot/nss-live.txt).
+func ReplaceCA(home string, der []byte, certutil func(args ...string) error) error {
+	return trust(home, der, certutil, "-D", "-d", NSSDB(home), "-n", NSSNick)
+}
+
+// trust checks der, runs certutil with first, then adds der to the store as the deskbox CA.
+func trust(home string, der []byte, certutil func(args ...string) error, first ...string) error {
 	c, err := x509.ParseCertificate(der)
 	if err != nil {
 		return fmt.Errorf("ca: %w", err)
@@ -44,8 +56,8 @@ func TrustCA(home string, der []byte, certutil func(args ...string) error) error
 		return err
 	}
 	db := NSSDB(home)
-	if err := certutil("-N", "-d", db, "--empty-password"); err != nil {
-		return fmt.Errorf("nss: create %s: %w", db, err)
+	if err := certutil(first...); err != nil {
+		return fmt.Errorf("nss: certutil %s %s: %w", first[0], db, err)
 	}
 	// "C,,": a CA for TLS servers, and not for email or code signing.
 	if err := certutil("-A", "-d", db, "-n", NSSNick, "-t", "C,,", "-i", f.Name()); err != nil {

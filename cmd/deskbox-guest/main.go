@@ -7,7 +7,8 @@
 // reach through /proc (see internal/cdp).
 //
 // With --microvm it is a Firecracker microVM's init instead: it sets the VM up as root, drops to the session user
-// (microvm.go), and reaches the host over vsock rather than Unix sockets.
+// (microvm.go), and reaches the host over vsock rather than Unix sockets. With --snapshot too, it outlives a restore
+// from a snapshot of it: it takes its sandbox's own CA from the host, then dials the host again.
 package main
 
 import (
@@ -85,14 +86,17 @@ func main() {
 		"user, reach the host over vsock")
 	allowExec := flag.Bool("allow-exec", false, "microVM: run the host's commands on the exec port (isolation tests only)")
 	pids := flag.Uint64("pids", 0, "microVM: most tasks the session user may have (RLIMIT_NPROC), the container's pids.max")
+	snapshot := flag.Bool("snapshot", false, "microVM: the VM may be snapshotted: once restored, take the sandbox's CA on "+
+		"the restore port, then dial the host again")
 	flag.Parse()
 	log.SetPrefix("deskbox-guest: ")
 	log.SetFlags(log.Lmicroseconds)
 
-	if (*allowExec || *pids != 0) && !*micro {
-		log.Fatal("--allow-exec and --pids are for --microvm: in a container the runtime runs commands and its cgroup " +
-			"limits tasks")
+	if (*allowExec || *pids != 0 || *snapshot) && !*micro {
+		log.Fatal("--allow-exec, --pids and --snapshot are for --microvm: in a container the runtime runs commands, its " +
+			"cgroup limits tasks, and nothing is snapshotted")
 	}
+	var restored chan struct{}
 	if *micro {
 		if err := microVM(*pids); err != nil {
 			log.Fatal(err)
@@ -104,6 +108,15 @@ func main() {
 				log.Fatal(err)
 			}
 			go serveExec(l)
+		}
+		if *snapshot {
+			// Listening before the snapshot: a guest's listeners outlive its restore, its connections do not.
+			l, err := vsock.Listen(vsock.Any, proto.RestorePort)
+			if err != nil {
+				log.Fatal(err)
+			}
+			restored = make(chan struct{}, 1)
+			go serveRestore(l, restored)
 		}
 	}
 	watch := reaper()
@@ -152,9 +165,8 @@ func main() {
 	browserMS := time.Since(start).Milliseconds()
 	// Attached before the hello, so a warm sandbox is ready to navigate; HelloMS lets the host place the guest's times.
 	desk := desktop(d, browser, guest.DevToolsStart)
-	hello := proto.Hello{Width: d.W, Height: d.H, XReadyMS: xReady.Milliseconds(), BrowserMS: browserMS,
-		HelloMS: time.Since(start).Milliseconds()}
-	if err := serve(desk, hello); err != nil {
+	hello := proto.Hello{Width: d.W, Height: d.H, XReadyMS: xReady.Milliseconds(), BrowserMS: browserMS}
+	if err := serve(desk, hello, restored); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -265,8 +277,10 @@ func reaper() func(pid int, name string) {
 }
 
 // run runs a short command to the end and returns its combined output. Other children's exits wait until it is done.
+// Its limit is the host's for a guest's hello, and for a restore: certutil in a guest just restored from a snapshot
+// took tens of seconds under nested virtualization (results/firecracker/snapshot/).
 func run(bin string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	reaping.RLock()
 	defer reaping.RUnlock()
@@ -282,12 +296,15 @@ func trustCA(b64 string) error {
 	if err != nil {
 		return fmt.Errorf("ca: %w", err)
 	}
-	return guest.TrustCA(os.Getenv("HOME"), der, func(args ...string) error {
-		if out, err := run(certutil, args...); err != nil {
-			return fmt.Errorf("%s: %v: %s", certutil, err, bytes.TrimSpace(out))
-		}
-		return nil
-	})
+	return guest.TrustCA(os.Getenv("HOME"), der, runCertutil)
+}
+
+// runCertutil runs certutil with args to the end.
+func runCertutil(args ...string) error {
+	if out, err := run(certutil, args...); err != nil {
+		return fmt.Errorf("%s: %v: %s", certutil, err, bytes.TrimSpace(out))
+	}
+	return nil
 }
 
 func waitX() (*x11.Display, error) {
@@ -385,13 +402,46 @@ func (w *hostWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// serve dials the host and runs its requests in order until the host hangs up.
-func serve(d guest.Desktop, hello proto.Hello) error {
+// ctl is the guest's connection to the host, which a restore drops.
+var ctl struct {
+	sync.Mutex
+	c net.Conn
+}
+
+// dropCtl closes the guest's connection to the host, so serve dials again.
+func dropCtl() {
+	ctl.Lock()
+	defer ctl.Unlock()
+	if ctl.c != nil {
+		ctl.c.Close()
+	}
+}
+
+// serve dials the host, says hello and runs the host's requests in order until the host hangs up. In a microVM that
+// may be snapshotted (restored is not nil), a restore resets the connection, and a clone's would be its template's
+// anyway: serve waits until the host has restored this guest, then dials again and says hello again.
+func serve(d guest.Desktop, hello proto.Hello, restored <-chan struct{}) error {
+	for {
+		err := serveConn(d, hello)
+		if restored == nil {
+			return err
+		}
+		log.Printf("ctl: %v; waiting for a restore", err)
+		<-restored
+	}
+}
+
+// serveConn is one connection to the host: the hello, stamped as it goes, then the host's requests.
+func serveConn(d guest.Desktop, hello proto.Hello) error {
 	c, err := dialCtl()
 	if err != nil {
 		return err
 	}
 	defer c.Close()
+	ctl.Lock()
+	ctl.c = c
+	ctl.Unlock()
+	hello.HelloMS = time.Since(start).Milliseconds()
 	if err := proto.WriteMsg(c, hello); err != nil {
 		return err
 	}

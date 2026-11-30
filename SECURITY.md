@@ -46,6 +46,15 @@ How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test th
   or mount namespace, and runs as the sandbox's unprivileged uid in its own cgroup and network namespace, under
   Firecracker's seccomp filters. With `deskboxd --allow-exec` (tests only) the guest runs commands the host sends to
   its vsock port 1026.
+- With `deskboxd --snapshot` (Firecracker only, off by default) every microVM is a clone of one snapshot of a
+  template that no session used. Each clone gets its own uid, cgroup, sockets, credential and CA, which its guest
+  swaps into chromium's store after the restore, and the guest kernel reseeds its random number generator (VMGenID).
+  The rest of the template's state is every clone's, until clone hygiene (#16): random state the guest's processes
+  drew before the snapshot, chromium's among them, the identifiers in chromium's profile, and a wall clock that
+  resumes at the snapshot's time. deskboxd retakes the snapshot every 30 minutes, so the clock is never further
+  behind than that. The snapshot's files hold the template's whole memory: they are on the VM's disk, root's and
+  readable by the kvm group the VMMs run with, and deleted when deskboxd stops. Each VMM keeps an API socket, in its
+  sandbox's 0700 sock dir.
 - runc and crun share the VM's kernel with the sandbox; gVisor is the stronger boundary. Chromium runs with
   `--no-sandbox` because the sandbox's seccomp filter denies the user namespaces chromium's own sandbox needs.
 - The guest is untrusted, and deskboxd parses its messages; size caps and strict framing limit that surface. Go fuzz

@@ -72,7 +72,7 @@ func TestBenchTrace(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	out := t.TempDir()
-	if err := bench(context.Background(), client.New(srv.URL), out, 3, "pool1", true); err != nil {
+	if err := bench(context.Background(), client.New(srv.URL), out, 3, "pool1", true, 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(out, labeled("trace", "pool1"))
@@ -94,6 +94,16 @@ func TestBenchTrace(t *testing.T) {
 				t.Errorf("run %d generation %d: no first page request in %+v", i, g.Number, g.Spans)
 			}
 		}
+	}
+
+	// A page that never comes fails the run once --page-wait has passed, not before.
+	f.Mu.Lock()
+	f.Browse = false
+	f.Mu.Unlock()
+	t0 := time.Now()
+	err = bench(context.Background(), client.New(srv.URL), t.TempDir(), 1, "", false, 300*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "page never loaded in 300ms") || time.Since(t0) < 300*time.Millisecond {
+		t.Errorf("a page that never loads: %v after %v", err, time.Since(t0))
 	}
 
 	py, err := exec.LookPath("python3")
