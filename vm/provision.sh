@@ -5,7 +5,11 @@ if ! command -v runc >/dev/null || ! command -v debootstrap >/dev/null || ! comm
   DEBIAN_FRONTEND=noninteractive apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq debootstrap runc crun curl ca-certificates bzip2
 fi
-[ -x /var/lib/deskbox/images/base/usr/bin/chromium ] || /deskbox/image/build-rootfs.sh
+# Rebuilt when a package the guest needs is missing, e.g. certutil in a rootfs from before HTTPS credentials.
+base=/var/lib/deskbox/images/base
+if ! [ -x "$base/usr/bin/chromium" ] || ! [ -x "$base/usr/bin/certutil" ]; then
+  /deskbox/image/build-rootfs.sh
+fi
 install -d /var/lib/deskbox/bin
 # gVisor: the release tarball, checked against its published sha512.
 if ! [ -x /usr/local/bin/runsc ] || ! [ -d /usr/local/bin/gvisor-bin ]; then

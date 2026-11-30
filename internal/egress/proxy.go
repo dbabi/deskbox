@@ -3,15 +3,19 @@ package egress
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,20 +28,27 @@ const (
 	DialFailed    = "dial_failed"
 	BadRequest    = "bad_request"
 	HTTPSAbsolute = "https_needs_connect"
+	TLSFailed     = "tls_handshake_failed"  // the sandbox did not finish TLS with the proxy's certificate
+	Misdirected   = "misdirected"           // a request in an intercepted tunnel named another host than the tunnel's
+	UpstreamCert  = "upstream_cert_invalid" // the real host's certificate did not verify
 )
 
 // DialBudget is the time one connection's addresses share.
 const DialBudget = 10 * time.Second
 
+// handshakeTimeout bounds a TLS handshake on either side of an intercepted tunnel.
+const handshakeTimeout = 10 * time.Second
+
 // Event is one proxy decision.
 type Event struct {
-	Time     time.Time `json:"time"`
-	Method   string    `json:"method"`
-	Host     string    `json:"host"`
-	Port     uint16    `json:"port"`
-	Allowed  bool      `json:"allowed"`
-	Reason   string    `json:"reason"`
-	Injected string    `json:"injected,omitempty"` // header name the proxy added
+	Time        time.Time `json:"time"`
+	Method      string    `json:"method"`
+	Host        string    `json:"host"`
+	Port        uint16    `json:"port"`
+	Allowed     bool      `json:"allowed"`
+	Reason      string    `json:"reason"`
+	Injected    string    `json:"injected,omitempty"`    // header name the proxy added
+	Intercepted bool      `json:"intercepted,omitempty"` // in a TLS tunnel the proxy terminated
 }
 
 // Proxy serves one session's egress socket.
@@ -46,8 +57,15 @@ type Proxy struct {
 	Log     func(Event)
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error) // nil: the system resolver
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
-	srv     *http.Server
-	once    sync.Once
+	// CA signs the certificates the proxy shows the sandbox for credential hosts, so the credential reaches HTTPS
+	// requests too. nil: every CONNECT is an opaque tunnel and credentials go on plain HTTP only.
+	CA   *CA
+	srv  *http.Server
+	once sync.Once
+
+	mu     sync.Mutex
+	conns  map[net.Conn]struct{} // both ends of every tunnel, which the server no longer tracks once hijacked
+	closed bool
 }
 
 func (p *Proxy) init() {
@@ -64,6 +82,7 @@ func (p *Proxy) init() {
 			p.Log = func(Event) {}
 		}
 		p.srv = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second}
+		p.conns = map[net.Conn]struct{}{}
 	})
 }
 
@@ -77,10 +96,37 @@ func (p *Proxy) Serve(l net.Listener) error {
 	return err
 }
 
-// Close stops the proxy and its tunnels' listener.
+// Close stops the proxy and ends its tunnels.
 func (p *Proxy) Close() error {
 	p.init()
-	return p.srv.Close()
+	err := p.srv.Close()
+	p.mu.Lock()
+	p.closed = true
+	for c := range p.conns {
+		c.Close()
+	}
+	p.mu.Unlock()
+	return err
+}
+
+// track adds c to the connections Close ends. False: the proxy is closed, and c is closed too.
+func (p *Proxy) track(c net.Conn) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		c.Close()
+		return false
+	}
+	p.conns[c] = struct{}{}
+	return true
+}
+
+// release closes c and forgets it.
+func (p *Proxy) release(c net.Conn) {
+	p.mu.Lock()
+	delete(p.conns, c)
+	p.mu.Unlock()
+	c.Close()
 }
 
 type refused struct{ reason string }
@@ -94,7 +140,7 @@ func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16)
 	}
 	ctx, cancel := context.WithTimeout(ctx, DialBudget)
 	defer cancel()
-	if addr, ok := pol.Static[host]; ok {
+	if addr, ok := pol.static(host, port); ok {
 		c, err := p.Dial(ctx, "tcp", addr)
 		if err != nil {
 			return nil, &refused{DialFailed}
@@ -124,6 +170,10 @@ func reason(err error) string {
 	if errors.As(err, &r) {
 		return r.reason
 	}
+	var bad *tls.CertificateVerificationError
+	if errors.As(err, &bad) {
+		return UpstreamCert
+	}
 	return DialFailed
 }
 
@@ -147,8 +197,9 @@ func (p *Proxy) deny(w http.ResponseWriter, e Event, code int) {
 	p.Log(e)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
+	// The page is served as the requested origin, a credential host's included: nothing from the request goes in raw.
 	fmt.Fprintf(w, "<!doctype html><title>deskbox: blocked</title><h1>Blocked by deskbox egress policy</h1><p>%s:%d: %s</p>",
-		e.Host, e.Port, e.Reason)
+		html.EscapeString(e.Host), e.Port, e.Reason)
 }
 
 // ServeHTTP handles CONNECT tunnels and absolute-form plain-HTTP requests.
@@ -164,6 +215,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e.Host, e.Port = host, port
+		// TLS to a credential host is the proxy's to terminate, so the credential can go in; every other tunnel stays
+		// opaque.
+		if _, ok := pol.CredFor(host); ok && p.CA != nil && pol.Allowed(host, port) {
+			p.intercept(w, e)
+			return
+		}
 		up, err := p.dial(r.Context(), pol, host, port)
 		if err != nil {
 			e.Reason = reason(err)
@@ -195,15 +252,6 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.deny(w, e, http.StatusForbidden)
 		return
 	}
-	out := r.Clone(r.Context())
-	out.RequestURI = ""
-	for _, h := range []string{"Proxy-Connection", "Proxy-Authorization", "Connection", "Keep-Alive", "Te", "Trailer", "Upgrade"} {
-		out.Header.Del(h)
-	}
-	if c, ok := pol.CredFor(host); ok {
-		out.Header.Set(c.Header, c.Value)
-		e.Injected = c.Header
-	}
 	t := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx, pol, host, port) },
@@ -211,6 +259,25 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ResponseHeaderTimeout: 30 * time.Second,
 	}
 	defer t.CloseIdleConnections()
+	p.forward(w, r, e, pol, t, "http")
+}
+
+// hopByHop are headers that belong to one connection, not to the request.
+var hopByHop = []string{"Proxy-Connection", "Proxy-Authorization", "Connection", "Keep-Alive", "Te", "Trailer", "Upgrade"}
+
+// forward sends r on to e.Host:e.Port over t, with the session's credential for that host in place of anything the
+// sandbox sent, and copies the answer back.
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, e Event, pol *Policy, t *http.Transport, scheme string) {
+	out := r.Clone(r.Context())
+	out.RequestURI = ""
+	out.URL.Scheme, out.URL.Host = scheme, net.JoinHostPort(e.Host, strconv.Itoa(int(e.Port)))
+	for _, h := range hopByHop {
+		out.Header.Del(h)
+	}
+	if c, ok := pol.CredFor(e.Host); ok {
+		out.Header.Set(c.Header, c.Value)
+		e.Injected = c.Header
+	}
 	resp, err := t.RoundTrip(out)
 	if err != nil {
 		e.Reason, e.Injected = reason(err), ""
@@ -229,24 +296,38 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	io.Copy(w, resp.Body)
 }
 
-func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) {
-	defer up.Close()
+// hijack takes the sandbox's connection over for a tunnel, tracked so Close ends it. The reader drains what the
+// server had already buffered before it reads the connection.
+func (p *Proxy) hijack(w http.ResponseWriter) (net.Conn, io.Reader, bool) {
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		http.Error(w, "no hijack", http.StatusInternalServerError)
-		return
+		return nil, nil, false
 	}
 	c, rw, err := hj.Hijack()
-	if err != nil {
+	if err != nil || !p.track(c) {
+		return nil, nil, false
+	}
+	return c, bufReader(rw.Reader, c), true
+}
+
+func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) {
+	if !p.track(up) {
+		http.Error(w, "egress proxy closed", http.StatusServiceUnavailable)
 		return
 	}
-	defer c.Close()
+	defer p.release(up)
+	c, br, ok := p.hijack(w)
+	if !ok {
+		return
+	}
+	defer p.release(c)
 	if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}
 	done := make(chan struct{})
 	go func() {
-		io.Copy(up, bufReader(rw.Reader, c))
+		io.Copy(up, br)
 		if cw, ok := up.(interface{ CloseWrite() error }); ok {
 			cw.CloseWrite()
 		}
@@ -258,6 +339,127 @@ func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) {
 	}
 	<-done
 }
+
+// intercept takes a CONNECT to a credential host: it answers the sandbox's TLS itself, with a certificate for the
+// host from the sandbox's CA, and sends each request inside on to the real host over TLS of its own, with the
+// credential. e is the CONNECT's event, logged once the sandbox's handshake has finished or failed.
+func (p *Proxy) intercept(w http.ResponseWriter, e Event) {
+	e.Allowed, e.Intercepted = true, true
+	leaf, err := p.CA.Leaf(e.Host)
+	if err != nil {
+		e.Allowed, e.Reason = false, TLSFailed
+		p.deny(w, e, http.StatusBadGateway)
+		return
+	}
+	c, br, ok := p.hijack(w)
+	if !ok {
+		return
+	}
+	defer p.release(c)
+	if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
+		return
+	}
+	tc := tls.Server(&readConn{Conn: c, r: br}, &tls.Config{
+		Certificates: []tls.Certificate{*leaf},
+		MinVersion:   tls.VersionTLS12,
+		NextProtos:   []string{"http/1.1"},
+	})
+	tc.SetDeadline(time.Now().Add(handshakeTimeout))
+	if err := tc.Handshake(); err != nil {
+		e.Reason = TLSFailed
+		p.Log(e)
+		return
+	}
+	tc.SetDeadline(time.Time{})
+	e.Reason = OK
+	p.Log(e)
+
+	host, port := e.Host, e.Port
+	// One transport per tunnel: the requests in it reuse one upstream connection, which ends with the tunnel. Every
+	// new upstream connection reads the policy again.
+	t := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return p.dial(ctx, p.Policy(), host, port)
+		},
+		TLSClientConfig:       p.Policy().upstreamTLS(host, port),
+		TLSHandshakeTimeout:   handshakeTimeout,
+		ResponseHeaderTimeout: 30 * time.Second,
+		IdleConnTimeout:       90 * time.Second,
+	}
+	defer t.CloseIdleConnections()
+	l := &oneConn{c: tc, done: make(chan struct{})}
+	srv := &http.Server{
+		Handler:           p.inside(host, port, t),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       90 * time.Second,
+		ConnState: func(_ net.Conn, s http.ConnState) {
+			if s == http.StateClosed {
+				l.Close()
+			}
+		},
+		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}, // HTTP/1.1 only, as offered
+		ErrorLog:     log.New(io.Discard, "", 0),
+	}
+	srv.Serve(l)
+}
+
+// inside serves the requests in an intercepted tunnel to host:port.
+func (p *Proxy) inside(host string, port uint16, t *http.Transport) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		pol := p.Policy()
+		e := Event{Time: time.Now().UTC(), Method: r.Method, Host: host, Port: port, Intercepted: true}
+		if r.Method == http.MethodConnect {
+			e.Reason = BadRequest
+			p.deny(w, e, http.StatusBadRequest)
+			return
+		}
+		// A request may only name the host the tunnel was opened to: another name could reach a different site behind
+		// the same address, with this host's credential.
+		if h, hp, err := splitHost(r.Host, port); err != nil || h != host || hp != port {
+			e.Reason = Misdirected
+			p.deny(w, e, http.StatusMisdirectedRequest)
+			return
+		}
+		if !pol.Allowed(host, port) {
+			e.Reason = NotAllowed
+			p.deny(w, e, http.StatusForbidden)
+			return
+		}
+		p.forward(w, r, e, pol, t, "https")
+	}
+}
+
+// readConn is a connection whose reads come from r.
+type readConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c *readConn) Read(b []byte) (int, error) { return c.r.Read(b) }
+
+// oneConn is a listener with one connection: Accept hands it out once, then waits for Close.
+type oneConn struct {
+	c    net.Conn
+	used atomic.Bool
+	done chan struct{}
+	stop sync.Once
+}
+
+func (l *oneConn) Accept() (net.Conn, error) {
+	if l.used.CompareAndSwap(false, true) {
+		return l.c, nil
+	}
+	<-l.done
+	return nil, net.ErrClosed
+}
+
+func (l *oneConn) Close() error {
+	l.stop.Do(func() { close(l.done) })
+	return nil
+}
+
+func (l *oneConn) Addr() net.Addr { return l.c.LocalAddr() }
 
 // bufReader drains what the server already buffered before reading c.
 func bufReader(br *bufio.Reader, c net.Conn) io.Reader {

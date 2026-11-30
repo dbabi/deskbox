@@ -8,15 +8,17 @@ import (
 	"time"
 
 	"deskbox/internal/client"
+	"deskbox/internal/egress"
 	"deskbox/internal/proto"
 	"deskbox/internal/session"
 	"deskbox/internal/standin"
 )
 
 const (
-	appURL   = "http://app.deskbox.test/"
-	otherURL = "http://other.deskbox.test/"
-	typed    = "hello from deskbox"
+	appURL      = "http://app.deskbox.test/"
+	appHTTPSURL = "https://app.deskbox.test/"
+	otherURL    = "http://other.deskbox.test/"
+	typed       = "hello from deskbox"
 )
 
 // The stand-in page's text box, in screen coordinates at 1280x800.
@@ -119,7 +121,26 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 	shot, _ = c.Screenshot(ctx, id)
 	save(out, "05-after-reset.png", shot.Image)
 
+	// HTTPS: the proxy terminates the browser's TLS to the credential host with a certificate from this sandbox's
+	// own CA, which the browser trusts through its NSS store, and adds the credential inside.
+	c.Act(ctx, id, proto.Action{Action: "navigate", URL: appHTTPSURL})
+	https := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.HTTPSAuthorized >= 1 })
+	r.add("HTTPS page loaded through the proxy's TLS interception with the session credential", https, rec)
+	time.Sleep(500 * time.Millisecond)
+	shot, _ = c.Screenshot(ctx, id)
+	save(out, "06-https.png", shot.Image)
 	ev, _ := c.Egress(ctx, id)
+	var tunnel, injected bool
+	for _, e := range ev {
+		if e.Host != "app.deskbox.test" || e.Port != 443 || !e.Intercepted || !e.Allowed || e.Reason != egress.OK {
+			continue
+		}
+		tunnel = tunnel || e.Method == "CONNECT"
+		injected = injected || e.Method == "GET" && e.Injected != ""
+	}
+	r.add("egress log: the HTTPS tunnel was intercepted and the credential added inside it", tunnel && injected,
+		map[string]bool{"intercepted_connect": tunnel, "credential_inside": injected})
+
 	r.add("egress log", true, ev)
 	return r.write(out + "/demo.json")
 }

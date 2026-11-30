@@ -1,7 +1,8 @@
 // Package standin is deskbox's stand-in upstream: a local web app the sandbox's browser can reach through the egress
-// proxy. Tests and the demo use it instead of real sites, so no test traffic leaves the machine. It checks the
-// credential the proxy injected against the session manager, counts cookies to show reset clears browser state, and
-// records what the page's text box receives, so a driver can check that typing reached the page.
+// proxy, over plain HTTP and HTTPS. Tests and the demo use it instead of real sites, so no test traffic leaves the
+// machine. It checks the credential the proxy injected against the session manager, counts cookies to show reset
+// clears browser state, and records what the page's text box receives, so a driver can check that typing reached
+// the page.
 package standin
 
 import (
@@ -22,6 +23,9 @@ type Record struct {
 	typedSeq    int
 	MaxVisits   int `json:"max_cookie_visits"` // highest visit count a request's cookie carried
 	FirstVisits int `json:"first_visits"`      // requests for / with no visit cookie
+	// Of Requests and Authorized, the ones that came over HTTPS: the proxy's own TLS, inside a tunnel it terminated.
+	HTTPS           int `json:"https_requests"`
+	HTTPSAuthorized int `json:"https_authorized"`
 }
 
 // Server is the stand-in app.
@@ -84,6 +88,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if id != "" {
 		rec.Authorized++
 	}
+	if r.TLS != nil {
+		rec.HTTPS++
+		if id != "" {
+			rec.HTTPSAuthorized++
+		}
+	}
 	rec.MaxVisits = max(rec.MaxVisits, visits)
 	if r.URL.Path == "/" && visits == 0 {
 		rec.FirstVisits++
@@ -117,6 +127,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		cred := "no valid credential"
 		if id != "" {
 			cred = "credential valid for " + id
+		}
+		if r.TLS != nil {
+			cred += ", over HTTPS" // same line, so the page's layout (and the demo's click target) stays put
 		}
 		visit := "first visit"
 		if visits > 0 {

@@ -8,6 +8,8 @@ package session
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -47,7 +49,8 @@ type Config struct {
 	MemoryBytes int64
 	Pids        int64
 	UIDBase     uint32            // first host uid of slot 0's range
-	Static      map[string]string // stand-in hosts: name -> loopback addr
+	Static      map[string]string // stand-in hosts: "name" or "name:port" -> loopback addr
+	StaticRoots *x509.CertPool    // the only roots the proxy trusts for TLS to a stand-in
 	AllowExec   bool              // tests only: run commands in a sandbox
 	ReadyWait   time.Duration     // how long a sandbox may take to say hello
 	CgroupRoot  string            // host dir of sandbox cgroups ("" skips removal); runtimes don't all remove them
@@ -64,7 +67,8 @@ type Timing struct {
 	BrowserMS  int64   `json:"browser_ms,omitempty"`  // guest's own start to browser window (cold only)
 }
 
-// CredSpec asks for a per-session credential added to plain-HTTP requests for Host.
+// CredSpec asks for a per-session credential added to requests for Host, plain HTTP and HTTPS: the proxy terminates
+// the sandbox's TLS to Host with a certificate from the sandbox's own CA.
 type CredSpec struct {
 	Host   string `json:"host"`
 	Header string `json:"header"`
@@ -273,6 +277,13 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 	if err := os.Chown(sock, guestUID, guestUID); err != nil && os.Geteuid() == 0 {
 		return fail(err)
 	}
+	// A CA of the sandbox's own, made before any session claims it: the proxy signs a certificate with it for each
+	// credential host the sandbox opens TLS to, and the guest gets only its certificate to trust. The key stays in
+	// this process and goes with the sandbox, so reset rotates it with the credential.
+	ca, err := egress.NewCA("deskbox " + sb.id)
+	if err != nil {
+		return fail(err)
+	}
 	sb.proxy = &egress.Proxy{
 		Policy: func() *egress.Policy {
 			if s := sb.owner.Load(); s != nil {
@@ -285,11 +296,13 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 				s.logEvent(e)
 			}
 		},
+		CA: ca,
 	}
 	go sb.proxy.Serve(sb.egressL)
 	spec, err := oci.Spec(oci.Options{
 		Rootfs: m.cfg.Rootfs, SockDir: sock, GuestBin: m.cfg.GuestBin, HostUID: hostUID,
-		Args:        []string{fmt.Sprintf("--width=%d", m.cfg.Width), fmt.Sprintf("--height=%d", m.cfg.Height)},
+		Args: []string{fmt.Sprintf("--width=%d", m.cfg.Width), fmt.Sprintf("--height=%d", m.cfg.Height),
+			"--ca=" + base64.StdEncoding.EncodeToString(ca.Cert.Raw)},
 		CgroupsPath: "/deskbox/" + sb.id, MemoryBytes: m.cfg.MemoryBytes, Pids: m.cfg.Pids, CPUWeight: 1024, Seccomp: m.sc,
 	})
 	if err != nil {
@@ -316,7 +329,8 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 	select {
 	case sb.conn = <-accepted:
 	case <-time.After(m.cfg.ReadyWait):
-		return fail(fmt.Errorf("sandbox %s: no guest after %v", sb.id, m.cfg.ReadyWait))
+		// The guest's own last words, if it died: they go with the sandbox's dir.
+		return fail(fmt.Errorf("sandbox %s: no guest after %v: %s", sb.id, m.cfg.ReadyWait, tail(filepath.Join(sb.dir, "guest.log"), 600)))
 	case <-ctx.Done():
 		return fail(ctx.Err())
 	}
@@ -414,7 +428,7 @@ func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // policy builds a session's egress policy and validates its spec.
 func (m *Manager) policy(spec Spec, token string) (*egress.Policy, error) {
-	p := &egress.Policy{Static: m.cfg.Static}
+	p := &egress.Policy{Static: m.cfg.Static, StaticRoots: m.cfg.StaticRoots}
 	if len(spec.Allow) > 64 {
 		return nil, fmt.Errorf("%w: at most 64 allow entries", ErrBadReq)
 	}

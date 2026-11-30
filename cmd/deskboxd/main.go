@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,11 +17,13 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"deskbox/internal/api"
+	"deskbox/internal/egress"
 	"deskbox/internal/session"
 	"deskbox/internal/standin"
 )
@@ -30,6 +34,7 @@ var standinHosts = []string{"app.deskbox.test", "other.deskbox.test"}
 func main() {
 	listen := flag.String("listen", "127.0.0.1:18170", "API address (loopback only)")
 	standinAddr := flag.String("standin", "127.0.0.1:18171", "stand-in upstream address (loopback only)")
+	standinTLSAddr := flag.String("standin-tls", "127.0.0.1:18172", "stand-in HTTPS address (loopback only)")
 	rt := flag.String("runtime", "runc", "OCI runtime: runc, crun or runsc")
 	rootfs := flag.String("rootfs", "/var/lib/deskbox/images/base", "shared read-only rootfs")
 	guest := flag.String("guest", "/var/lib/deskbox/bin/deskbox-guest", "deskbox-guest binary")
@@ -44,7 +49,7 @@ func main() {
 	flag.Parse()
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
-	for _, a := range []string{*listen, *standinAddr} {
+	for _, a := range []string{*listen, *standinAddr, *standinTLSAddr} {
 		if err := loopback(a); err != nil {
 			log.Fatal(err)
 		}
@@ -67,13 +72,16 @@ func main() {
 	const cgroupRoot = "/sys/fs/cgroup/deskbox"
 	cleanup(o, sandboxes, cgroupRoot)
 
-	static := map[string]string{}
-	for _, h := range standinHosts {
-		static[h] = *standinAddr
+	// The stand-in's HTTPS certificates come from a CA of its own, made per run; the proxies trust it for the stand-in
+	// names only, and nothing else does.
+	standinCA, err := egress.NewCA("deskbox stand-in")
+	if err != nil {
+		log.Fatal(err)
 	}
 	m, err := session.New(session.Config{
 		Runtime: o, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
-		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, Static: static,
+		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids,
+		Static: standinMap(*standinAddr, *standinTLSAddr), StaticRoots: roots(standinCA.Cert),
 		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot,
 	})
 	if err != nil {
@@ -82,10 +90,14 @@ func main() {
 	si := standin.New(m.Whose)
 	srv := &http.Server{Addr: *listen, Handler: (&api.Server{M: m, S: si}).Handler(), ReadHeaderTimeout: 10 * time.Second}
 	sis := &http.Server{Addr: *standinAddr, Handler: si, ReadHeaderTimeout: 10 * time.Second}
-	errc := make(chan error, 2)
+	sts := &http.Server{Addr: *standinTLSAddr, Handler: si, ReadHeaderTimeout: 10 * time.Second,
+		TLSConfig: standinTLS(standinCA, standinHosts)}
+	errc := make(chan error, 3)
 	go func() { errc <- sis.ListenAndServe() }()
+	go func() { errc <- sts.ListenAndServeTLS("", "") }()
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d", *listen, *standinAddr, *rt, *pool)
+	log.Printf("deskboxd: api %s, stand-in %s and %s (https), runtime %s, pool %d", *listen, *standinAddr,
+		*standinTLSAddr, *rt, *pool)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -101,7 +113,41 @@ func main() {
 	defer cancel()
 	srv.Shutdown(ctx)
 	sis.Shutdown(ctx)
+	sts.Shutdown(ctx)
 	m.Close()
+}
+
+// standinMap sends every stand-in name to the plain stand-in, and its port 443 to the HTTPS one.
+func standinMap(plain, https string) map[string]string {
+	m := map[string]string{}
+	for _, h := range standinHosts {
+		m[h] = plain
+		m[h+":443"] = https
+	}
+	return m
+}
+
+func roots(certs ...*x509.Certificate) *x509.CertPool {
+	p := x509.NewCertPool()
+	for _, c := range certs {
+		p.AddCert(c)
+	}
+	return p
+}
+
+// standinTLS is the stand-in's HTTPS config: a certificate from ca for each stand-in name, and none for any other
+// name, so a sandbox talking to it through a tunnel can't have deskboxd mint certificates for names it picks.
+func standinTLS(ca *egress.CA, hosts []string) *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		GetCertificate: func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			name := strings.TrimSuffix(strings.ToLower(h.ServerName), ".")
+			if !slices.Contains(hosts, name) {
+				return nil, fmt.Errorf("stand-in: no certificate for %q", h.ServerName)
+			}
+			return ca.Leaf(name)
+		},
+	}
 }
 
 // loopback refuses any listen address that is not a loopback IP.
