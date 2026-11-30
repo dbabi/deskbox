@@ -147,8 +147,11 @@ func TestEgressExport(t *testing.T) {
 		}
 		return resp, b
 	}
+	dropped := func(resp *http.Response) string { // allowed, then refused
+		return resp.Header.Get(DroppedAllowedHeader) + " " + resp.Header.Get(DroppedRefusedHeader)
+	}
 	resp, body := get("?format=jsonl")
-	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/x-ndjson" || resp.Header.Get(DroppedHeader) != "0" {
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/x-ndjson" || dropped(resp) != "0 0" {
 		t.Fatalf("jsonl %d %v", resp.StatusCode, resp.Header)
 	}
 	lines := strings.Split(string(body), "\n")
@@ -171,11 +174,11 @@ func TestEgressExport(t *testing.T) {
 		t.Fatalf("events %+v", got)
 	}
 
-	// The default stays one JSON object, with the same events and the same header.
+	// The default stays one JSON object, with the same events and the same headers.
 	for _, q := range []string{"", "?format=json"} {
 		resp, body := get(q)
 		var j struct{ Events []session.Event }
-		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/json" || resp.Header.Get(DroppedHeader) != "0" ||
+		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/json" || dropped(resp) != "0 0" ||
 			json.Unmarshal(body, &j) != nil || !reflect.DeepEqual(j.Events, got) {
 			t.Fatalf("%q: %d %v %s", q, resp.StatusCode, resp.Header, body)
 		}
@@ -187,13 +190,13 @@ func TestEgressExport(t *testing.T) {
 		t.Fatalf("unknown session %d", c)
 	}
 
-	// Past the 1000-event cap the log keeps the newest events, and the header says how many it dropped.
+	// Past the 1000-refusal cap the log keeps the newest refusals, and the headers say how many it dropped.
 	for i := 0; i < 1000; i++ {
 		f.Get(t, cr.Session.Sandbox, "http://other.test/")
 	}
 	for _, q := range []string{"?format=jsonl", ""} {
-		if resp, _ := get(q); resp.Header.Get(DroppedHeader) != "2" {
-			t.Fatalf("%q: dropped %q, want 2", q, resp.Header.Get(DroppedHeader))
+		if resp, _ := get(q); dropped(resp) != "0 2" {
+			t.Fatalf("%q: dropped %q, want 0 allowed and 2 refused", q, dropped(resp))
 		}
 	}
 	if _, body := get("?format=jsonl"); bytes.Count(body, []byte("\n")) != 1000 {

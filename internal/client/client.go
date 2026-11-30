@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,6 +44,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	return json.Unmarshal(b, out)
 }
 
+// maxAnswer is the most of an answer the client reads: twice proto.MaxMsg, which bounds the largest, a screenshot.
+const maxAnswer = 64 << 20
+
 // send makes one request and returns the answer's header and body. A non-2xx answer is an *Error.
 func (c *Client) send(ctx context.Context, method, path string, in any) (http.Header, []byte, error) {
 	var body io.Reader
@@ -63,9 +67,13 @@ func (c *Client) send(ctx context.Context, method, path string, in any) (http.He
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	// One byte past the cap tells an answer that fits from one cut at the cap, which must never pass for whole.
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(b) > maxAnswer {
+		return nil, nil, fmt.Errorf("deskboxd answer over %d bytes", maxAnswer)
 	}
 	if resp.StatusCode/100 != 2 {
 		var e struct{ Error string }
@@ -147,22 +155,30 @@ func (c *Client) Egress(ctx context.Context, id string) ([]session.Event, error)
 	return out.Events, c.do(ctx, "GET", "/v1/sessions/"+id+"/egress", nil, &out)
 }
 
-// droppedHeader is api.DroppedHeader: like the rest of the wire format, the client mirrors it instead of importing
-// the server.
-const droppedHeader = "Deskbox-Egress-Dropped"
+// The egress log's api.DroppedAllowedHeader and api.DroppedRefusedHeader: like the rest of the wire format, the
+// client mirrors them instead of importing the server.
+const (
+	droppedAllowedHeader = "Deskbox-Egress-Dropped-Allowed"
+	droppedRefusedHeader = "Deskbox-Egress-Dropped-Refused"
+)
 
 // EgressJSONL is session id's egress log as JSON Lines, one event per line, oldest first, ready to save as is, and how
-// many older events the session's cap has dropped.
-func (c *Client) EgressJSONL(ctx context.Context, id string) (lines []byte, dropped int, err error) {
+// many older events of each kind the session's caps have dropped. A log without the counts, or whose last line is
+// cut off, is an error: a partial log must not pass for a whole one.
+func (c *Client) EgressJSONL(ctx context.Context, id string) (lines []byte, dropped session.Dropped, err error) {
 	h, b, err := c.send(ctx, "GET", "/v1/sessions/"+id+"/egress?format=jsonl", nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, dropped, err
 	}
-	n, err := strconv.Atoi(h.Get(droppedHeader))
-	if err != nil {
-		return nil, 0, fmt.Errorf("egress log: bad %s header: %w", droppedHeader, err)
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		return nil, dropped, errors.New("egress log: last line cut off")
 	}
-	return b, n, nil
+	a, errA := strconv.Atoi(h.Get(droppedAllowedHeader))
+	r, errR := strconv.Atoi(h.Get(droppedRefusedHeader))
+	if err := errors.Join(errA, errR); err != nil {
+		return nil, dropped, fmt.Errorf("egress log: bad dropped-event headers: %w", err)
+	}
+	return b, session.Dropped{Allowed: a, Refused: r}, nil
 }
 
 func (c *Client) Standin(ctx context.Context, id string) (standin.Record, error) {

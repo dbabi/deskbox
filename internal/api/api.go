@@ -24,9 +24,13 @@ type Server struct {
 
 const maxBody = 1 << 20
 
-// DroppedHeader is on both formats of a session's egress log: how many of its oldest events the per-session cap
-// (1000) has dropped. A header, because a JSON Lines body has no place for anything but events.
-const DroppedHeader = "Deskbox-Egress-Dropped"
+// The dropped-event headers are on both formats of a session's egress log: how many of its oldest allowed and refused
+// events the per-session caps (1000 of each) have dropped. Headers, because a JSON Lines body has no place for
+// anything but events.
+const (
+	DroppedAllowedHeader = "Deskbox-Egress-Dropped-Allowed"
+	DroppedRefusedHeader = "Deskbox-Egress-Dropped-Refused"
+)
 
 // Handler is the API's routes.
 func (s *Server) Handler() http.Handler {
@@ -172,7 +176,8 @@ func (s *Server) egress(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	w.Header().Set(DroppedHeader, strconv.Itoa(dropped))
+	w.Header().Set(DroppedAllowedHeader, strconv.Itoa(dropped.Allowed))
+	w.Header().Set(DroppedRefusedHeader, strconv.Itoa(dropped.Refused))
 	if format != "jsonl" {
 		reply(w, 200, map[string]any{"events": ev})
 		return

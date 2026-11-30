@@ -67,9 +67,9 @@ func TestClient(t *testing.T) {
 	f.Get(t, rs.Session.Sandbox, "http://other.test/") // off the (empty) allowlist: refused before any lookup
 	lines, dropped, err := c.EgressJSONL(ctx, cr.Session.ID)
 	var e session.Event
-	if err != nil || dropped != 0 || json.Unmarshal(bytes.TrimSuffix(lines, []byte("\n")), &e) != nil ||
+	if err != nil || dropped != (session.Dropped{}) || json.Unmarshal(bytes.TrimSuffix(lines, []byte("\n")), &e) != nil ||
 		e.Host != "other.test" || e.Allowed || e.Generation != 2 {
-		t.Fatalf("jsonl %q dropped %d %v", lines, dropped, err)
+		t.Fatalf("jsonl %q dropped %+v %v", lines, dropped, err)
 	}
 	var nf *Error
 	if _, _, err := c.EgressJSONL(ctx, "s-nope"); !errors.As(err, &nf) || nf.Code != 404 {
@@ -89,12 +89,44 @@ func TestClient(t *testing.T) {
 	}
 }
 
-func TestEgressJSONLNeedsDroppedCount(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintln(w, `{"host":"a.test","generation":1}`) // a log that does not say whether it is whole
-	}))
-	defer srv.Close()
-	if _, _, err := New(srv.URL).EgressJSONL(context.Background(), "s-1"); err == nil {
-		t.Fatal("want an error without the dropped header")
+// EgressJSONL fails closed: a log that may not be whole is an error, never a shorter log.
+func TestEgressJSONLFailsClosed(t *testing.T) {
+	line := `{"host":"a.test","generation":1}` + "\n"
+	pad := bytes.Repeat([]byte("x"), 1<<20)
+	for _, tc := range []struct {
+		name    string
+		counts  bool   // send the dropped-event headers
+		padding int    // bytes of padding before body
+		body    string // what the server sends
+		ok      bool
+	}{
+		{"whole", true, 0, line + line, true},
+		{"empty", true, 0, "", true},
+		{"no dropped counts", false, 0, line, false},
+		{"last line cut off", true, 0, line + `{"host":"b.te`, false},
+		// One byte over, with a line end at the cap and one past it: only the size check can tell.
+		{"over the size cap", true, maxAnswer - 1, "\n\n", false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tc.counts {
+				w.Header().Set(droppedAllowedHeader, "1")
+				w.Header().Set(droppedRefusedHeader, "2")
+			}
+			for n := tc.padding; n > 0; n -= len(pad) {
+				w.Write(pad[:min(n, len(pad))])
+			}
+			fmt.Fprint(w, tc.body)
+		}))
+		lines, dropped, err := New(srv.URL).EgressJSONL(context.Background(), "s-1")
+		srv.Close()
+		if !tc.ok {
+			if err == nil || lines != nil {
+				t.Errorf("%s: %d bytes, %v, want an error", tc.name, len(lines), err)
+			}
+			continue
+		}
+		if err != nil || len(lines) != tc.padding+len(tc.body) || dropped != (session.Dropped{Allowed: 1, Refused: 2}) {
+			t.Errorf("%s: %d bytes, dropped %+v, %v", tc.name, len(lines), dropped, err)
+		}
 	}
 }

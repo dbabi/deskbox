@@ -65,8 +65,10 @@ GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, r
 DELETE /v1/sessions/{id}
 ```
 
-The egress log keeps a session's last 1000 decisions, across resets, each tagged with the sandbox generation it came
-from. Both formats carry a `Deskbox-Egress-Dropped` header: how many older decisions the cap has dropped, so `0`
+The egress log keeps a session's last 1000 allowed and last 1000 refused decisions, across resets, each tagged with the
+sandbox generation it came from. Refusals have a cap of their own because they cost a sandbox nothing, so a flood of
+them cannot push an allowed decision out. Both formats carry `Deskbox-Egress-Dropped-Allowed` and
+`Deskbox-Egress-Dropped-Refused` headers: how many older decisions of each kind the caps have dropped, so `0` in both
 means the log is whole.
 
 Allow entries are `host`, `*.suffix` or either with `:port` (no port means 80 and 443). The proxy checks the entry
