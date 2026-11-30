@@ -1,0 +1,3 @@
+go test fuzz v1
+[]byte("POST http://x.wild.test/ HTTP/1.1\r\nHost: x.wild.test\r\nTransfer-Encoding: chunked\r\n\r\nd\r\ndbx_fake_fuzz\r\na\r\ncredential\r\n0\r\n\r\n")
+[]byte("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\n\r\nok")

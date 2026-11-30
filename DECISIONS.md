@@ -96,7 +96,8 @@ before any lookup.
 deskboxd refuses to listen on anything but a loopback IP, and Lima forwards the port only to the Mac's 127.0.0.1. There
 is no token: a home-made bearer secret would be invented auth, and the sandboxes hold only fake credentials. Anyone
 with a shell on the Mac can drive the sandboxes; that is the stated trust boundary for v0. `POST /exec` (used by the
-isolation checks) is off unless deskboxd runs with `--allow-exec`.
+isolation checks) is off unless deskboxd runs with `--allow-exec`. With `--socket`, the same API is also served on a
+Unix socket to the callers the kernel names as allowed (18).
 
 ## 11. Navigation waits 100 ms after ctrl+L and types 2 ms per key
 
@@ -125,3 +126,186 @@ filter inside the sandbox) and the systrap platform.
 
 `useradd -m` had made it owned by uid 1000 on the host side, which in the VM is the Lima user. It is only a mount
 point for the session's tmpfs, so the image now has it root:root 0755.
+
+## 15. Fuzz what deskboxd parses from untrusted sources; allow rules match host names only
+
+Go native fuzz targets cover the guest framing (`proto.ReadMsg`/`WriteMsg`), the allow rules (`egress.ParseRule`,
+`Rule.Match`) and the proxy. The proxy target takes the sandbox's request bytes and the upstream's answer. Seed corpora
+are under `testdata/fuzz`. CI runs each target for 30 s on every pull request and weekly. It is not a required check: a
+find is a new bug to fix, not a broken change.
+
+The proxy target runs the real handler under net/http over an in-memory connection. Its resolver and dialer fail the
+case on any lookup or dial the policy does not allow, so it tests the allowlist property itself, not just the absence
+of panics.
+
+Two finds are fixed:
+
+1. `Rule.Match` matches host names only: LDH labels, and no all-digit last label (RFC 3696), which also keeps IP
+   addresses out. A malformed name under a wildcard now costs zero lookups, as decision 4 intends.
+2. An upstream status under 100 gets a 502 `bad_response` instead of reaching `WriteHeader`, which panics.
+
+`bad_response` means the request went out and no usable answer came back. So the event keeps the injected header: the
+log must never say a credential stayed in the proxy when it was sent. The proxy counts a request as sent once the
+Transport has a connection for it (`httptrace` `GotConn`). A failure before that point keeps its own reason, and the
+event names no injected header.
+
+## 16. Egress caps: a byte budget per session, and requests in flight per sandbox
+
+deskbox caps two things:
+
+- the requests and tunnels a sandbox has in flight at once (`--egress-conns`, default 64). Over the cap:
+  `429 conn_limit`.
+- the bytes a session moves (`--egress-bytes`, default 1 GiB): to and from upstreams, both directions, over CONNECT
+  and plain HTTP, plus 512 bytes and the host name for each upstream connection. Over the cap: `403 byte_limit`.
+
+The byte budget lives in the session's egress policy, and every policy a session has shares it. So a reset gives a
+fresh sandbox and a fresh credential, but not a fresh budget. A budget that refilled on every reset would bound only
+one sandbox generation, not the session.
+
+The in-flight cap stays with each sandbox's proxy. A session has one live sandbox at a time, and per-sandbox counting
+means the old sandbox's last requests during a reset never take the new sandbox's slots.
+
+Each connection pays a fixed charge because an empty tunnel or a refused lookup carries no payload. Without the
+charge, a sandbox could open connections to an allowlisted host for its whole life. Under a `*.suffix` rule it could
+also send data out in the names it asks the proxy to look up. The charge is taken before the lookup. 512 bytes is
+about what a lookup and a TCP open and close put on the wire.
+
+The checks run in this order:
+
+1. The allowlist, so an off-list name is still refused as `not_allowlisted` before any lookup.
+2. A spent budget (`byte_limit`).
+3. A free slot (`conn_limit`).
+4. The connection's charge (`byte_limit`).
+
+The byte meter wraps the upstream connection. Headers and bodies count alike, and one counter covers every
+connection. A read or write that would cross the cap is cut at the cap, the connection is closed, and a `byte_limit`
+event is logged. A plain-HTTP body cut short drops the connection, so a chunked body can't look complete.
+
+The proxy never changes a body's encoding. Its upstream transport doesn't ask for gzip on the sandbox's behalf and
+doesn't unzip. Otherwise the sandbox could get far more than the meter counted, unzipped on deskboxd's CPU.
+
+These are a total and a concurrency limit, not per-second rates. With the charge, the total also bounds the number of
+connections: about 2 million per session at the default.
+
+The in-flight cap counts requests and tunnels, not idle keep-alive connections. Chromium opens at most 32 ordinary
+connections to a proxy, so the default never limits a browser, only something else in the sandbox.
+
+DNS rebinding and redirects needed no new code:
+
+- The proxy already looked a name up once per connection and dialed only the answers it checked.
+- `http.Transport.RoundTrip` doesn't follow redirects, so a 3xx goes back to the browser, and the browser's next
+  request meets the allowlist like any other.
+
+The new tests pin both.
+
+With decision 15, a plain-HTTP failure reads as follows. A refusal at the dial (`non_public`, `no_such_name`,
+`byte_limit`) answers `403`, as CONNECT does, and names no injected header. A failed dial answers `502 dial_failed`.
+Once the Transport has a connection, the upstream may have the request: the cap cutting it is still `byte_limit`
+(`403`), anything else is `bad_response` (`502`), and both events name the injected header.
+
+## 17. Egress log export: JSON Lines, two capped logs, and headers for what the caps dropped
+
+`GET /v1/sessions/{id}/egress?format=jsonl` serves the session's egress log as JSON Lines (`application/x-ndjson`): one
+decision per line, in the order the proxy logged them, each with the generation of the sandbox it came from. One file
+then shows which decisions came before and after each reset, and the log can be appended to an audit file and read line
+by line. The default stays the JSON object it was. An unknown `format` is a 400, not a silent fallback.
+
+The proxy logs each decision through a binding to the session and the generation the sandbox was attached with. A reset
+clears the old sandbox's owner, so its new requests meet the deny-all policy, but it does not clear this binding. A
+decision still in flight at the reset, such as an upstream that answers after the swap or a dial that finishes after it,
+is then logged under the old generation instead of being lost.
+
+Allowed and refused decisions are kept apart, 1000 of each per session. An off-list refusal costs a sandbox nothing, not
+even decision 16's connection charge. With one shared cap, a sandbox could push its own allowed requests out of the log
+with a burst of off-list names; with two caps, only allowed decisions can push out allowed ones. The sandbox chooses the
+host and method, so each event keeps at most the last 253 bytes of the host (the longest DNS name; the end holds the
+domain) and 32 bytes of the method, as copies: a substring would keep the whole request line alive. A full log then
+stays at about 1 MiB however much its sandbox asks for (measured: 0.99 MiB for 2000 events with 1 MiB hosts and
+methods). Each log counts what its cap drops, and both formats give the counts in the `Deskbox-Egress-Dropped-Allowed`
+and `Deskbox-Egress-Dropped-Refused` headers. They are headers and not fields because a JSON Lines body has no place for
+a line that is not an event, and a header works the same way for both formats. The client fails closed: an answer over
+its 64 MiB read cap, a JSON Lines body whose last line has no newline, or missing counts are errors, never a shorter
+log.
+
+## 18. API authentication: the kernel's peer credentials on a Unix socket
+
+`deskboxd --socket PATH` also serves the API on a Unix socket, and authorizes each connection by who the kernel
+says is on the other end: SO_PEERCRED's uid and gid and SO_PEERGROUPS's supplementary groups, as recorded at
+connect(2), against `--allow-uid` (repeatable) and `--allow-gid`. Anyone else gets 403 and a log line with uid, gid,
+groups and pid, and the connection closes; that includes `OPTIONS *`, which net/http would otherwise answer itself.
+Nothing the caller sends is part of the decision, and there is no secret to mint, store or rotate: this is the OS's
+own authentication (PostgreSQL's peer auth and containerd's socket work the same way), not an invented one. A remote
+caller comes in over SSH (`ssh -L local.sock:/run/deskbox/api.sock`): sshd connects as the user SSH logged in, so
+the uid deskboxd checks is the one SSH authenticated. mTLS was the other option; it needs a CA, keys and rotation for
+a local testbed, so not now.
+
+The socket is mode 0660, owned by root and the `--allow-gid` group, so the kernel refuses anyone else at connect(2);
+the peer check is the second gate, logged, and holds if the mode is ever wrong. bind makes it 0660 under a umask, so
+root never chmods the path. A supplementary group counts like the effective one, so a member need not run `sg`. No
+one is allowed by default, root included (`--allow-uid 0`); any other uid can open the socket only through the
+group, so a non-root `--allow-uid` needs `--allow-gid`. Every dir from the socket's own up to / must be a real dir,
+not a symlink, that only root or deskboxd's user can change (a sticky one like /tmp may sit above the socket's dir):
+anyone else could swap in a dir of their own between the check and bind and take the socket's place. With a group,
+each dir must also let the group through. deskboxd makes its state dir 0711 before the runtime first runs, because
+runc and crun create their root's missing parents 0700. It never changes the mode of a dir that already exists, so a
+state dir an older deskboxd left at 0700 earlier in the same boot is refused with a message that names it, until it
+is made 0711 (seen in the VM: `results/api-socket.txt`). deskboxd also refuses `--socket` with no allow entry, allow
+flags without `--socket` (they would protect nothing on TCP), the overflow id 65534 (callers from user namespaces
+deskboxd can't map show up as it), and a path holding anything but a dead socket.
+
+Loopback TCP stays the default and unauthenticated for local use, and non-loopback TCP stays refused (10);
+`--listen=` turns TCP off when only authenticated callers should reach the API. All allowed callers are equally
+trusted: there is no per-session owner.
+
+## 19. `deskbox agent` runs the computer-use loop on the host, over plain HTTP
+
+`deskbox agent` runs Anthropic's computer-use loop from the Mac, so neither deskboxd nor the sandbox ever sees the model
+or its key. The key comes only from `ANTHROPIC_API_KEY` and goes only in the `X-Api-Key` header of Messages API
+requests, with redirects off. Without the key, the agent refuses before it creates a session. The loop uses plain
+`net/http` rather than the Go SDK, so it adds no dependency to the module. It retries the way the SDKs do.
+
+Claude Opus 5.5 takes computer use only as the `computer_toolset_20260801` toolset. There, the action is the tool_use
+block's name and the input carries the rest of the fields under the names `proto.Action` already uses. So the agent sets
+`action` from the name and passes the input through, and decision 7 still holds. `key`'s `repeat` becomes repeated
+chords. Zoom is withheld because the guest can't produce zoomed images. A call the guest wouldn't run as asked gets
+`is_error`, not `OK`: a wait over the guest's 10 s, or a drag with modifier keys.
+
+Screenshots go at the screen's own 1280x800, which is inside the model's image limits, so coordinates need no scaling.
+Every screenshot is checked against those limits, and a bigger screen is refused rather than scaled. A batch that
+doesn't end with a screenshot gets one on its last result, which saves a round trip per step. Claude's replies go back
+unchanged and the history is never pruned, because Opus 5.5's thinking blocks are only valid in the unedited
+conversation.
+
+A run's result is measured, not claimed. `agent.json` keeps what the stand-in page received, read before the session is
+deleted, because `end_turn` only says that Claude stopped. A session the agent creates is not shown to Claude until the
+stand-in has served the page and the text box is painted (`demo`'s check). Each run needs an empty `--out`, so its
+evidence is never mixed with another run's.
+
+## 20. A per-sandbox CPU cap is a CFS quota; density is a sweep to a memory floor, with sharing from one sandbox's Pss
+
+`deskboxd --cpus C` caps every sandbox at C CPUs: the spec gets `linux.resources.cpu.quota = C × 100000` and
+`period = 100000` µs, which runc, crun and runsc write to the sandbox cgroup's `cpu.max`. 100 ms is the kernel's
+default CFS period and what `docker --cpus` uses. The smallest cap is 0.01 CPUs (the kernel refuses a quota under
+1 ms), and deskboxd refuses a cap above the machine's CPU count, which could never throttle. The default, 0, writes no
+quota. A quota and not only `cpu.shares`: shares divide CPU only between sandboxes that are all busy, so one busy
+session can still take every vCPU of a quiet VM; a quota bounds what one session can take, whatever the others do.
+
+`hack/density.sh` is a sweep instead of a fixed count: sessions start one at a time with the stand-in page open, with
+no pool (each step is one more cold sandbox and nothing else), until one more, judged by the last step's growth, would
+take the VM's `MemAvailable` under 20% of its total. So a sweep ends just above the floor, well before the OOM killer.
+The floor, not the count, is what ends a sweep: the count cap (32) is above where the floor falls (22 runc and crun
+and 16 gVisor sessions in the VM), and only bounds a sweep whose floor never trips. Each step records how long the new
+session took to load, the VM's meminfo, and per sandbox its cgroup memory and CPU files and the Rss and Pss summed
+over its address spaces. Pss is how page sharing is measured: a page mapped by k address spaces counts 1/k in each, so
+a sandbox's Pss_File falling as sandboxes are added is file memory it shares with them, such as the read-only rootfs's
+page cache. The figure follows one sandbox, the first, from when it ran alone to the last step: a mean over all
+sandboxes mixes sandboxes of different ages, whose anon growth can hide the drop. `memory.current` alone can't show
+sharing, because the kernel charges a shared page to one cgroup only. The VM side is a probe script run through
+`limactl shell` after each step, so the measuring tool keeps nothing running in the VM.
+
+The probe sums smaps_rollup once per address space, not once per process. gVisor's systrap runs a guest address space
+in several stub processes that share it (clone with CLONE_VM but not CLONE_THREAD), and each one's smaps_rollup is
+that whole address space. Summed per process, a gVisor sandbox's Pss came out 3.4 times too high: 49 processes on 15
+address spaces, with more Pss_Shmem than the whole VM had Shmem. The probe asks kcmp(2) `KCMP_VM` whether a process
+shares an earlier one's address space, through perl (Debian's perl-base, which every install has), and fails if
+kcmp fails for any reason but a process that has exited.
