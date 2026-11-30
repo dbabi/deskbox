@@ -1,0 +1,46 @@
+Linux-only tests of #5's branch, run in the deskbox VM on 2026-11-30 as the Lima user (not root):
+  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c -o bin/linux/deskbox-<pkg>.test ./cmd/deskbox-guest (./internal/vsock, ./internal/firecracker)
+  limactl shell deskbox -- sh -c 'cd /tmp && /deskbox/bin/linux/deskbox-<pkg>.test -test.count=1 -test.v'
+The vsock loopback tests skip: the VM's kernel has no vsock_loopback (results/firecracker/review-tests.txt).
+
+== guest
+--- PASS: TestBrowserArgs (0.00s)
+--- PASS: TestDesktop (0.13s)
+--- PASS: TestRunBesideReaper (0.49s)
+--- PASS: TestMountFlags (0.00s)
+--- PASS: TestCheckDropped (0.00s)
+--- PASS: TestRunExec (1.19s)
+--- PASS: TestPipeHostShutsDownFirst (2.18s)
+    microvm_test.go:178: no local vsock transport: vsock: bind 1:52393: cannot assign requested address
+--- SKIP: TestServeExecHostOnly (0.02s)
+--- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestRestore (0.00s)
+--- PASS: TestApplyRestore (0.15s)
+--- PASS: TestServeAfterRestore (0.01s)
+PASS
+== vsock
+    vsock_linux_test.go:27: no local vsock transport: vsock: bind 1:52391: cannot assign requested address
+--- SKIP: TestLoopback (0.00s)
+    vsock_linux_test.go:72: no local vsock transport: vsock: bind 1:52392: cannot assign requested address
+--- SKIP: TestAcceptAfterClose (0.00s)
+PASS
+== firecracker
+--- PASS: TestReadBundle (0.02s)
+--- PASS: TestBootArgs (0.00s)
+--- PASS: TestVMConfig (0.00s)
+--- PASS: TestSetupCgroup (0.00s)
+--- PASS: TestKillCgroup (0.03s)
+--- PASS: TestUp (0.06s)
+--- PASS: TestExec (0.12s)
+--- PASS: TestExecOver (0.14s)
+--- PASS: TestNew (0.00s)
+--- PASS: TestInitrd (0.00s)
+--- PASS: TestKVMGroup (0.00s)
+--- PASS: TestSnapshot (0.20s)
+--- PASS: TestNewSnapshotDir (0.00s)
+--- PASS: TestLoadParams (0.00s)
+--- PASS: TestCAArg (0.00s)
+--- PASS: TestRestoreOver (0.00s)
+--- PASS: TestQuiesce (0.57s)
+--- PASS: TestCallRefused (0.00s)
+PASS

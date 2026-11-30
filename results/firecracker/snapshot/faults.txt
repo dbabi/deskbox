@@ -1,0 +1,166 @@
+Why a clone of a snapshot is slow in this VM: what a guest pays for the first touch of a page (#5).
+
+In the deskbox VM on 2026-11-30 (Lima, vz, nested virtualization on an Apple M5 Pro; Firecracker v1.18.0,
+deskbox's 6.18.62 guest kernel), as root: limactl shell deskbox -- sudo /deskbox/bin/spike-faults/run.sh
+A 256 MiB, 2-vCPU microVM whose init (main.go, below) writes every page of a 16 MiB region A at boot and says
+hello; it is snapshotted after the hello, and one clone is restored from the snapshot (run.sh, below). The clone
+times its touches of A (pages the template wrote, so in the snapshot's memory file) and of B (a region the
+template mapped but never touched: a guest reads it as its zero page), and says hello again. Per page, in µs.
+
+--- 2 runs as the VM is: transparent huge pages [always] madvise never
+2026-11-30T18:35:00Z Mac load: { 29.94 69.47 81.05 }
+host 2026-11-30T18:35:02.665737 got b'hello 1 (boot): first write 5.2 us/page, second write 0.0 us/page\n'
+host 2026-11-30T18:35:08.432053 got b'hello 2 (clone): read A 48.8 us/page, read A again 10.7 us/page; read B 3.5 us/page, read B again 0.0 us/page; write A 501.3 us/page; then read B again 0.1 us/page (sum 0)\n'
+host 2026-11-30T18:35:10.732497 got b'hello 1 (boot): first write 5.5 us/page, second write 0.0 us/page\n'
+host 2026-11-30T18:35:16.190397 got b'hello 2 (clone): read A 61.9 us/page, read A again 15.8 us/page; read B 4.7 us/page, read B again 0.0 us/page; write A 584.8 us/page; then read B again 0.1 us/page (sum 0)\n'
+
+--- 1 run with the VM's transparent huge pages off for the run (never), then back to always
+host 2026-11-30T18:35:21.736469 got b'hello 1 (boot): first write 66.0 us/page, second write 0.0 us/page\n'
+host 2026-11-30T18:35:28.011748 got b'hello 2 (clone): read A 57.5 us/page, read A again 8.6 us/page; read B 3.7 us/page, read B again 0.0 us/page; write A 741.3 us/page; then read B again 0.0 us/page (sum 0)\n'
+[always] madvise never
+2026-11-30T18:35:28Z Mac load: { 32.32 66.10 79.42 }
+
+--- The guest memory of a microVM booted in full, and of a clone, as each VMM maps it (smaps of the one 1 GiB
+mapping): deskboxd --runtime firecracker --pool 1, then deskboxd --runtime firecracker --snapshot --pool 1, the
+pool's microVM once warm.
+deskboxd --runtime firecracker --pool 1 :
+  ffff47c00000-ffff87c00000 rw-p 00000000 00:00 0 
+    Rss:              489472 kB
+    Shared_Clean:          0 kB
+    Private_Clean:         0 kB
+    Private_Dirty:    489472 kB
+    Anonymous:        489472 kB
+    AnonHugePages:    489472 kB
+    FilePmdMapped:         0 kB
+deskboxd --runtime firecracker --pool 1 --snapshot:
+  ffff54a00000-ffff94a00000 rw-p 00000000 fe:01 400675                     /var/lib/deskbox/snapshot/dbx-66c845bed889/mem
+    Rss:              143080 kB
+    Shared_Clean:          0 kB
+    Private_Clean:    116184 kB
+    Private_Dirty:     26896 kB
+    Anonymous:         18524 kB
+    AnonHugePages:         0 kB
+    FilePmdMapped:         0 kB
+
+--- run.sh
+#!/usr/bin/env bash
+# Spike for #5, in the VM as root: boot a microVM, snapshot it after its hello, restore two clones with their own vsock
+# paths, and see each clone's guest dial again.
+set -euo pipefail
+d=/tmp/deskbox-spikef
+pkill -f deskbox-spikef/ || true
+rm -rf $d; mkdir -p $d/a $d/b $d/c $d/snap $d/ir/dev
+cp /deskbox/bin/linux/deskbox-spike-faults $d/ir/init; mknod $d/ir/dev/console c 5 1
+(cd $d/ir && find . | cpio -o -H newc --quiet) > $d/initrd.cpio
+cat > $d/a/vm.json <<J
+{"boot-source":{"kernel_image_path":"/var/lib/deskbox/images/vmlinux","boot_args":"console=ttyS0 reboot=k panic=1 quiet","initrd_path":"$d/initrd.cpio"},
+ "drives":[],"machine-config":{"vcpu_count":2,"mem_size_mib":${MEM:-256}},
+ "vsock":{"guest_cid":3,"uds_path":"$d/a/v.sock"}}
+J
+api() { curl -sS --unix-socket "$1" -X "$2" "http://localhost$3" -H 'Content-Type: application/json' -d "$4" -w ' %{http_code} %{time_total}s\n'; }
+waitfor() { for _ in $(seq 3000); do grep -q "$2" "$1" 2>/dev/null && return; sleep 0.02; done; echo "timeout waiting for $2 in $1"; return 1; }
+python3 /deskbox/bin/spike-snap/host.py $d/a/v.sock_1024 > $d/a/host.log 2>&1 &
+firecracker --api-sock $d/a/api.sock --config-file $d/a/vm.json --level Warning > $d/a/fc.log 2>&1 &
+fca=$!
+waitfor $d/a/host.log hello
+echo "== template"; cat $d/a/host.log
+api $d/a/api.sock PATCH /vm '{"state":"Paused"}'
+api $d/a/api.sock PUT /snapshot/create "{\"snapshot_type\":\"Full\",\"snapshot_path\":\"$d/snap/vm.snap\",\"mem_file_path\":\"$d/snap/mem\",\"sync_snapshot_files\":false}"
+kill $fca; wait $fca || true
+ls -ls $d/snap; du -h $d/snap/*
+echo "== host wall clock at snapshot: $(date -u +%FT%T.%N)"; sleep ${GAP:-2}
+for x in b; do
+  python3 /deskbox/bin/spike-snap/host.py $d/$x/v.sock_1024 > $d/$x/host.log 2>&1 &
+  t0=$(date +%s.%N)
+  firecracker --api-sock $d/$x/api.sock --level Warning > $d/$x/fc.log 2>&1 &
+  for _ in $(seq 500); do [ -S $d/$x/api.sock ] && break; sleep 0.002; done
+  t1=$(date +%s.%N)
+  api $d/$x/api.sock PUT /snapshot/load "{\"snapshot_path\":\"$d/snap/vm.snap\",\"mem_backend\":{\"backend_type\":\"File\",\"backend_path\":\"$d/snap/mem\"},\"resume_vm\":true,\"vsock_override\":{\"uds_path\":\"$d/$x/v.sock\"}}"
+  t2=$(date +%s.%N)
+  waitfor $d/$x/host.log "hello 2"
+  t3=$(date +%s.%N)
+  echo "== clone $x: api socket after $(echo "$t1 - $t0" | bc) s, load returned after $(echo "$t2 - $t0" | bc) s, hello after $(echo "$t3 - $t0" | bc) s (host wall $(date -u +%FT%T.%N))"
+  cat $d/$x/host.log; ls $d/$x
+done
+sleep 0.5
+for p in $(pgrep -f "api-sock $d/"); do echo "-- pid $p $(tr '\0' ' ' </proc/$p/cmdline | cut -c1-80)"; grep -A20 "$d/snap/mem" /proc/$p/smaps | grep -E '^(Size|Rss|Pss|Shared_Clean|Shared_Dirty|Private_Clean|Private_Dirty|Anonymous):' | tr -s ' ' | paste -sd' '; done
+echo "== console a"; cat $d/a/fc.log; echo "== console b"; cat $d/b/fc.log; echo "== console c"; cat $d/c/fc.log
+pkill -f "api-sock $d/" || true; pkill -f deskbox-spikef/ || true
+--- main.go (the guest's init)
+//go:build linux
+
+// Spike for #5 (not committed: bin/ is ignored). PID 1 of a test microVM that times touches of guest memory: at boot
+// it writes every page of region A and says hello over vsock. After a restore (its connection resets) it reads A
+// twice, reads region B (never touched by the template) twice, writes A (a copy-on-write of each page the clone has
+// mapped by reading), then reads B again, and says hello again with the times per page.
+package main
+
+import (
+	"fmt"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+const size = 16 << 20 // per region
+
+var sink byte // keeps the reads
+
+func touch(b []byte, write bool) time.Duration {
+	t0 := time.Now()
+	var sum byte
+	for i := 0; i < len(b); i += 4096 {
+		if write {
+			b[i] = byte(i)
+		} else {
+			sum += b[i]
+		}
+	}
+	sink += sum
+	return time.Since(t0)
+}
+
+func perPage(d time.Duration) string {
+	return fmt.Sprintf("%.1f us/page", float64(d.Microseconds())/float64(size/4096))
+}
+
+func hello(msg string) {
+	for {
+		fd, err := unix.Socket(unix.AF_VSOCK, unix.SOCK_STREAM, 0)
+		if err != nil {
+			fmt.Println("guest: socket:", err)
+			time.Sleep(time.Second)
+			continue
+		}
+		if err := unix.Connect(fd, &unix.SockaddrVM{CID: 2, Port: 1024}); err != nil {
+			unix.Close(fd)
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		unix.Write(fd, []byte(msg+"\n"))
+		buf := make([]byte, 100)
+		_, err = unix.Read(fd, buf)
+		fmt.Println("guest: connection ended:", err)
+		unix.Close(fd)
+		return
+	}
+}
+
+func main() {
+	a, _ := syscall.Mmap(-1, 0, size, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_PRIVATE|syscall.MAP_ANONYMOUS)
+	b, _ := syscall.Mmap(-1, 0, size, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_PRIVATE|syscall.MAP_ANONYMOUS)
+	boot := touch(a, true)
+	again := touch(a, true)
+	hello(fmt.Sprintf("hello 1 (boot): first write %s, second write %s", perPage(boot), perPage(again)))
+	read := touch(a, false)
+	reread := touch(a, false)
+	fresh := touch(b, false)      // map B by reading it
+	freshAgain := touch(b, false) // B mapped: should cost nothing
+	cow := touch(a, true)         // copy-on-write of A, a page at a time
+	bAfter := touch(b, false)     // B again: still mapped, unless the copies of A unmapped it
+	hello(fmt.Sprintf("hello 2 (clone): read A %s, read A again %s; read B %s, read B again %s; write A %s; "+
+		"then read B again %s (sum %d)", perPage(read), perPage(reread), perPage(fresh), perPage(freshAgain), perPage(cow),
+		perPage(bAfter), sink))
+	select {}
+}

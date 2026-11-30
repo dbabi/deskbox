@@ -1,0 +1,151 @@
+Firecracker snapshot and restore on this machine's nested KVM, with a minimal guest (#5).
+
+In the deskbox VM on 2026-11-30 (Firecracker v1.18.0, deskbox's 6.18.62 guest kernel), as root:
+  limactl shell deskbox -- sudo /deskbox/bin/spike-snap/run.sh
+A 256 MiB microVM whose init (below) dials host port 1024, says hello with its clocks, and dials again when the
+connection breaks. The template is paused and snapshotted (Full, sync_snapshot_files false) after its hello, then
+killed; two clones load the snapshot, each with its own vsock path (vsock_override).
+bin/ is not committed, so the programs are below.
+
+--- output
+== template
+host 2026-11-30T16:14:33.622787 got b'hello 1 mono=0.121713916 wall=2026-11-30T16:14:33.539173875Z\n'
+ 204 0.000867s
+ 204 0.353752s
+total 262156
+262144 -rw-r--r-- 1 root root 268435456 Nov 30 09:14 mem
+    12 -rw-r--r-- 1 root root     10669 Nov 30 09:14 vm.snap
+256M	/tmp/deskbox-spike/snap/mem
+12K	/tmp/deskbox-spike/snap/vm.snap
+== host wall clock at snapshot: 2026-11-30T16:14:34.029732844
+ 204 0.006763s
+== clone b: api socket after .003749446 s, load returned after .019461446 s, hello after .378595549 s (host wall 2026-11-30T16:14:36.421769917)
+host 2026-11-30T16:14:36.392281 got b'hello 2 mono=0.478563499 wall=2026-11-30T16:14:33.896080416Z\n'
+api.sock
+fc.log
+host.log
+v.sock
+v.sock_1024
+ 204 0.012250s
+== clone c: api socket after .003287681 s, load returned after .023673200 s, hello after .326332783 s (host wall 2026-11-30T16:14:36.759207988)
+host 2026-11-30T16:14:36.731798 got b'hello 2 mono=0.432413541 wall=2026-11-30T16:14:33.850075625Z\n'
+api.sock
+fc.log
+host.log
+v.sock
+v.sock_1024
+-- pid 13850 firecracker --api-sock /tmp/deskbox-spike/b/api.sock --level Warning 
+Size: 262144 kB Rss: 15580 kB Pss: 8702 kB Shared_Clean: 0 kB Shared_Dirty: 13756 kB Private_Clean: 0 kB Private_Dirty: 1824 kB Anonymous: 1528 kB
+-- pid 13906 firecracker --api-sock /tmp/deskbox-spike/c/api.sock --level Warning 
+Size: 262144 kB Rss: 15548 kB Pss: 8670 kB Shared_Clean: 0 kB Shared_Dirty: 13756 kB Private_Clean: 0 kB Private_Dirty: 1792 kB Anonymous: 1444 kB
+== console a
+2026-11-30T09:14:33.453774699 [anonymous-instance:main] Could not read the coherency line size, size, number of sets for cache level 1.
+2026-11-30T09:14:33.454214515 [anonymous-instance:main] Could not read the coherency line size, size, number of sets for cache level 1.
+2026-11-30T09:14:33.456312597 [anonymous-instance:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026-11-30T09:14:33.456486058 [anonymous-instance:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+[    0.000000] PCI: Unknown option `off'
+== console b
+2026-11-30T09:14:36.053232615 [anonymous-instance:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026-11-30T09:14:36.053244431 [anonymous-instance:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+guest: conn 1 ended: read -1 connection reset by peer
+== console c
+2026-11-30T09:14:36.442966313 [anonymous-instance:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026-11-30T09:14:36.444401965 [anonymous-instance:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+guest: conn 1 ended: read -1 connection reset by peer
+
+--- run.sh
+#!/usr/bin/env bash
+# Spike for #5, in the VM as root: boot a microVM, snapshot it after its hello, restore two clones with their own vsock
+# paths, and see each clone's guest dial again.
+set -euo pipefail
+d=/tmp/deskbox-spike
+pkill -f deskbox-spike/ || true
+rm -rf $d; mkdir -p $d/a $d/b $d/c $d/snap $d/ir/dev
+cp /deskbox/bin/linux/deskbox-spike-snap $d/ir/init; mknod $d/ir/dev/console c 5 1
+(cd $d/ir && find . | cpio -o -H newc --quiet) > $d/initrd.cpio
+cat > $d/a/vm.json <<J
+{"boot-source":{"kernel_image_path":"/var/lib/deskbox/images/vmlinux","boot_args":"console=ttyS0 reboot=k panic=1 quiet","initrd_path":"$d/initrd.cpio"},
+ "drives":[],"machine-config":{"vcpu_count":2,"mem_size_mib":${MEM:-256}},
+ "vsock":{"guest_cid":3,"uds_path":"$d/a/v.sock"}}
+J
+api() { curl -sS --unix-socket "$1" -X "$2" "http://localhost$3" -H 'Content-Type: application/json' -d "$4" -w ' %{http_code} %{time_total}s\n'; }
+waitfor() { for _ in $(seq 300); do grep -q "$2" "$1" 2>/dev/null && return; sleep 0.02; done; echo "timeout waiting for $2 in $1"; return 1; }
+python3 /deskbox/bin/spike-snap/host.py $d/a/v.sock_1024 > $d/a/host.log 2>&1 &
+firecracker --api-sock $d/a/api.sock --config-file $d/a/vm.json --level Warning > $d/a/fc.log 2>&1 &
+fca=$!
+waitfor $d/a/host.log hello
+echo "== template"; cat $d/a/host.log
+api $d/a/api.sock PATCH /vm '{"state":"Paused"}'
+api $d/a/api.sock PUT /snapshot/create "{\"snapshot_type\":\"Full\",\"snapshot_path\":\"$d/snap/vm.snap\",\"mem_file_path\":\"$d/snap/mem\",\"sync_snapshot_files\":false}"
+kill $fca; wait $fca || true
+ls -ls $d/snap; du -h $d/snap/*
+echo "== host wall clock at snapshot: $(date -u +%FT%T.%N)"; sleep ${GAP:-2}
+for x in b c; do
+  python3 /deskbox/bin/spike-snap/host.py $d/$x/v.sock_1024 > $d/$x/host.log 2>&1 &
+  t0=$(date +%s.%N)
+  firecracker --api-sock $d/$x/api.sock --level Warning > $d/$x/fc.log 2>&1 &
+  for _ in $(seq 500); do [ -S $d/$x/api.sock ] && break; sleep 0.002; done
+  t1=$(date +%s.%N)
+  api $d/$x/api.sock PUT /snapshot/load "{\"snapshot_path\":\"$d/snap/vm.snap\",\"mem_backend\":{\"backend_type\":\"File\",\"backend_path\":\"$d/snap/mem\"},\"resume_vm\":true,\"vsock_override\":{\"uds_path\":\"$d/$x/v.sock\"}}"
+  t2=$(date +%s.%N)
+  waitfor $d/$x/host.log hello
+  t3=$(date +%s.%N)
+  echo "== clone $x: api socket after $(echo "$t1 - $t0" | bc) s, load returned after $(echo "$t2 - $t0" | bc) s, hello after $(echo "$t3 - $t0" | bc) s (host wall $(date -u +%FT%T.%N))"
+  cat $d/$x/host.log; ls $d/$x
+done
+sleep 0.5
+for p in $(pgrep -f "api-sock $d/"); do echo "-- pid $p $(tr '\0' ' ' </proc/$p/cmdline | cut -c1-80)"; grep -A20 "$d/snap/mem" /proc/$p/smaps | grep -E '^(Size|Rss|Pss|Shared_Clean|Shared_Dirty|Private_Clean|Private_Dirty|Anonymous):' | tr -s ' ' | paste -sd' '; done
+echo "== console a"; cat $d/a/fc.log; echo "== console b"; cat $d/b/fc.log; echo "== console c"; cat $d/c/fc.log
+pkill -f "api-sock $d/" || true; pkill -f deskbox-spike/ || true
+--- host.py
+# Spike host side: listen on a vsock UDS, print each connection's first line with the host's wall clock, keep it open.
+import socket, sys, threading, time, datetime
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(8)
+def hold(c):
+    try:
+        while c.recv(100): pass
+    except Exception as e:
+        print("host: conn error", e, flush=True)
+while True:
+    c, _ = s.accept()
+    line = c.recv(200)
+    print("host %s got %r" % (datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%S.%f"), line), flush=True)
+    threading.Thread(target=hold, args=(c,), daemon=True).start()
+--- main.go (the guest's init)
+// Spike for #5 (not committed: bin/ is ignored). PID 1 of a test microVM: dial host port 1024 over vsock, say hello
+// with a counter and both clocks, block reading until the connection breaks, and dial again.
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+func main() {
+	n := 0
+	for {
+		fd, err := unix.Socket(unix.AF_VSOCK, unix.SOCK_STREAM, 0)
+		if err != nil {
+			fmt.Println("guest: socket:", err)
+			time.Sleep(time.Second)
+			continue
+		}
+		if err := unix.Connect(fd, &unix.SockaddrVM{CID: 2, Port: 1024}); err != nil {
+			fmt.Println("guest: connect:", err)
+			unix.Close(fd)
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		n++
+		var ts unix.Timespec
+		unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts)
+		msg := fmt.Sprintf("hello %d mono=%d.%09d wall=%s\n", n, ts.Sec, ts.Nsec, time.Now().UTC().Format(time.RFC3339Nano))
+		unix.Write(fd, []byte(msg))
+		buf := make([]byte, 100)
+		k, err := unix.Read(fd, buf)
+		fmt.Printf("guest: conn %d ended: read %d %v\n", n, k, err)
+		unix.Close(fd)
+	}
+}

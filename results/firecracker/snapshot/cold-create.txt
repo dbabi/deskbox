@@ -1,0 +1,35 @@
+One create from the snapshot without a pool, timed by hand (#5).
+
+In the deskbox VM on 2026-11-30 at 17:09Z, Mac load 32-58, on this branch's code once Snapshot waited for an idle
+template and lifted its memory.max (before the restore's own log line was added):
+
+  limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 --allow-exec
+  (wait for deskboxd's "snapshot: template" line, then 5 s)
+  curl -X POST 127.0.0.1:18170/v1/sessions \
+    -d '{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}],"url":"http://app.deskbox.test/"}'
+  then the session's /standin every 0.1 s until first_visits is 1, and its /trace
+
+--- output
+create returned after 27.114548000 s, page request after 149.669061000 s
+{"session":{"id":"s-ae6352da5f143cb2","created":"2026-11-30T17:09:31.16811437Z","generation":1,"sandbox":"dbx-79344ceeef9f","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":["app.deskbox.test"],"resets":0},"timing":{"total_ms":27139.195,"warm":false,"claim_ms":16634.925,"nav
+
+create               host     start       0.0 ms  dur   27139.2 ms
+claim                host     start       0.0 ms  dur   16634.9 ms
+boot                 host     start       0.0 ms  dur   16634.7 ms
+prepare              host     start       0.0 ms  dur       2.3 ms
+runtime_start        host     start       2.3 ms  dur   16276.4 ms
+guest_hello          host     start   16278.6 ms  dur     356.0 ms
+navigate             host     start   16635.3 ms  dur   10503.9 ms
+
+deskboxd's log:
+2026/11/30 10:09:23.995985 firecracker: dbx-9101f0f526c6 idle after 1.76s, paused and saved in 1.523s
+2026/11/30 10:09:24.030669 snapshot: template dbx-9101f0f526c6 booted in 3.625s, snapshotted in 3.284s
+
+the clone's guest log (its clock is the snapshot's, about 2 s behind the host's):
+deskbox-guest: 17:09:22.916501 ctl: read vsock:2:1024: transport endpoint is not connected; waiting for a restore
+deskbox-guest: 17:09:38.581887 restore: the sandbox's CA in the NSS store in 15.317761s
+deskbox-guest: 17:09:42.041721 navigate: devtools: cdp: Target.getTargets: no answer: context deadline exceeded; typing the url
+
+The trace has no first_page_request: the API ran without the stand-in's request log for it. The page request's time
+is the script's poll of the stand-in, 149.7 s after the create call: 122.5 s after the call returned, the browser
+asked for the page it was told to open.

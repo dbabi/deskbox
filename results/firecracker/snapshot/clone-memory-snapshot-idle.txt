@@ -1,0 +1,17 @@
+hack/clone-memory.sh snapshot 3 idle: deskboxd --runtime firecracker --pool 1 --max 3 --snapshot; 3 sessions opening no page, then the pool refilled
+2026-11-30T17:40:26Z load: { 53.29 63.59 59.82 }
+session s-cb83de99f2f55944: no page asked for
+session s-5e9f1a91271aecbe: no page asked for
+session s-8781cded59667fe3: no page asked for
+
+               total        used        free      shared  buff/cache   available
+Mem:            5927        1260        2774         529        2581        4667
+Swap:              0           0           0
+
+sandbox            cpu.weight    rss_kB    pss_kB shared_clean private_clean private_dirty   anon_kB memory.current
+dbx-7782cecc9c19   100          309552    152233    216716       668     92168     92168    101654528
+dbx-d2d40249c387   100          311580    155987    214088      2232     95260     95260    102772736
+dbx-a7dbc94a59f5   100          273132    122685    202704      1664     68764     68764     75595776
+dbx-ee81c285374f   1            272076    121532    203056      2224     66796     66796     73732096
+
+(The probe stopped after this table: its next step, fincore, is not installed in the VM, so the run's closing load line is missing too. hack/clone-memory.sh no longer runs fincore.)

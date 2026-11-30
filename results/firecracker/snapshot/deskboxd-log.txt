@@ -1,0 +1,70 @@
+deskboxd's own lines about snapshots and restores, from every deskboxd of #5's branch that ran in the deskbox VM on
+2026-11-30 after 17:16Z (the log was emptied then, before hello-snapshot.txt's run):
+  limactl shell deskbox -- grep -E 'deskboxd: api|snapshot: template|firecracker: dbx|pool: boot|cleanup' /var/log/deskboxd.log
+A failed pool boot ends with the tail of the sandbox's console, cut here to 300 bytes. Times are the VM's local time,
+UTC-7. The binaries changed during the day: restores log their steps from 10:26; before 10:40 the guest gave certutil
+30 s, not 60; before 11:31 it gave the host's restore connection 30 s, not 60 (the "EOF" failures). From 11:31 on the
+binaries are this branch's final code but for comments and tests.
+
+2026/11/30 10:16:44.175669 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 10:17:02.025177 firecracker: dbx-03ae88e84656 idle after 3.529s, paused and saved in 5.431s
+2026/11/30 10:17:02.129877 snapshot: template dbx-03ae88e84656 booted in 8.885s, snapshotted in 8.964s
+2026/11/30 10:24:39.121174 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 10:25:42.849274 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 10:26:29.192629 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 10:26:42.949693 firecracker: dbx-a4cad4e9247a idle after 2.514s, paused and saved in 4.072s
+2026/11/30 10:26:43.197751 snapshot: template dbx-a4cad4e9247a booted in 7.171s, snapshotted in 6.587s
+2026/11/30 10:26:59.342439 firecracker: dbx-06951aa95115 restored: API up in 1ms, snapshot loaded in 11ms, the guest's CA swapped in 16.126s
+2026/11/30 10:27:35.836585 pool: boot: firecracker: restore: EOF: 2026-11-30T10:27:00.481856669 [dbx-4a7c5ffa39e0:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:28:15.174228 pool: boot: firecracker: restore: EOF: 2026-11-30T10:27:37.881696200 [dbx-7b2fa5ef060f:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:28:54.022631 pool: boot: firecracker: restore: EOF: 2026-11-30T10:28:17.205740457 [dbx-6004d52fc299:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:29:32.688657 pool: boot: firecracker: restore: EOF: 2026-11-30T10:28:56.070121379 [dbx-3693fbf48304:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:30:17.150696 pool: boot: firecracker: restore: EOF: 2026-11-30T10:29:34.824518387 [dbx-2874aab0b01c:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:31:05.653626 pool: boot: firecracker: restore: EOF: 2026-11-30T10:30:20.681561638 [dbx-faa5ec3fcafa:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:31:51.667787 pool: boot: firecracker: restore: EOF: 2026-11-30T10:31:09.112906297 [dbx-beaa875f79fb:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:32:28.865100 pool: boot: firecracker: restore: EOF: 2026-11-30T10:31:53.688709046 [dbx-e01e9be3771f:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:32:54.163584 firecracker: dbx-de2991177994 restored: API up in 0s, snapshot loaded in 20ms, the guest's CA swapped in 23.268s
+2026/11/30 10:38:14.606654 pool: boot: firecracker: restore: EOF: 2026-11-30T10:37:39.580341931 [dbx-989291e350ae:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:38:47.999300 firecracker: dbx-2a4c1a258929 restored: API up in 7ms, snapshot loaded in 123ms, the guest's CA swapped in 31.253s
+2026/11/30 10:40:26.312675 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 10:40:40.039903 firecracker: dbx-dd5685f809b3 idle after 2.012s, paused and saved in 2.463s
+2026/11/30 10:40:40.089204 snapshot: template dbx-dd5685f809b3 booted in 9.25s, snapshotted in 4.476s
+2026/11/30 10:40:55.026210 firecracker: dbx-7782cecc9c19 restored: API up in 2ms, snapshot loaded in 13ms, the guest's CA swapped in 14.914s
+2026/11/30 10:41:55.953880 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-5a5e1c5e44eb/sock/v.sock: use of closed network connection: 2026-11-30T10:40:55.996309629 [dbx-5a5e1c5e44eb:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
+2026/11/30 10:42:49.741538 pool: boot: firecracker: restore: EOF: 2026-11-30T10:41:58.011671856 [dbx-8c48f740fecb:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 10:43:08.816507 firecracker: dbx-d2d40249c387 restored: API up in 1ms, snapshot loaded in 10ms, the guest's CA swapped in 17.056s
+2026/11/30 10:48:59.798114 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-289dedae9cf4/sock/v.sock: use of closed network connection: 2026-11-30T10:43:09.873594507 [dbx-289dedae9cf4:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
+2026/11/30 10:55:37.286622 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-53eec5804814/sock/v.sock: use of closed network connection: 2026-11-30T10:49:03.465602714 [dbx-53eec5804814:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
+2026/11/30 10:58:42.940350 pool: boot: firecracker: restore: no answer to CONNECT: read unix @->/run/deskbox/s/dbx-f3b0761815ec/sock/v.sock: use of closed network connection: 2026-11-30T10:57:10.378951098 [dbx-f3b0761815ec:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. 
+2026/11/30 11:00:14.365565 pool: boot: firecracker: restore: EOF: 2026-11-30T10:58:45.809033482 [dbx-7c06de4bd49e:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
+2026/11/30 11:09:28.448529 firecracker: dbx-a7dbc94a59f5 restored: API up in 0s, snapshot loaded in 14ms, the guest's CA swapped in 25.744s
+2026/11/30 11:09:53.281807 firecracker: dbx-ee81c285374f restored: API up in 2ms, snapshot loaded in 70ms, the guest's CA swapped in 24.337s
+2026/11/30 11:31:14.019564 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 11:35:29.193279 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 11:35:38.784671 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 11:37:26.768773 firecracker: dbx-66c845bed889 idle after 1m0.161s, paused and saved in 3.793s
+2026/11/30 11:37:26.820241 snapshot: template dbx-66c845bed889 booted in 44.19s, snapshotted in 1m3.954s
+2026/11/30 11:37:41.766610 firecracker: dbx-b2f0d9764872 restored: API up in 1ms, snapshot loaded in 18ms, the guest's CA swapped in 14.901s
+2026/11/30 11:38:14.344014 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 11:38:35.367429 firecracker: dbx-2031c2dad577 idle after 3.798s, paused and saved in 9.357s
+2026/11/30 11:38:35.405521 snapshot: template dbx-2031c2dad577 booted in 7.867s, snapshotted in 13.156s
+2026/11/30 11:39:01.377877 firecracker: dbx-1c9e7afa59e6 restored: API up in 1ms, snapshot loaded in 25ms, the guest's CA swapped in 25.922s
+2026/11/30 11:40:01.701988 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-23bdd4841e81/sock/v.sock: use of closed network connection: 2026-11-30T11:39:01.765860562 [dbx-23bdd4841e81:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
+2026/11/30 11:40:39.917010 firecracker: dbx-be45c74f6c47 restored: API up in 1ms, snapshot loaded in 140ms, the guest's CA swapped in 36.142s
+2026/11/30 11:41:29.947083 firecracker: dbx-d0f06e791423 restored: API up in 6ms, snapshot loaded in 66ms, the guest's CA swapped in 49.653s
+2026/11/30 11:44:30.434357 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-24b0b59e02d2/sock/v.sock: use of closed network connection: 2026-11-30T11:43:31.457010373 [dbx-24b0b59e02d2:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
+2026/11/30 11:44:50.644793 firecracker: dbx-bc1ac7a0bcda restored: API up in 5ms, snapshot loaded in 503ms, the guest's CA swapped in 17.579s
+2026/11/30 11:45:51.173171 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-1acf10ce2c14/sock/v.sock: use of closed network connection: 2026-11-30T11:44:51.365308157 [dbx-1acf10ce2c14:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
+2026/11/30 11:45:53.295290 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 11:46:27.957671 firecracker: dbx-b92337a09d2f idle after 9.427s, paused and saved in 13.306s
+2026/11/30 11:46:28.197723 snapshot: template dbx-b92337a09d2f booted in 12.04s, snapshotted in 22.737s
+2026/11/30 11:46:47.950440 firecracker: dbx-df6672846dca restored: API up in 8ms, snapshot loaded in 148ms, the guest's CA swapped in 19.534s
+2026/11/30 11:48:07.920746 firecracker: dbx-25a7d346c7d4 restored: API up in 2ms, snapshot loaded in 27ms, the guest's CA swapped in 43.352s
+2026/11/30 11:58:31.130433 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 11:59:46.583122 cleanup /sys/fs/cgroup/deskbox/dbx-2e29d96a40c8: remove /sys/fs/cgroup/deskbox/dbx-2e29d96a40c8: device or resource busy
+2026/11/30 11:59:46.584100 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runc, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 12:00:39.346514 pool: boot: sandbox dbx-2e29d96a40c8: no guest after 1m0s: 
+2026/11/30 12:01:18.592629 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 12:01:24.910290 firecracker: dbx-e5c418b0a601 idle after 1.755s, paused and saved in 1.711s
+2026/11/30 12:01:24.932550 snapshot: template dbx-e5c418b0a601 booted in 2.852s, snapshotted in 3.466s
+2026/11/30 12:01:28.712992 firecracker: dbx-e7246fe69d0b restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 3.775s
