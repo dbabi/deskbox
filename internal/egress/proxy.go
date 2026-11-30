@@ -26,13 +26,18 @@ const (
 	BadRequest    = "bad_request"
 	HTTPSAbsolute = "https_needs_connect"
 	ConnLimit     = "conn_limit" // MaxConns requests and tunnels already in flight
-	ByteLimit     = "byte_limit" // MaxBytes moved: new requests are refused, live ones cut at their next byte
+	ByteLimit     = "byte_limit" // the Budget is spent: new requests are refused, live ones cut at their next byte
 )
 
 // DialBudget is the time one connection's addresses share.
 const DialBudget = 10 * time.Second
 
-// errByteLimit is what a metered connection returns once the proxy has moved MaxBytes.
+// connCost is what each upstream connection costs a Budget besides the bytes it carries: about what a DNS lookup and
+// a TCP open and close put on the wire, both ways. Without it an empty tunnel or a refused lookup is free, so a
+// sandbox could open connections to an allowed host without end, or send data out in the names it looks up.
+const connCost = 512
+
+// errByteLimit is what a metered connection returns once its Budget is spent.
 var errByteLimit = &refused{ByteLimit}
 
 // Event is one proxy decision.
@@ -52,13 +57,12 @@ type Proxy struct {
 	Log     func(Event)
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error) // nil: the system resolver
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
-	// Caps, 0 for none. They are the proxy's own, and a proxy serves one sandbox, so a reset starts fresh ones.
-	MaxConns int   // requests and tunnels in flight at once
-	MaxBytes int64 // bytes to and from upstreams, both directions, over the proxy's life
+	// MaxConns caps the requests and tunnels in flight at once, 0 for none. It is the proxy's own, so one sandbox's
+	// leftovers never hold the next one's slots; the byte cap is the session's, in its policy's Budget.
+	MaxConns int
 	srv      *http.Server
 	once     sync.Once
 	conns    atomic.Int64
-	moved    atomic.Int64
 }
 
 func (p *Proxy) init() {
@@ -98,10 +102,14 @@ type refused struct{ reason string }
 
 func (r *refused) Error() string { return "egress refused: " + r.reason }
 
-// dial checks host:port against the policy, resolves it, checks every answer and dials them in order.
+// dial checks host:port against the policy, charges the connection to its budget, resolves the name, checks every
+// answer and dials them in order.
 func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16) (net.Conn, error) {
 	if !pol.Allowed(host, port) {
 		return nil, &refused{NotAllowed}
+	}
+	if !pol.Budget.charge(connCost + len(host)) { // before the lookup: the name is data the sandbox chose
+		return nil, errByteLimit
 	}
 	ctx, cancel := context.WithTimeout(ctx, DialBudget)
 	defer cancel()
@@ -110,7 +118,7 @@ func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16)
 		if err != nil {
 			return nil, &refused{DialFailed}
 		}
-		return p.meter(c), nil
+		return pol.Budget.meter(c), nil
 	}
 	addrs, err := p.Resolve(ctx, host)
 	if err != nil || len(addrs) == 0 {
@@ -124,7 +132,7 @@ func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16)
 	for _, a := range addrs {
 		c, err := p.Dial(ctx, "tcp", netip.AddrPortFrom(a.Unmap(), port).String())
 		if err == nil {
-			return p.meter(c), nil
+			return pol.Budget.meter(c), nil
 		}
 	}
 	return nil, &refused{DialFailed}
@@ -136,7 +144,7 @@ func (p *Proxy) admit(w http.ResponseWriter, pol *Policy, e Event) bool {
 	code := http.StatusForbidden
 	if !pol.Allowed(e.Host, e.Port) {
 		e.Reason = NotAllowed
-	} else if p.MaxBytes > 0 && p.moved.Load() >= p.MaxBytes {
+	} else if pol.Budget.spent() {
 		e.Reason = ByteLimit
 	} else if n := p.conns.Add(1); p.MaxConns > 0 && n > int64(p.MaxConns) {
 		p.conns.Add(-1)
@@ -148,30 +156,46 @@ func (p *Proxy) admit(w http.ResponseWriter, pol *Policy, e Event) bool {
 	return false
 }
 
-// meter counts c's traffic against MaxBytes.
-func (p *Proxy) meter(c net.Conn) net.Conn {
-	if p.MaxBytes <= 0 {
-		return c
-	}
-	return &metered{Conn: c, p: p}
+// Budget caps the bytes upstream connections carry, both ways, plus connCost and the host name per connection. One
+// Budget serves every connection given it, and a session's policies share one, so it lasts the session's life,
+// across resets. A nil Budget, or a Max of 0, caps nothing.
+type Budget struct {
+	Max   int64
+	moved atomic.Int64
 }
 
-// metered is an upstream connection whose bytes, both ways, count against its proxy's MaxBytes. Every connection
-// shares the one counter. A read or write that crosses the cap is cut at it and fails, and so does everything after,
-// so the proxy never carries more than MaxBytes; what a read took past the cap is dropped.
+func (b *Budget) capped() bool { return b != nil && b.Max > 0 }
+
+// spent is whether nothing is left.
+func (b *Budget) spent() bool { return b.capped() && b.moved.Load() >= b.Max }
+
+// charge spends n bytes the meter can't see, and reports whether they fit. A charge that doesn't fit spends the rest.
+func (b *Budget) charge(n int) bool { return !b.capped() || b.moved.Add(int64(n)) <= b.Max }
+
+// meter counts c's traffic against b.
+func (b *Budget) meter(c net.Conn) net.Conn {
+	if !b.capped() {
+		return c
+	}
+	return &metered{Conn: c, budget: b}
+}
+
+// metered is an upstream connection whose bytes, both ways, count against a Budget other connections share. A read
+// or write that crosses the cap is cut at it and fails, and so does everything after, so the proxy never carries more
+// than the cap; what a read took past the cap is dropped.
 type metered struct {
 	net.Conn
-	p *Proxy
+	budget *Budget
 }
 
 // spend counts n bytes and returns how many of them fit under the cap.
 func (c *metered) spend(n int) int {
-	over := c.p.moved.Add(int64(n)) - c.p.MaxBytes
+	over := c.budget.moved.Add(int64(n)) - c.budget.Max
 	return n - int(min(max(over, 0), int64(n)))
 }
 
 func (c *metered) Read(b []byte) (int, error) {
-	left := c.p.MaxBytes - c.p.moved.Load()
+	left := c.budget.Max - c.budget.moved.Load()
 	if left <= 0 {
 		return 0, errByteLimit
 	}
@@ -298,6 +322,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Proxy:                 nil,
 		DialContext:           func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx, pol, host, port) },
 		DisableKeepAlives:     true,
+		DisableCompression:    true, // an unzipped body would reach the sandbox far bigger than the meter counted it
 		ResponseHeaderTimeout: 30 * time.Second,
 	}
 	defer t.CloseIdleConnections()

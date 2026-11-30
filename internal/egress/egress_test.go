@@ -2,6 +2,8 @@ package egress
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
@@ -124,8 +126,9 @@ type counted struct {
 }
 
 func (c counted) Write(b []byte) (int, error) {
+	c.n.Add(int64(len(b))) // count first: the upstream may answer, and a check run, before this goroutine passes the write
 	n, err := c.Conn.Write(b)
-	c.n.Add(int64(n))
+	c.n.Add(int64(n - len(b)))
 	return n, err
 }
 func (c counted) CloseWrite() error { return c.Conn.(*net.TCPConn).CloseWrite() }
@@ -353,14 +356,14 @@ func (fake) Write(b []byte) (int, error) { return len(b), nil }
 // at once get exactly MaxBytes through, and then nothing.
 func TestMeterShared(t *testing.T) {
 	const limit = 100_000
-	p := &Proxy{MaxBytes: limit}
+	budget := &Budget{Max: limit}
 	var through atomic.Int64
 	var wg sync.WaitGroup
 	for i := range 8 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c, b := p.meter(fake{}), make([]byte, 1+i*97) // sizes that straddle the cap
+			c, b := budget.meter(fake{}), make([]byte, 1+i*97) // sizes that straddle the cap
 			op := c.Write
 			if i%2 == 0 {
 				op = c.Read
@@ -381,7 +384,7 @@ func TestMeterShared(t *testing.T) {
 	if n := through.Load(); n != limit {
 		t.Fatalf("%d bytes through, cap %d", n, limit)
 	}
-	if n, err := p.meter(fake{}).Read(make([]byte, 8)); n != 0 || !errors.Is(err, errByteLimit) {
+	if n, err := budget.meter(fake{}).Read(make([]byte, 8)); n != 0 || !errors.Is(err, errByteLimit) {
 		t.Fatalf("read after the cap: %d %v", n, err)
 	}
 }
@@ -555,7 +558,6 @@ func TestByteLimit(t *testing.T) {
 		w.Write(make([]byte, 4*limit))
 	}))
 	defer up.Close()
-	pol := &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Listener.Addr().String()}}
 	body := strings.Repeat("x", 4*limit)
 	tunnel := func(t *testing.T, h *harness, req string) int64 {
 		code, c := connect(t, h, "app.test:443")
@@ -563,9 +565,12 @@ func TestByteLimit(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("connect %d", code)
 		}
-		c.SetDeadline(time.Now().Add(5 * time.Second))
+		c.SetDeadline(time.Now().Add(time.Second))
 		io.WriteString(c, req)
-		n, _ := io.Copy(io.Discard, c) // until the proxy cuts the tunnel
+		n, err := io.Copy(io.Discard, c) // until the proxy cuts the tunnel
+		if err != nil {
+			t.Errorf("the sandbox never saw the cut tunnel end: %v", err)
+		}
 		return n
 	}
 	// Each case returns how many upstream bytes reached the sandbox.
@@ -599,7 +604,8 @@ func TestByteLimit(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newHarness(t, pol, nil, func(p *Proxy) { p.MaxBytes = limit })
+			h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Listener.Addr().String()},
+				Budget: &Budget{Max: limit}}, nil)
 			got := use(t, h)
 			waitFor(t, "a byte_limit event", func() bool { return h.logged(ByteLimit) })
 			if sent := h.sent.Load(); sent+got > limit || got == 0 && sent == 0 {
@@ -617,5 +623,99 @@ func TestByteLimit(t *testing.T) {
 				t.Errorf("after the cap: connect %d, GET %d, %+v, dialed %v", code, resp.StatusCode, h.last(t), h.dials())
 			}
 		})
+	}
+}
+
+// An empty tunnel and a refused lookup carry no payload, but each still costs connCost and its name. So a loop of
+// either ends at the byte cap: a sandbox can't open connections to an allowed host without end, or send data out in
+// the names it looks up under a wildcard rule.
+func TestConnCost(t *testing.T) {
+	const limit = 2100 // four tunnels to tls.test, but three lookups of the longer names: the name is charged too
+	for name, target := range map[string]func(int) string{
+		"empty tunnels":    func(int) string { return "tls.test:443" },
+		"nxdomain lookups": func(i int) string { return fmt.Sprintf("%040x.exfil.test:443", i) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var lookups atomic.Int64
+			pol := &Policy{Allow: []Rule{{"tls.test", 443}, {"*.exfil.test", 0}}, Static: map[string]string{"tls.test": echoServer(t)},
+				Budget: &Budget{Max: limit}}
+			h := newHarness(t, pol, func(context.Context, string) ([]netip.Addr, error) {
+				lookups.Add(1)
+				return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+			})
+			for i := range 1000 {
+				code, c := connect(t, h, target(i))
+				c.Close()
+				if code == 403 && h.last(t).Reason == ByteLimit {
+					host, _, _ := net.SplitHostPort(target(i))
+					if n, want := int64(len(h.dials()))+lookups.Load(), limit/(connCost+int64(len(host))); n != want {
+						t.Errorf("%d dials and lookups before the cap, want %d", n, want)
+					}
+					return
+				}
+			}
+			t.Fatal("1000 connections and the cap refused none")
+		})
+	}
+}
+
+// The proxy passes encodings through as they come. Go's transport would otherwise ask for gzip on a sandbox's behalf
+// and unzip the answer, so the sandbox would get many times what the budget counted, and deskboxd would do the work.
+func TestEncodingPassesThrough(t *testing.T) {
+	var zipped bytes.Buffer
+	zw := gzip.NewWriter(&zipped)
+	zw.Write(make([]byte, 1<<20)) // about 1 KiB zipped
+	zw.Close()
+	asked := make(chan string, 1)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.Header.Get("Accept-Encoding")
+		w.Header().Set("Content-Encoding", "gzip") // whatever was asked for, as some servers do
+		w.Write(zipped.Bytes())
+	}))
+	defer up.Close()
+	const limit = 64 << 10
+	h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Listener.Addr().String()},
+		Budget: &Budget{Max: limit}}, nil)
+	// A client that neither asks for gzip nor unzips, like curl without --compressed, then one that asks.
+	c := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(h.proxyURL), DisableCompression: true}}
+	for _, ae := range []string{"", "gzip, br"} {
+		req, _ := http.NewRequest("GET", "http://app.test/", nil)
+		if ae != "" {
+			req.Header.Set("Accept-Encoding", ae)
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != 200 { // the upstream never answered, so it never said what it was asked
+			t.Fatalf("GET %d", resp.StatusCode)
+		}
+		n, err := io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if got := <-asked; err != nil || n > limit || resp.Header.Get("Content-Encoding") != "gzip" || got != ae {
+			t.Errorf("sent Accept-Encoding %q, upstream got %q; the sandbox got %d bytes (cap %d), Content-Encoding %q, %v",
+				ae, got, n, limit, resp.Header.Get("Content-Encoding"), err)
+		}
+	}
+}
+
+// A sandbox's half-close reaches the upstream through a tunnel, metered or not: the echo upstream ends the connection
+// only once it reads EOF, so without the half-close the sandbox waits for an end that never comes.
+func TestTunnelHalfClose(t *testing.T) {
+	echo := echoServer(t)
+	for _, budget := range []*Budget{nil, {Max: 1 << 20}} {
+		h := newHarness(t, &Policy{Allow: []Rule{{"tls.test", 443}}, Static: map[string]string{"tls.test": echo}, Budget: budget}, nil)
+		code, c := connect(t, h, "tls.test:443")
+		if code != 200 {
+			t.Fatalf("connect %d", code)
+		}
+		c.SetDeadline(time.Now().Add(time.Second))
+		io.WriteString(c, "ping")
+		c.(*net.TCPConn).CloseWrite()
+		got, err := io.ReadAll(c)
+		c.Close()
+		if err != nil || string(got) != "ping" {
+			t.Errorf("metered %v: read %q, %v: the half-close never reached the upstream", budget != nil, got, err)
+		}
 	}
 }
