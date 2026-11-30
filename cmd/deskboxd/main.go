@@ -53,9 +53,10 @@ func main() {
 	o := session.OCI{Bin: *rt, Root: runtimeRoot}
 	switch *rt {
 	case "runc", "crun":
+		o.ExecFlags = []string{"--no-new-privs"}
 	case "runsc":
 		// gVisor: its own netstack with loopback only, and leave to the host the Unix sockets we bind-mount in.
-		o.Flags = []string{"--network=none", "--host-uds=open", "--platform=systrap", "--ignore-cgroups"}
+		o.Flags = []string{"--network=none", "--host-uds=open", "--platform=systrap", "--oci-seccomp"}
 	default:
 		log.Fatalf("unknown runtime %q", *rt)
 	}

@@ -8,13 +8,17 @@ fi
 [ -x /var/lib/deskbox/images/base/usr/bin/chromium ] || /deskbox/image/build-rootfs.sh
 install -d /var/lib/deskbox/bin
 # gVisor: the release tarball, checked against its published sha512.
-if ! command -v runsc >/dev/null; then
+if ! [ -x /usr/local/bin/runsc ] || ! [ -d /usr/local/bin/gvisor-bin ]; then
   base=https://storage.googleapis.com/gvisor/releases/release/latest/aarch64
   tmp=$(mktemp -d /tmp/deskbox-gvisor.XXXXXX)
   curl -fsSL -o "$tmp/gvisor.tar.bz2" "$base/gvisor.tar.bz2"
   curl -fsSL -o "$tmp/gvisor.tar.bz2.sha512" "$base/gvisor.tar.bz2.sha512"
   (cd "$tmp" && sha512sum -c gvisor.tar.bz2.sha512)
   tar -C "$tmp" -xjf "$tmp/gvisor.tar.bz2"
-  install -m 0755 "$(find "$tmp" -type f -name runsc | head -1)" /usr/local/bin/runsc
+  # runsc looks for its sidecar binaries in gvisor-bin/ next to itself.
+  install -m 0755 "$tmp/runsc" /usr/local/bin/runsc
+  rm -rf /usr/local/bin/gvisor-bin
+  cp -r "$tmp/gvisor-bin" /usr/local/bin/gvisor-bin
+  chmod -R a+rX,go-w /usr/local/bin/gvisor-bin
   rm -rf "$tmp"
 fi

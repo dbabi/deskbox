@@ -43,7 +43,7 @@ func bench(ctx context.Context, c *client.Client, out string, n int, label strin
 	}
 	// A daemon with a pool is warm within a few seconds; one with --pool 0 never is.
 	pooled := c.WaitWarm(ctx, 1, 15*time.Second) == nil
-	var create, createPage, shot, reset, resetPage []float64
+	var create, createPage, shot, reset, resetPage, claim, nav []float64
 	warm := map[string]int{}
 	waitPage := func(id string, after int, t0 time.Time) (float64, error) {
 		var rec standin.Record
@@ -83,6 +83,8 @@ func bench(ctx context.Context, c *client.Client, out string, n int, label strin
 			return err
 		}
 		reset = append(reset, rs.Timing.TotalMS)
+		claim = append(claim, rs.Timing.ClaimMS)
+		nav = append(nav, rs.Timing.NavigateMS)
 		warm[fmt.Sprintf("reset_warm_%v", rs.Timing.Warm)]++
 		p, err = waitPage(cr.Session.ID, 1, t0)
 		if err != nil {
@@ -100,6 +102,8 @@ func bench(ctx context.Context, c *client.Client, out string, n int, label strin
 		"create_to_page_request": summarize(createPage),
 		"screenshot":             summarize(shot),
 		"reset_api":              summarize(reset),
+		"reset_claim":            summarize(claim),
+		"reset_navigate":         summarize(nav),
 		"reset_to_page_request":  summarize(resetPage),
 	}
 	b, _ := json.MarshalIndent(res, "", "  ")

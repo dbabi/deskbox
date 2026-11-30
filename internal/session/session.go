@@ -11,9 +11,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,10 +55,12 @@ type Config struct {
 
 // Timing is how long a lifecycle step took, in milliseconds. Warm says the sandbox came from the pool.
 type Timing struct {
-	TotalMS   float64 `json:"total_ms"`
-	Warm      bool    `json:"warm"`
-	BootMS    float64 `json:"boot_ms,omitempty"`    // sandbox start to guest hello (cold only)
-	BrowserMS int64   `json:"browser_ms,omitempty"` // guest's own start to browser window (cold only)
+	TotalMS    float64 `json:"total_ms"`
+	Warm       bool    `json:"warm"`
+	ClaimMS    float64 `json:"claim_ms"`              // getting a ready sandbox: pool take, or a full boot
+	NavigateMS float64 `json:"navigate_ms,omitempty"` // sending the browser to the session's URL
+	BootMS     float64 `json:"boot_ms,omitempty"`     // sandbox start to guest hello (cold only)
+	BrowserMS  int64   `json:"browser_ms,omitempty"`  // guest's own start to browser window (cold only)
 }
 
 // CredSpec asks for a per-session credential added to plain-HTTP requests for Host.
@@ -306,7 +310,7 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 		}
 	}()
 	if err := m.cfg.Runtime.Start(ctx, sb.id, bundle, logf); err != nil {
-		return fail(err)
+		return fail(fmt.Errorf("%w: %s", err, tail(filepath.Join(sb.dir, "guest.log"), 600)))
 	}
 	select {
 	case sb.conn = <-accepted:
@@ -324,6 +328,20 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 		return fail(fmt.Errorf("sandbox %s: guest screen %dx%d", sb.id, sb.hello.Width, sb.hello.Height))
 	}
 	return sb, nil
+}
+
+// tail is the last n bytes of a log, for error messages.
+func tail(path string, n int64) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err == nil && st.Size() > n {
+		f.Seek(-n, io.SeekEnd)
+	}
+	b, _ := io.ReadAll(f)
+	return strings.TrimSpace(string(b))
 }
 
 func listenUnix(path string, uid int) (net.Listener, error) {
@@ -373,7 +391,7 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 				m.destroy(sb)
 				continue
 			}
-			return sb, Timing{Warm: true, TotalMS: ms(time.Since(t0))}, nil
+			return sb, Timing{Warm: true, ClaimMS: ms(time.Since(t0))}, nil
 		default:
 		}
 		break
@@ -383,7 +401,7 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 		return nil, Timing{}, err
 	}
 	m.kick()
-	return sb, Timing{TotalMS: ms(time.Since(t0)), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
+	return sb, Timing{ClaimMS: ms(time.Since(t0)), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
@@ -462,10 +480,12 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Session, Timing, erro
 		return nil, Timing{}, err
 	}
 	m.attach(s, sb, token)
+	t1 := time.Now()
 	if err := m.open(ctx, s); err != nil {
 		m.Delete(s.ID)
 		return nil, Timing{}, err
 	}
+	tm.NavigateMS = ms(time.Since(t1))
 	tm.TotalMS = ms(time.Since(t0))
 	return s, tm, nil
 }
@@ -603,9 +623,11 @@ func (m *Manager) Reset(ctx context.Context, id string) (Timing, error) {
 	m.mu.Unlock()
 	s.policy.Store(pol)
 	m.attach(s, sb, token)
+	t1 := time.Now()
 	if err := m.open(ctx, s); err != nil {
 		return Timing{}, err
 	}
+	tm.NavigateMS = ms(time.Since(t1))
 	tm.TotalMS = ms(time.Since(t0))
 	m.wg.Add(1)
 	go func() { defer m.wg.Done(); m.destroy(old) }()

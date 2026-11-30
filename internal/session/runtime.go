@@ -25,6 +25,8 @@ type OCI struct {
 	Bin   string
 	Root  string   // --root state dir
 	Flags []string // extra global flags, e.g. runsc's --network=none
+	// ExecFlags go to exec; runc and crun need --no-new-privs there, exec doesn't take it from the spec.
+	ExecFlags []string
 }
 
 func (o OCI) Name() string { return o.Bin }
@@ -70,6 +72,7 @@ func (o OCI) Kill(id string) error {
 }
 
 func (o OCI) Exec(ctx context.Context, id string, argv []string) ([]byte, error) {
-	c := o.cmd(ctx, append([]string{"exec", "--user", "1000:1000", id}, argv...)...)
+	args := append(append([]string{"exec", "--user", "1000:1000"}, o.ExecFlags...), id)
+	c := o.cmd(ctx, append(args, argv...)...)
 	return c.CombinedOutput()
 }

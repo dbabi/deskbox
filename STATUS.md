@@ -1,0 +1,42 @@
+# Status
+
+Updated 2026-11-29.
+
+## v0: done
+
+| Done-when item | Evidence |
+|---|---|
+| A session starts; a scripted driver opens a page, takes screenshots and types | `results/<runtime>/demo/demo.json`, `01-page.png` ... `05-after-reset.png` |
+| Egress outside the allowlist fails | `results/<runtime>/verify.json` (proxy 403s, CONNECT refused, no route, no DNS), `demo/04-blocked.png` |
+| Reset returns the session to a clean state | `verify.json` (marker files gone, credential rotated), `demo.json` (cookie jar empty after reset) |
+| `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
+
+Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo and checks.
+
+## What works
+
+- `deskboxd` in the Lima VM: loopback API, warm pool, per-sandbox egress proxy, stand-in upstream.
+- Computer-use actions (Anthropic tool vocabulary) over X11/XTEST, screenshots via GetImage.
+- Egress allowlist with pinned dialing and non-public refusal; per-session fake credentials injected on plain HTTP.
+- Reset swaps in a warm sandbox and revokes the old credential.
+- Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
+
+## Next
+
+1. Firecracker backend. Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed). Plan: the same
+   guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
+   on), boot once, snapshot after the browser is up, restore per session. Expected win: reset as a memory-snapshot
+   restore, and clones sharing the snapshot's pages copy-on-write.
+2. HTTPS credential injection: per-session CA in the sandbox's NSS store, TLS interception only for credential hosts.
+3. A real Claude computer-use loop against the API (owner's step: needs a real key).
+4. Video capture (ffmpeg x11grab in the guest, or frames from GetImage).
+5. Density beyond 6 sessions; per-session CPU caps.
+
+## Blocked
+
+Nothing. Publishing (GitHub repo, push) waits for the owner.
+
+## Runs for the x86 PC later
+
+- Firecracker and gVisor's KVM platform on bare-metal KVM, to compare with the nested-virt numbers here.
+- The same `hack/e2e.sh` on amd64 (seccomp profile and builds already cover amd64).

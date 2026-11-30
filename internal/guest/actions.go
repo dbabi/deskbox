@@ -13,12 +13,15 @@ import (
 
 // Limits on one action, so a single call can't pin the guest.
 const (
-	MaxWait      = 10 * time.Second
-	MaxText      = 10000
-	MaxScroll    = 50
-	TypeDelay    = 2 * time.Millisecond
-	dragSteps    = 10
-	defaultCount = 3
+	MaxWait   = 10 * time.Second
+	MaxText   = 10000
+	MaxScroll = 50
+	TypeDelay = 2 * time.Millisecond
+	// NavigateFocus is the pause after ctrl+L. X delivers the keys in order either way; the pause covers the omnibox
+	// opening its popup.
+	NavigateFocus = 20 * time.Millisecond
+	dragSteps     = 10
+	defaultCount  = 3
 )
 
 // Desktop is what actions drive.
@@ -238,8 +241,8 @@ func navigate(d Desktop, url string, sleep func(time.Duration)) error {
 	if err := d.Chord([]uint32{keys.ControlL, 'l'}); err != nil {
 		return err
 	}
-	sleep(100 * time.Millisecond) // let the omnibox take focus
-	if err := d.Type(url, TypeDelay); err != nil {
+	sleep(NavigateFocus) // let the omnibox take focus
+	if err := d.Type(url, 0); err != nil {
 		return err
 	}
 	return d.Chord([]uint32{keys.Return})

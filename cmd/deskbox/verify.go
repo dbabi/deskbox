@@ -57,8 +57,8 @@ func verify(ctx context.Context, c *client.Client, out, direct string) error {
 	res = sh("grep -rl dbx_fake_ /home /tmp /run /dev/shm /var/tmp /proc/self/environ 2>/dev/null; echo found=$?")
 	r.add("session credential is nowhere in the sandbox's writable state", strings.HasSuffix(res.Output, "found=1"), res)
 
-	res = sh("id -u; grep -E '^Cap(Inh|Prm|Eff|Bnd|Amb)' /proc/self/status; grep NoNewPrivs /proc/self/status")
-	r.add("runs as uid 1000 with no capabilities and no_new_privs", strings.HasPrefix(res.Output, "1000") &&
+	res = sh("grep -E '^Uid' /proc/1/status | cut -f2; grep -E '^Cap(Inh|Prm|Eff|Bnd|Amb)' /proc/1/status; grep NoNewPrivs /proc/1/status")
+	r.add("the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs", strings.HasPrefix(res.Output, "1000") &&
 		strings.Count(res.Output, "0000000000000000") == 5 && strings.Contains(res.Output, "NoNewPrivs:\t1"), res)
 	res = sh("cat /proc/self/uid_map")
 	r.add("user namespace maps the sandbox to an unprivileged host range", !strings.Contains(res.Output, " 0 ") || !strings.HasPrefix(strings.Fields(res.Output + " x x")[1], "0"), res)

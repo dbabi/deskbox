@@ -57,7 +57,7 @@ func TestActions(t *testing.T) {
 		{proto.Action{Action: "scroll", ScrollDirection: "down"}, "click 5 x3"},
 		{proto.Action{Action: "scroll", ScrollDirection: "left", ScrollAmount: 2, Coordinate: []int{1, 1}}, "move 1,1|click 6 x2"},
 		{proto.Action{Action: "wait", Duration: 99}, "slept 10s"},
-		{proto.Action{Action: "navigate", URL: "http://a.test/"}, `chord [0xffe3 0x6c]|type "http://a.test/"|chord [0xff0d]|slept 100ms`},
+		{proto.Action{Action: "navigate", URL: "http://a.test/"}, `chord [0xffe3 0x6c]|type "http://a.test/"|chord [0xff0d]|slept 20ms`},
 	}
 	for _, c := range cases {
 		f, _, err := run(t, c.a)

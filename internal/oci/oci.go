@@ -57,7 +57,6 @@ func Spec(o Options) ([]byte, error) {
 	if o.Seccomp == nil {
 		return nil, fmt.Errorf("oci: seccomp profile required")
 	}
-	home := "uid=" + strconv.Itoa(UID) + ",gid=" + strconv.Itoa(UID)
 	mounts := []mount{
 		{"/proc", "proc", "proc", []string{"nosuid", "noexec", "nodev"}},
 		{"/dev", "tmpfs", "tmpfs", []string{"nosuid", "strictatime", "mode=755", "size=65536k"}},
@@ -70,7 +69,7 @@ func Spec(o Options) ([]byte, error) {
 		{"/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=268435456"}},
 		{"/var/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=67108864"}},
 		{"/run", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=755", "size=16777216"}},
-		{"/home/desk", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=700", home, "size=536870912"}},
+		{"/home/desk", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=700", "uid=" + strconv.Itoa(UID), "gid=" + strconv.Itoa(UID), "size=536870912"}},
 		{SockMount, "none", o.SockDir, []string{"bind", "nosuid", "nodev", "noexec"}},
 		{GuestPath, "none", o.GuestBin, []string{"bind", "ro", "nosuid", "nodev"}},
 	}
