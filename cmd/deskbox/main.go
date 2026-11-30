@@ -1,10 +1,10 @@
 // Command deskbox drives a deskboxd from outside the VM. "demo" is the scripted computer-use driver (no model): it
-// opens a page, clicks, types, takes screenshots, hits the egress policy and resets. "verify" runs the isolation
-// checks (deskboxd needs --allow-exec). "bench" times session start and reset. "density" starts sessions one at a
-// time and measures memory and load time at each step, through a probe command given after "--" that reads the VM's
-// side (hack/density.sh passes hack/density-probe.sh). "agent" runs Claude's computer use loop on a session; the key
-// comes from ANTHROPIC_API_KEY on this host and goes only to Anthropic's API, never to deskboxd or the sandbox. Each
-// writes its evidence to --out.
+// opens a page, clicks, types, takes screenshots, hits the egress policy and resets; with --record it also keeps the
+// session as an animated GIF and an action trace. "verify" runs the isolation checks (deskboxd needs --allow-exec).
+// "bench" times session start and reset. "density" starts sessions one at a time and measures memory and load time at
+// each step, through a probe command given after "--" that reads the VM's side (hack/density.sh passes
+// hack/density-probe.sh). "agent" runs Claude's computer use loop on a session; the key comes from ANTHROPIC_API_KEY on
+// this host and goes only to Anthropic's API, never to deskboxd or the sandbox. Each writes its evidence to --out.
 package main
 
 import (
@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"deskbox/internal/client"
+	"deskbox/internal/record"
 )
 
 func main() {
@@ -41,6 +42,8 @@ func main() {
 	task := fs.String("task", "", "agent: what Claude should do in the session")
 	sess := fs.String("session", "", "agent: drive this session instead of creating one")
 	maxSteps := fs.Int("max-steps", 30, "agent: most model calls before it stops")
+	rec := fs.Bool("record", false, "demo: also write recording.gif and trace.jsonl to --out")
+	fps := fs.Int("fps", record.DefaultFPS, fmt.Sprintf("demo --record: screenshots per second, at most %d", record.MaxFPS))
 	fs.Parse(os.Args[2:])
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
@@ -50,7 +53,11 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "demo":
-		err = demo(ctx, c, *out)
+		rate := 0 // no recording
+		if *rec {
+			rate = max(*fps, 1)
+		}
+		err = demo(ctx, c, *out, rate)
 	case "verify":
 		err = verify(ctx, c, *out, *direct, *probes)
 	case "bench":
@@ -113,9 +120,12 @@ func save(dir, name string, img []byte) error {
 	return os.WriteFile(filepath.Join(dir, name), img, 0o644)
 }
 
-// poll calls f every 50ms until it returns true or timeout passes.
+// patience scales poll's timeouts. A test lowers it: a fake guest has no browser, so most polls can only time out.
+var patience = 1.0
+
+// poll calls f every 50ms until it returns true or timeout (times patience) passes.
 func poll(timeout time.Duration, f func() bool) bool {
-	end := time.Now().Add(timeout)
+	end := time.Now().Add(time.Duration(float64(timeout) * patience))
 	for time.Now().Before(end) {
 		if f() {
 			return true

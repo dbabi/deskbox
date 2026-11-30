@@ -1,27 +1,53 @@
 # Results
 
-The checks and timings were produced by `N=10 hack/e2e.sh <runtime>` for runc, crun and runsc on 2026-11-30, after
-the escape probes in #15, merged with everything before it (the egress caps from #8 on at their defaults, no CPU cap);
-the log is [`e2e.txt`](e2e.txt). Each runtime ran on its own, once the Mac's load average was under 30, and gVisor's
-run was redone because the load had passed 35 by its end. Two full runs of the same commit before them, while the
-load rose to 58 and 45, are in [`e2e-contended.txt`](e2e-contended.txt): in the first a gVisor page never loaded, and
-the second made cold starts on runc and gVisor 2.5 to 3.6 times slower. The density sweeps were produced by
+The checks and timings were produced by `N=10 hack/e2e.sh <runtime>` for runc, crun and runsc on 2026-11-30, after the
+session recording in #11, merged with everything before it (the escape probes from #15, the egress caps from #8 on at
+their defaults, no CPU cap); the log is [`e2e.txt`](e2e.txt). Each runtime ran on its own, once the Mac's load average
+was under 30, and none had to be redone: the load was under 35 at the end of each. Two full runs of #15's commit, while
+the load rose to 58 and 45, are in [`e2e-contended.txt`](e2e-contended.txt): in the first a gVisor page never loaded,
+and the second made cold starts on runc and gVisor 2.5 to 3.6 times slower. The density sweeps were produced by
 `hack/density.sh <runtime>` and `hack/density.sh <runtime> 32 1.5` the same day, on #13's code; each one's log is next
 to its JSON. All of it ran in the deskbox Lima VM: vz with nested virtualization on an Apple M5 Pro, 4 vCPUs, 6 GiB,
 Debian 13, kernel 6.12.115. Raw data per runtime in `results/<runtime>/`. The Mac also ran other workflows' VMs: its
-load average was 16-29 during the kept runs (first and last lines of each in `e2e.txt`) and 16-38 during the sweeps.
+load average was 21-22 during the kept runs (first and last lines of each in `e2e.txt`) and 16-38 during the sweeps.
 
 ## Checks
 
 | runtime | demo (`demo/demo.json`) | isolation (`verify.json`) | escape probes (`probes.json`) | host uids (`host-uids.txt`) | cgroups left (`cgroups-left.txt`) |
 |---|---|---|---|---|---|
-| runc | 10/10 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
-| crun | 10/10 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
-| runsc (gVisor, systrap) | 10/10 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| runc | 12/12 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| crun | 12/12 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| runsc (gVisor, systrap) | 12/12 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
 
 `demo` is the scripted driver: open the stand-in page, look until the text box is painted, click, type, confirm the
 page received the text, reload (cookie set), navigate to a host off the allowlist (refused), reset, confirm the fresh
 browser has no cookie. Screenshots `01-page.png` ... `05-after-reset.png` are in each `demo/`.
+
+With `--record`, as `hack/e2e.sh` runs it, the demo also records the session from just after create to the end
+(`DECISIONS.md` 22). `recording.gif` is a screenshot every 250 ms (4 fps), halved to 640x400; a frame holds only what
+changed since the last one, and a screenshot that changed nothing adds none. `trace.jsonl` is every action and reset
+the demo made, one JSON object per line: the action in the API's field names, when it started (`t_ms`, on the GIF's
+clock) and how long it took (`ms`). Two checks judge it: the recording was made, with at least 2 frames, and nothing
+was cut; and no gap between screenshots passed 1000 ms (4 capture intervals). The figures are in the detail of those
+two checks in `demo.json`.
+
+| runtime | achieved fps | longest gap | covers | screenshots | GIF frames | dropped | trace lines | `recording.gif` |
+|---|---|---|---|---|---|---|---|---|
+| runc | 4.06 | 414 ms | 1.97 s | 8 | 8 | 0 | 13 | 33.2 KB |
+| crun | 4.07 | 425 ms | 1.96 s | 8 | 8 | 0 | 13 | 34.2 KB |
+| runsc | 3.95 | 463 ms | 3.80 s | 15 | 8 | 0 | 18 | 35.8 KB |
+
+- The GIF plays in real time: its frame delays add up to what the recording covers, to within 10 ms (1970, 1960 and
+  3800 ms), and each frame shows what the trace says had happened by then. On runc: the text box half typed at
+  0.30 s, the page after the reload at 0.53 s, the blocked page at 1.02 s, the new sandbox's blank tab at 1.44 s
+  (the reset ran from 1.22 to 1.40 s), and the page's first visit after it at 1.52 s.
+- Each trace has every action of the demo in order (screenshot, mouse_move, left_click, type, cursor_position, key,
+  navigate, reset) and none of the recorder's own screenshots. None failed or was cut. gVisor's is longer because its
+  text box took 7 screenshots to appear, against 2.
+- Under gVisor the reload had not painted when the demo took `03-reloaded.png`, 0.3 s after F5, so this run's
+  `runsc/demo/03-reloaded.png` shows the page before the reload; the recording has it painted by 2.34 s, 0.93 s after
+  F5. gVisor ran slower all through this run (timings below, which don't record), and a recording adds its
+  screenshots' wait and CPU, so one run can't say how much of it is which.
 
 `verify` runs probes in a sandbox. Allowlisted host through the proxy gives 200. A host off the list gives 403, and so
 do CONNECT to it and the allowed host on another port. The netns has loopback only, a direct connection to the VM
@@ -44,58 +70,59 @@ every sandbox on demand.
 
 | runtime | pool | measurement | n | p50 ms | p95 ms | min | max |
 |---|---|---|---|---|---|---|---|
-| crun | 0 | create to first page request | 10 | 445.66 | 751.36 | 372.33 | 751.36 |
-| crun | 0 | reset to first page request | 10 | 446.32 | 1049.50 | 398.69 | 1049.50 |
-| crun | 0 | reset: sandbox swap | 10 | 211.35 | 703.72 | 174.91 | 703.72 |
-| crun | 0 | reset: navigate keystrokes | 10 | 173.00 | 407.89 | 167.18 | 407.89 |
-| crun | 0 | screenshot (1280x800 PNG) | 10 | 24.52 | 180.71 | 15.49 | 180.71 |
-| crun | 1 | create to first page request | 10 | 253.81 | 505.52 | 240.69 | 505.52 |
-| crun | 1 | reset to first page request | 10 | 283.46 | 480.21 | 260.31 | 480.21 |
+| crun | 0 | create to first page request | 10 | 440.11 | 459.50 | 334.70 | 459.50 |
+| crun | 0 | reset to first page request | 10 | 446.00 | 457.82 | 390.59 | 457.82 |
+| crun | 0 | reset: sandbox swap | 10 | 218.89 | 234.89 | 163.89 | 234.89 |
+| crun | 0 | reset: navigate keystrokes | 10 | 170.44 | 181.31 | 166.25 | 181.31 |
+| crun | 0 | screenshot (1280x800 PNG) | 10 | 19.70 | 24.56 | 10.21 | 24.56 |
+| crun | 1 | create to first page request | 10 | 236.68 | 252.25 | 229.53 | 252.25 |
+| crun | 1 | reset to first page request | 10 | 242.94 | 263.80 | 232.82 | 263.80 |
 | crun | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
-| crun | 1 | reset: navigate keystrokes | 10 | 223.05 | 392.74 | 199.10 | 392.74 |
-| crun | 1 | screenshot (1280x800 PNG) | 10 | 46.96 | 112.99 | 31.07 | 112.99 |
-| runc | 0 | create to first page request | 10 | 515.51 | 777.04 | 443.84 | 777.04 |
-| runc | 0 | reset to first page request | 10 | 492.27 | 998.99 | 452.06 | 998.99 |
-| runc | 0 | reset: sandbox swap | 10 | 264.18 | 738.07 | 226.35 | 738.07 |
-| runc | 0 | reset: navigate keystrokes | 10 | 173.84 | 335.14 | 169.28 | 335.14 |
-| runc | 0 | screenshot (1280x800 PNG) | 10 | 24.88 | 59.22 | 17.50 | 59.22 |
-| runc | 1 | create to first page request | 10 | 266.62 | 350.58 | 231.86 | 350.58 |
-| runc | 1 | reset to first page request | 10 | 270.69 | 533.06 | 234.25 | 533.06 |
-| runc | 1 | reset: sandbox swap | 10 | 0.00 | 0.08 | 0.00 | 0.08 |
-| runc | 1 | reset: navigate keystrokes | 10 | 203.15 | 471.45 | 179.76 | 471.45 |
-| runc | 1 | screenshot (1280x800 PNG) | 10 | 39.20 | 134.97 | 27.69 | 134.97 |
-| runsc | 0 | create to first page request | 10 | 839.85 | 1000.63 | 770.76 | 1000.63 |
-| runsc | 0 | reset to first page request | 10 | 1226.99 | 1565.18 | 1002.78 | 1565.18 |
-| runsc | 0 | reset: sandbox swap | 10 | 964.91 | 1293.40 | 732.03 | 1293.40 |
-| runsc | 0 | reset: navigate keystrokes | 10 | 217.84 | 228.71 | 187.73 | 228.71 |
-| runsc | 0 | screenshot (1280x800 PNG) | 10 | 32.68 | 45.84 | 25.66 | 45.84 |
-| runsc | 1 | create to first page request | 10 | 290.03 | 333.18 | 256.08 | 333.18 |
-| runsc | 1 | reset to first page request | 10 | 310.75 | 376.02 | 265.28 | 376.02 |
+| crun | 1 | reset: navigate keystrokes | 10 | 187.30 | 209.17 | 178.32 | 209.17 |
+| crun | 1 | screenshot (1280x800 PNG) | 10 | 40.36 | 50.74 | 20.13 | 50.74 |
+| runc | 0 | create to first page request | 10 | 486.56 | 500.54 | 463.09 | 500.54 |
+| runc | 0 | reset to first page request | 10 | 487.00 | 526.16 | 462.88 | 526.16 |
+| runc | 0 | reset: sandbox swap | 10 | 259.50 | 296.74 | 237.91 | 296.74 |
+| runc | 0 | reset: navigate keystrokes | 10 | 172.99 | 175.77 | 169.80 | 175.77 |
+| runc | 0 | screenshot (1280x800 PNG) | 10 | 19.67 | 25.00 | 14.65 | 25.00 |
+| runc | 1 | create to first page request | 10 | 240.62 | 250.54 | 228.94 | 250.54 |
+| runc | 1 | reset to first page request | 10 | 252.25 | 264.62 | 230.02 | 264.62 |
+| runc | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
+| runc | 1 | reset: navigate keystrokes | 10 | 198.44 | 209.02 | 174.31 | 209.02 |
+| runc | 1 | screenshot (1280x800 PNG) | 10 | 37.88 | 56.30 | 17.98 | 56.30 |
+| runsc | 0 | create to first page request | 10 | 1446.56 | 1586.76 | 1105.44 | 1586.76 |
+| runsc | 0 | reset to first page request | 10 | 2115.16 | 2346.79 | 1714.42 | 2346.79 |
+| runsc | 0 | reset: sandbox swap | 10 | 1827.30 | 2019.33 | 1456.10 | 2019.33 |
+| runsc | 0 | reset: navigate keystrokes | 10 | 223.87 | 230.08 | 203.82 | 230.08 |
+| runsc | 0 | screenshot (1280x800 PNG) | 10 | 44.30 | 45.03 | 31.73 | 45.03 |
+| runsc | 1 | create to first page request | 10 | 389.35 | 436.56 | 310.37 | 436.56 |
+| runsc | 1 | reset to first page request | 10 | 620.04 | 630.76 | 566.30 | 630.76 |
 | runsc | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
-| runsc | 1 | reset: navigate keystrokes | 10 | 258.01 | 295.14 | 212.75 | 295.14 |
-| runsc | 1 | screenshot (1280x800 PNG) | 10 | 41.49 | 58.86 | 31.42 | 58.86 |
+| runsc | 1 | reset: navigate keystrokes | 10 | 362.82 | 420.67 | 354.47 | 420.67 |
+| runsc | 1 | screenshot (1280x800 PNG) | 10 | 61.87 | 74.75 | 47.85 | 74.75 |
 
 Reading the numbers:
 
-- With a warm pool, the sandbox swap costs microseconds (a channel receive). Reset to page is 271 ms on runc and
-  283 ms on crun at p50, and most of it is the keystroke navigation (203 and 223 ms): a 100 ms pause after ctrl+L
+- With a warm pool, the sandbox swap costs microseconds (a channel receive). Reset to page is 252 ms on runc and
+  243 ms on crun at p50, and most of it is the keystroke navigation (198 and 187 ms): a 100 ms pause after ctrl+L
   plus 2 ms per character. A faster pause dropped keys under gVisor (`DECISIONS.md` 11). Navigating over a channel
   the browser exposes instead of the keyboard would remove most of it.
-- Without a pool, a runc or crun sandbox goes from nothing to a mapped chromium window in about 210-265 ms. gVisor
-  takes about 1 s: chromium starting under systrap is the cost.
-- runc's and crun's warm resets to page are 29 and 44 ms over #13's run (242 and 239 ms then; v0, N=20, had 241 and
-  236: `git show 1da0262:results/README.md`). The keystroke navigation is 13 and 39 ms of it (190 and 185 ms then),
-  and the page request reaches the stand-in 56-61 ms p50 after the API answers, against 53-54 ms then (the bench polls
-  the stand-in every 50 ms). The Mac's load was 27-29 during the runc and crun runs, at the top of #13's range
-  (17-28). Cold, both are within 35 ms of #13's run.
-- gVisor's warm reset to page is 311 ms p50 and its cold create to page 840 ms, against 551 and 1402 ms in #13's run.
-  The same commit had 722 and 3032 ms (medians of the per-run lines) in the second run of `e2e-contended.txt`, at a
-  load of 25-45 against 16-20 here, while runc's and crun's warm resets there stayed at 255 and 259 ms. #13's 551 ms
-  lies between two runs of this commit, so the difference is run to run, not code; gVisor's start moves the most with
-  the Mac's load. The egress caps cost nothing measurable either: with the same deskboxd, caps off and on, alternated
+- Without a pool, a runc or crun sandbox goes from nothing to a mapped chromium window in about 220-260 ms. gVisor
+  takes about 1.8 s in this run (1 s in #15's): chromium starting under systrap is the cost.
+- runc's and crun's warm resets to page are 18 and 41 ms under #15's run (271 and 283 ms then), and 10 and 4 ms over
+  #13's (242 and 239; v0, N=20, had 241 and 236: `git show 1da0262:results/README.md`). The keystroke navigation is
+  5 and 36 ms of the drop (203 and 223 ms then). The page request reaches the stand-in 55-56 ms p50 after the API
+  answers, against 60 then (the bench polls the stand-in every 50 ms). Cold, both are within 30 ms of #15's run.
+- gVisor's warm reset to page is 620 ms p50 and its cold create to page 1447 ms, against 311 and 840 ms in #15's run
+  and 551 and 1402 ms in #13's. This change touches neither deskboxd nor the guest, and `bench` does not record, so
+  the difference is run to run, not code: gVisor's start moves the most with the Mac's load, which was 21-22 here
+  and 16-20 in #15's kept run. #15's commit had 722 and 3032 ms (medians of the per-run lines) in the second run of
+  `e2e-contended.txt`, at a load of 25-45. The warm reset grew in two places: the keystroke navigation (363 ms p50,
+  258 then), and the wait from the API's answer to the page request (262 ms, 54 then), which is the new browser's
+  own work. The egress caps cost nothing measurable: with the same deskboxd, caps off and on, alternated
   twice (N=10 each, `runsc/caps-ab/`), the means of the 20 runs per arm are 599 and 618 ms (reset to page,
   permutation p=0.44) and 397 and 407 ms (create to page, p=0.59).
-- v0's run had gVisor warm-pool p95s of 4-7 s; this run has 0.33 s (create) and 0.38 s (reset), so the spikes come
+- v0's run had gVisor warm-pool p95s of 4-7 s; this run has 0.44 s (create) and 0.63 s (reset), so the spikes come
   and go. They look like the pool refilling in the background while the session's browser loads: both compete for
   the VM's 4 vCPUs, and a booting chromium under gVisor is CPU-heavy. Pacing refills behind active sessions is on the
   roadmap.

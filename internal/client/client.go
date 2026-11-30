@@ -21,6 +21,9 @@ import (
 type Client struct {
 	Base string
 	HTTP *http.Client
+	// OnAct, if set, is called after each action returns, and after each reset as action "reset": what was asked,
+	// when, how long the call took and its error. A session recording's trace is made of these.
+	OnAct func(a proto.Action, start time.Time, d time.Duration, err error)
 }
 
 // New returns a client for base (e.g. http://127.0.0.1:18170).
@@ -122,7 +125,16 @@ func (c *Client) Create(ctx context.Context, spec session.Spec) (Created, error)
 
 func (c *Client) Reset(ctx context.Context, id string) (Created, error) {
 	var out Created
-	return out, c.do(ctx, "POST", "/v1/sessions/"+id+"/reset", nil, &out)
+	t0 := time.Now()
+	err := c.do(ctx, "POST", "/v1/sessions/"+id+"/reset", nil, &out)
+	c.onAct(proto.Action{Action: "reset"}, t0, err)
+	return out, err
+}
+
+func (c *Client) onAct(a proto.Action, t0 time.Time, err error) {
+	if c.OnAct != nil {
+		c.OnAct(a, t0, time.Since(t0), err)
+	}
 }
 
 func (c *Client) Delete(ctx context.Context, id string) error {
@@ -143,7 +155,10 @@ type Result struct {
 
 func (c *Client) Act(ctx context.Context, id string, a proto.Action) (Result, error) {
 	var out Result
-	return out, c.do(ctx, "POST", "/v1/sessions/"+id+"/actions", a, &out)
+	t0 := time.Now()
+	err := c.do(ctx, "POST", "/v1/sessions/"+id+"/actions", a, &out)
+	c.onAct(a, t0, err)
+	return out, err
 }
 
 func (c *Client) Screenshot(ctx context.Context, id string) (Result, error) {
