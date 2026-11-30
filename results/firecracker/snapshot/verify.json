@@ -1,12 +1,12 @@
 {
-  "started": "2026-11-30T18:40:16.446918Z",
+  "started": "2026-11-30T21:45:31.044729Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
-      "pass": false,
+      "pass": true,
       "detail": {
-        "output": "deskboxd 500: firecracker: exec in dbx-be45c74f6c47: read unix @-\u003e/run/deskbox/s/dbx-be45c74f6c47/sock/v.sock: i/o timeout",
-        "exit_code": -1
+        "output": "200",
+        "exit_code": 0
       }
     },
     {
@@ -77,30 +77,30 @@
       "name": "the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its snapshot's, in its arguments, holds no key either and is not",
       "pass": true,
       "detail": {
-        "ca_argument": "CA certificate deskbox dbx-2031c2dad577",
+        "ca_argument": "CA certificate deskbox dbx-01794a5ba46a",
         "nss": {
-          "output": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUALCQEOXTJS2me8LBBJHmOVjUlSAwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmU0NWM3\r\nNGY2YzQ3MB4XDTI2MTEzMDE3NDAwM1oXDTI3MTEzMDE4NDAwM1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmU0NWM3NGY2YzQ3MFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVPVvwzyaOhU+WFFy+/tgEt3eblUMYhvT\r\ngAwCTzy9k6D2AHXrQSd2wFmhVsKnyqoqeQYmAP8fP/+TedgG7eefSqNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHy1vVfx\r\nl7na03PBHuuPzRYSi2b/MAoGCCqGSM49BAMCA0kAMEYCIQCTxBjKXPSRdgKw4Bf3\r\nximWmh6q57L0jf4BQl16UaWX5AIhAIfH6IWMW9Z83/UMJAOJyukQ+0aS0VOtBAsp\r\nuKsfmuCY\n-----END CERTIFICATE-----",
+          "output": "-----BEGIN CERTIFICATE-----\nMIIBsTCCAVegAwIBAgIUUGS3QXxS/K4yHcEWvBQmNKF9RxkwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjNmYTE3\r\nZjNjYzViMB4XDTI2MTEzMDIwNDUzNVoXDTI3MTEzMDIxNDUzNVowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjNmYTE3ZjNjYzViMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+ymL2ofXnig+y+w/id4yFyorwT5jrKQ/\r\nmW34yHeFYPIw7gROfs6YHFH3gujt3GsSs9YhAIqTvoOFbcFUYd5mgaNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFKqWHf9y\r\nfBI+UXbIUN4fWqVIYQtgMAoGCCqGSM49BAMCA0gAMEUCIQCDvxGlBHvbX924raZv\r\n4h8uz7P7EukUE3LjL31dR4lp2wIgNelETO6uk7IHSIIOMMwN6iUndhD6ZqsIteDO\r\nQqp9Y4w=\n-----END CERTIFICATE-----",
           "exit_code": 0
         },
-        "restore_message": "CA certificate deskbox dbx-be45c74f6c47"
+        "restore_message": "CA certificate deskbox dbx-f3fa17f3cc5b"
       }
     },
     {
       "name": "HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential",
-      "pass": false,
+      "pass": true,
       "detail": {
         "curl": {
-          "output": "curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading\n000",
-          "exit_code": 35
+          "output": "200",
+          "exit_code": 0
         },
         "standin": {
-          "requests": 0,
-          "authorized": 0,
+          "requests": 2,
+          "authorized": 2,
           "typed": "",
           "max_cookie_visits": 0,
-          "first_visits": 0,
-          "https_requests": 0,
-          "https_authorized": 0
+          "first_visits": 2,
+          "https_requests": 1,
+          "https_authorized": 1
         }
       }
     },
@@ -114,20 +114,11 @@
     },
     {
       "name": "HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA",
-      "pass": false,
+      "pass": true,
       "detail": {
         "egress": [
           {
-            "time": "2026-11-30T18:43:51.357335557Z",
-            "method": "POST",
-            "host": "update.googleapis.com",
-            "port": 80,
-            "allowed": false,
-            "reason": "not_allowlisted",
-            "generation": 1
-          },
-          {
-            "time": "2026-11-30T18:44:17.720107829Z",
+            "time": "2026-11-30T21:46:18.319429552Z",
             "method": "CONNECT",
             "host": "other.deskbox.test",
             "port": 443,
@@ -136,7 +127,7 @@
             "generation": 1
           },
           {
-            "time": "2026-11-30T18:44:17.950682656Z",
+            "time": "2026-11-30T21:46:22.407558019Z",
             "method": "CONNECT",
             "host": "other.deskbox.test",
             "port": 443,
@@ -146,12 +137,12 @@
           }
         ],
         "insecure": {
-          "output": "curl: (28) Connection timed out after 5333 milliseconds\n000",
-          "exit_code": 28
+          "output": "200",
+          "exit_code": 0
         },
         "with_sandbox_ca": {
-          "output": "deskboxd 500: firecracker: exec in dbx-d0f06e791423: read unix @-\u003e/run/deskbox/s/dbx-d0f06e791423/sock/v.sock: i/o timeout",
-          "exit_code": -1
+          "output": "curl: (60) SSL certificate problem: unable to get local issuer certificate\nMore details here: https://curl.se/docs/sslcerts.html\n\ncurl failed to verify the legitimacy of the server and therefore could not\nestablish a secure connection to it. To learn more about this situation and\nhow to fix it, please visit the webpage mentioned above.\n000",
+          "exit_code": 60
         }
       }
     },
@@ -168,7 +159,7 @@
       "pass": true,
       "detail": {
         "boot": {
-          "output": "console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsjCCAVegAwIBAgIUMEk+M4JexlqVEk8sZYkWfzu/88QwCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMjAzMWMyZGFkNTc3MB4XDTI2MTEzMDE3MzgxNFoXDTI3MTEzMDE4MzgxNFowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMjAzMWMyZGFkNTc3MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmjGzBAc5hkKWaexUIXXpWtCD6J6NIQVcEnQqhjcJo4bG0Hnc1GGMtQkC8EzbZBUbndAi3NTzSTzeYwJ3X2QMN6NFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFFeFQZeFGlFdM/1aNJpn1go1sYR8MAoGCCqGSM49BAMCA0kAMEYCIQCNN8rEkHcQFxHOamWxOzNK9mmtaH3HrD7mfvh4ybgNBQIhANbpsqTVmCHZkoRpByBZS0KERho6Qbs6d8UQWB3mfGGT --pids=1024 --allow-exec --snapshot\n6.18.62",
+          "output": "console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsjCCAVegAwIBAgIUctdiHue/7IGMW/eCmbSBmXuR3TIwCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMDE3OTRhNWJhNDZhMB4XDTI2MTEzMDIwNDUzMVoXDTI3MTEzMDIxNDUzMVowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMDE3OTRhNWJhNDZhMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEj5Cj1p/3JTm1ArWeGpj20UpwM8jnX0i8FVuWAtfdVSTu+am+CQpbq+Jz3A6CUfdfkigaYFOXN1Z7DtygDfH9uaNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFJmq5gIu9qb+5/yNfw3uN9Nz+dMAMAoGCCqGSM49BAMCA0kAMEYCIQDt1LUcS9KkHRGN8USF4nMRzUxhIcGASCKypXWhcIAeVAIhAIVxo6sENhS1lejTX8y+RAPM4fYMkiEojq3I2l/Nf4bY --pids=1024 --allow-exec --snapshot\n6.18.62",
           "exit_code": 0
         },
         "uid_map": "0          0 4294967295"
@@ -255,10 +246,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-a5d932f8c24e369b",
-            "created": "2026-11-30T18:40:40.196982553Z",
+            "id": "s-f4d2afafc3fb4bc2",
+            "created": "2026-11-30T21:45:37.113532427Z",
             "generation": 2,
-            "sandbox": "dbx-bc1ac7a0bcda",
+            "sandbox": "dbx-b29d12252d8d",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -270,32 +261,32 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 42.462,
+            "total_ms": 0.099,
             "warm": true,
-            "claim_ms": 14.796
+            "claim_ms": 0.077
           }
         }
       }
     },
     {
       "name": "after reset the new sandbox's requests carry a live credential",
-      "pass": false,
+      "pass": true,
       "detail": {
-        "requests": 0,
-        "authorized": 0,
+        "requests": 3,
+        "authorized": 3,
         "typed": "",
         "max_cookie_visits": 0,
-        "first_visits": 0,
-        "https_requests": 0,
-        "https_authorized": 0
+        "first_visits": 3,
+        "https_requests": 1,
+        "https_authorized": 1
       }
     },
     {
       "name": "after reset the sandbox has a new CA",
       "pass": true,
       "detail": {
-        "after": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIUAvBAde+AvFFwlg9YYnISGdK9aw0wCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmMxYWM3\r\nYTBiY2RhMB4XDTI2MTEzMDE3NDQzMloXDTI3MTEzMDE4NDQzMlowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmMxYWM3YTBiY2RhMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEf1ab1dDhLpv4bRDMpS6gw5P7DClUpOqI\r\noMkGwyi59+/h6OzidJ5rQyo95aeJ01MVVmfV2qTb28OnP3O0ZAuXw6NFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFNVmZpOU\r\neJM/7STuMjfdX1GNc8TjMAoGCCqGSM49BAMCA0cAMEQCICT9E05DiwyFxmAK1xfI\r\nT5G6TCov2rbGuHtcABQf+k9zAiBOrlhiJNn6u0luJH/mU6GhoZi2ess09JMAXQAo\r\nXKkamA==\n-----END CERTIFICATE-----",
-        "before": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUALCQEOXTJS2me8LBBJHmOVjUlSAwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmU0NWM3\r\nNGY2YzQ3MB4XDTI2MTEzMDE3NDAwM1oXDTI3MTEzMDE4NDAwM1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmU0NWM3NGY2YzQ3MFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVPVvwzyaOhU+WFFy+/tgEt3eblUMYhvT\r\ngAwCTzy9k6D2AHXrQSd2wFmhVsKnyqoqeQYmAP8fP/+TedgG7eefSqNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHy1vVfx\r\nl7na03PBHuuPzRYSi2b/MAoGCCqGSM49BAMCA0kAMEYCIQCTxBjKXPSRdgKw4Bf3\r\nximWmh6q57L0jf4BQl16UaWX5AIhAIfH6IWMW9Z83/UMJAOJyukQ+0aS0VOtBAsp\r\nuKsfmuCY\n-----END CERTIFICATE-----"
+        "after": "-----BEGIN CERTIFICATE-----\nMIIBsTCCAVegAwIBAgIUYUJMHX101efZ05e421HkL3og8KQwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjI5ZDEy\r\nMjUyZDhkMB4XDTI2MTEzMDIwNDYwN1oXDTI3MTEzMDIxNDYwN1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjI5ZDEyMjUyZDhkMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExjqyyHpzOqMVZm7/0lOIC3i3skk49mNP\r\nlCrmCIZGhtYbdqNafexnX5DlNL46Uo4GzgaAlS9tYPOmJZqKKcluv6NFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFD4N9aMw\r\n5soseZI/QcvXgt6qanKDMAoGCCqGSM49BAMCA0gAMEUCIQCqqZSAfdurj5en4lH0\r\nbyO9RtLCnqEDF8nrg14pidKNqgIgJxStHIoLIFlQSgOH/bbZppoI+G4jt/HZk6o/\r\nJWRQ3jE=\n-----END CERTIFICATE-----",
+        "before": "-----BEGIN CERTIFICATE-----\nMIIBsTCCAVegAwIBAgIUUGS3QXxS/K4yHcEWvBQmNKF9RxkwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjNmYTE3\r\nZjNjYzViMB4XDTI2MTEzMDIwNDUzNVoXDTI3MTEzMDIxNDUzNVowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjNmYTE3ZjNjYzViMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+ymL2ofXnig+y+w/id4yFyorwT5jrKQ/\r\nmW34yHeFYPIw7gROfs6YHFH3gujt3GsSs9YhAIqTvoOFbcFUYd5mgaNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFKqWHf9y\r\nfBI+UXbIUN4fWqVIYQtgMAoGCCqGSM49BAMCA0gAMEUCIQCDvxGlBHvbX924raZv\r\n4h8uz7P7EukUE3LjL31dR4lp2wIgNelETO6uk7IHSIIOMMwN6iUndhD6ZqsIteDO\r\nQqp9Y4w=\n-----END CERTIFICATE-----"
       }
     },
     {
@@ -303,7 +294,17 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T18:41:23.317709428Z",
+          "time": "2026-11-30T21:45:43.684697351Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T21:45:49.109721568Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -312,7 +313,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T18:41:37.275954869Z",
+          "time": "2026-11-30T21:45:55.832045186Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -321,7 +322,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T18:41:44.564655602Z",
+          "time": "2026-11-30T21:45:57.606871246Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -330,35 +331,38 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T18:41:58.003195088Z",
-          "method": "CONNECT",
-          "host": "update.googleapis.com",
-          "port": 443,
-          "allowed": false,
-          "reason": "not_allowlisted",
-          "generation": 1
-        },
-        {
-          "time": "2026-11-30T18:42:06.60323153Z",
-          "method": "POST",
-          "host": "update.googleapis.com",
-          "port": 80,
-          "allowed": false,
-          "reason": "not_allowlisted",
-          "generation": 1
-        },
-        {
-          "time": "2026-11-30T18:42:54.271802636Z",
+          "time": "2026-11-30T21:46:03.232372235Z",
           "method": "CONNECT",
           "host": "app.deskbox.test",
           "port": 443,
           "allowed": true,
-          "reason": "tls_handshake_failed",
+          "reason": "ok",
           "intercepted": true,
           "generation": 1
+        },
+        {
+          "time": "2026-11-30T21:46:05.639422409Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "intercepted": true,
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T21:46:46.537012967Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 2
         }
       ]
     }
   ],
-  "pass": false
+  "pass": true
 }

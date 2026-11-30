@@ -1,17 +1,16 @@
-hack/clone-memory.sh boot 3: deskboxd --runtime firecracker --pool 1 --max 3; 3 sessions on the stand-in page, then the pool refilled
-2026-11-30T17:25:42Z load: { 46.05 46.36 50.69 }
-session s-b32425ac4fd9b8ac: page request 1.0 s after the create
-session s-58a0cac648f64747: page request 0.9 s after the create
-session s-b8976413abe5824a: page request 0.6 s after the create
+hack/clone-memory.sh boot 3 : deskboxd --runtime firecracker --pool 1 --max 3; 3 sessions on the stand-in page, then the pool refilled
+2026-11-30T22:07:57Z load: { 22.47 17.11 19.22 }
+session s-5473fecaf47467cd: page request 0.3 s after the create
+session s-c888c709fbd68026: page request 0.4 s after the create
+session s-0a44b1833dc36e3f: page request 0.3 s after the create
 
                total        used        free      shared  buff/cache   available
-Mem:            5927        3085        1988         529        1527        2842
+Mem:            5927        2604        2868           6         605        3323
 Swap:              0           0           0
 
 sandbox            cpu.weight    rss_kB    pss_kB shared_clean private_clean private_dirty   anon_kB memory.current
-dbx-ece6c0b9a705   100          569344    569344         0         0    569344    569344    587132928
-dbx-05705cd5dddc   100          561152    561152         0         0    561152    561152    578727936
-dbx-11b296cf08c9   100          555008    555008         0         0    555008    555008    572424192
-dbx-3914f68ea869   1            544768    544768         0         0    544768    544768    559792128
-
-2026-11-30T17:26:17Z load: { 43.30 45.57 50.22 }
+dbx-7f0eab4afbff   100          559104    559104         0         0    559104    559104    574541824
+dbx-504306ad2441   100          575488    575488         0         0    575488    575488    593457152
+dbx-36b9f5d836bd   100          571392    571392         0         0    571392    571392    589254656
+dbx-62b4aa6764d0   1            561152    561152         0         0    561152    561152    576602112
+2026-11-30T22:09:14Z load: { 15.52 16.48 18.82 }

@@ -8,37 +8,37 @@ times its touches of A (pages the template wrote, so in the snapshot's memory fi
 template mapped but never touched: a guest reads it as its zero page), and says hello again. Per page, in µs.
 
 --- 2 runs as the VM is: transparent huge pages [always] madvise never
-2026-11-30T18:35:00Z Mac load: { 29.94 69.47 81.05 }
-host 2026-11-30T18:35:02.665737 got b'hello 1 (boot): first write 5.2 us/page, second write 0.0 us/page\n'
-host 2026-11-30T18:35:08.432053 got b'hello 2 (clone): read A 48.8 us/page, read A again 10.7 us/page; read B 3.5 us/page, read B again 0.0 us/page; write A 501.3 us/page; then read B again 0.1 us/page (sum 0)\n'
-host 2026-11-30T18:35:10.732497 got b'hello 1 (boot): first write 5.5 us/page, second write 0.0 us/page\n'
-host 2026-11-30T18:35:16.190397 got b'hello 2 (clone): read A 61.9 us/page, read A again 15.8 us/page; read B 4.7 us/page, read B again 0.0 us/page; write A 584.8 us/page; then read B again 0.1 us/page (sum 0)\n'
+2026-11-30T22:20:56Z Mac load: { 17.64 21.88 22.82 }
+host 2026-11-30T22:20:58.889141 got b'hello 1 (boot): first write 4.8 us/page, second write 0.0 us/page\n'
+host 2026-11-30T22:21:03.167487 got b'hello 2 (clone): read A 46.4 us/page, read A again 4.8 us/page; read B 1.9 us/page, read B again 0.1 us/page; write A 368.0 us/page; then read B again 0.1 us/page (sum 0)\n'
+host 2026-11-30T22:21:05.082344 got b'hello 1 (boot): first write 2.0 us/page, second write 0.0 us/page\n'
+host 2026-11-30T22:21:11.214783 got b'hello 2 (clone): read A 48.1 us/page, read A again 3.9 us/page; read B 1.9 us/page, read B again 0.0 us/page; write A 864.4 us/page; then read B again 0.0 us/page (sum 0)\n'
 
 --- 1 run with the VM's transparent huge pages off for the run (never), then back to always
-host 2026-11-30T18:35:21.736469 got b'hello 1 (boot): first write 66.0 us/page, second write 0.0 us/page\n'
-host 2026-11-30T18:35:28.011748 got b'hello 2 (clone): read A 57.5 us/page, read A again 8.6 us/page; read B 3.7 us/page, read B again 0.0 us/page; write A 741.3 us/page; then read B again 0.0 us/page (sum 0)\n'
+host 2026-11-30T22:21:15.383717 got b'hello 1 (boot): first write 67.2 us/page, second write 0.0 us/page\n'
+host 2026-11-30T22:21:20.226492 got b'hello 2 (clone): read A 67.5 us/page, read A again 6.4 us/page; read B 2.1 us/page, read B again 0.0 us/page; write A 400.3 us/page; then read B again 0.1 us/page (sum 0)\n'
 [always] madvise never
-2026-11-30T18:35:28Z Mac load: { 32.32 66.10 79.42 }
+2026-11-30T22:21:20Z Mac load: { 24.05 22.87 23.14 }
 
 --- The guest memory of a microVM booted in full, and of a clone, as each VMM maps it (smaps of the one 1 GiB
 mapping): deskboxd --runtime firecracker --pool 1, then deskboxd --runtime firecracker --snapshot --pool 1, the
 pool's microVM once warm.
 deskboxd --runtime firecracker --pool 1 :
-  ffff47c00000-ffff87c00000 rw-p 00000000 00:00 0 
-    Rss:              489472 kB
+  ffff6e400000-ffffae400000 rw-p 00000000 00:00 0 
+    Rss:              493568 kB
     Shared_Clean:          0 kB
     Private_Clean:         0 kB
-    Private_Dirty:    489472 kB
-    Anonymous:        489472 kB
-    AnonHugePages:    489472 kB
+    Private_Dirty:    493568 kB
+    Anonymous:        493568 kB
+    AnonHugePages:    493568 kB
     FilePmdMapped:         0 kB
 deskboxd --runtime firecracker --pool 1 --snapshot:
-  ffff54a00000-ffff94a00000 rw-p 00000000 fe:01 400675                     /var/lib/deskbox/snapshot/dbx-66c845bed889/mem
-    Rss:              143080 kB
+  ffff5b000000-ffff9b000000 rw-p 00000000 fe:01 400711                     /var/lib/deskbox/snapshot/run-32973/dbx-ece4476fe592/mem
+    Rss:              182336 kB
     Shared_Clean:          0 kB
-    Private_Clean:    116184 kB
-    Private_Dirty:     26896 kB
-    Anonymous:         18524 kB
+    Private_Clean:    154232 kB
+    Private_Dirty:     28104 kB
+    Anonymous:         22112 kB
     AnonHugePages:         0 kB
     FilePmdMapped:         0 kB
 

@@ -1,31 +1,31 @@
 $ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0
-2026/11/30 10:16:44.175669 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill de
-2026/11/30 10:17:02.025177 firecracker: dbx-03ae88e84656 idle after 3.529s, paused and saved in 5.431s
-2026/11/30 10:17:02.129877 snapshot: template dbx-03ae88e84656 booted in 8.885s, snapshotted in 8.964s
+2026/11/30 15:01:09.001974 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:01:13.349247 firecracker: dbx-09c2d9415d3f idle after 1.254s, paused and saved in 866ms
+2026/11/30 15:01:13.349365 snapshot: template dbx-09c2d9415d3f booted in 2.227s, snapshotted in 2.12s
 $ hack/hello-time.sh 20
-2026-11-30T17:17:03Z load: { 47.54 45.93 54.82 }
+2026-11-30T22:01:13Z load: { 13.62 13.67 20.05 }
 run  start_to_hello_ms  runtime_start_ms  guest_hello_ms  prepare_ms  sandbox
-  1            22333.5           22332.1             1.4         2.0  dbx-247d43f773d9
-  2            18360.0           18214.7           145.3         6.4  dbx-170bb15e9c8c
-  3            18125.9           18124.1             1.9         3.0  dbx-568329fb7eee
-  4            16728.1           16578.4           149.7        29.3  dbx-3067bd385045
-  5            16396.8           16132.8           264.1         5.9  dbx-c2b5344f18a3
-  6            16112.0           16085.9            26.1         6.9  dbx-e376e055d4b8
-  7            16635.0           16610.3            24.7         1.4  dbx-b773ecb77062
-  8            21345.0           21279.3            65.7         3.3  dbx-8c0157ad93e2
-  9            18379.9           18229.6           150.3        12.0  dbx-fe2d2a4a6fe9
- 10            16898.8           16794.9           103.9         4.3  dbx-204c779d6fa9
- 11            17391.0           17101.2           289.9         2.3  dbx-adad12a60b34
- 12            15402.6           15395.3             7.3        13.6  dbx-5737ac07d1db
- 13            17847.7           17457.8           389.9         5.8  dbx-17d09995d2f8
- 14            18410.5           18324.0            86.4         5.4  dbx-9c973405734c
- 15            18926.2           18862.9            63.3         1.5  dbx-8ffbd49e49f3
- 16            15424.6           15301.5           123.1         1.1  dbx-0b47ac9c02ae
- 17            17125.4           17093.4            32.0         1.7  dbx-fb950b26954b
- 18            17266.1           17032.9           233.2         2.3  dbx-9413a9a18676
- 19            14798.6           14690.4           108.2         5.0  dbx-5b434245a00e
- 20            17170.1           17169.9             0.2         0.8  dbx-33b78d5fdfc6
-start to hello  n=20 p50 17266.1 ms p95 22333.5 ms min 14798.6 max 22333.5
-runtime_start   n=20 p50 17101.2 ms p95 22332.1 ms min 14690.4 max 22332.1
-guest_hello     n=20 p50 103.9 ms p95 389.9 ms min 0.2 max 389.9
-2026-11-30T17:23:00Z load: { 46.09 44.57 50.96 }
+  1             2235.7            2155.4            80.3         0.6  dbx-2d4ec76bfe31
+  2             2261.0            2005.7           255.3         0.5  dbx-012a1f91a982
+  3             2138.1            2005.8           132.3         0.6  dbx-b7ab3c5ab532
+  4             2020.3            1929.0            91.3         0.9  dbx-353f830bd476
+  5             4415.0            3960.4           454.5         0.7  dbx-cf53365cac70
+  6             1615.3            1531.3            84.0         0.4  dbx-d780f9f06010
+  7             3089.3            2756.5           332.8         0.4  dbx-42ab25676f73
+  8             2230.6            2138.3            92.2         0.5  dbx-6da40b9c7fba
+  9             2101.7            1985.1           116.6         0.5  dbx-27f87642872d
+ 10             2027.8            1950.5            77.3         0.4  dbx-b9b40d5a740a
+ 11             2125.6            2051.8            73.8         0.4  dbx-453b5d859e97
+ 12             3550.3            3029.0           521.4         0.5  dbx-62e135431473
+ 13             2317.6            2208.0           109.7         0.6  dbx-d57559286dc0
+ 14             2580.4            2407.2           173.2         1.0  dbx-3282bc72da74
+ 15             1869.3            1695.5           173.8         0.5  dbx-6eb74dd4eb79
+ 16             1723.8            1594.0           129.7         0.8  dbx-7312eda63f40
+ 17             2427.1            2337.2            89.9         0.4  dbx-09419bd00b40
+ 18             2127.9            2057.6            70.3         0.4  dbx-93cac67cec7d
+ 19             2285.5            2198.1            87.4         1.0  dbx-0fae3cfce217
+ 20             2122.7            2024.7            98.0         0.7  dbx-4c8cc72b1a75
+start to hello  n=20 p50 2230.6 ms p95 4415.0 ms min 1615.3 max 4415.0
+runtime_start   n=20 p50 2057.6 ms p95 3960.4 ms min 1531.3 max 3960.4
+guest_hello     n=20 p50 109.7 ms p95 521.4 ms min 70.3 max 521.4
+2026-11-30T22:02:02Z load: { 20.07 15.45 20.34 }

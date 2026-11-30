@@ -1,0 +1,140 @@
+$ N=10 hack/e2e.sh firecracker-snapshot   # 2026-11-30T21:44:29Z, on 76f1552; Mac load: { 16.78 34.01 36.06 }
+== firecracker-snapshot: demo and isolation checks
+2026/11/30 14:44:42 PASS create session {{s-03246f67d6003614 2026-11-30 21:44:40.594979101 +0000 UTC 1 dbx-086c37b93a43 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {2256.572 true 0.177 2256.389 true 0 0}}
+2026/11/30 14:44:42 PASS create opened the page over DevTools, not the keyboard {2256.572 true 0.177 2256.389 true 0 0}
+2026/11/30 14:44:52 FAIL browser loaded the page through the proxy with the session credential {0 0  0 0 0 0 0}
+2026/11/30 14:45:29 text box never painted
+exit=1, 2026-11-30T21:45:29Z, Mac load at end: { 15.46 30.69 34.69 }
+
+# hack/e2e.sh stops at a failed step (set -e). The rest of its steps for firecracker-snapshot, one by one:
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1 --allow-exec   # 2026-11-30T21:45:29Z, Mac load: { 15.46 30.69 34.69 }
+exit=0
+$ ./bin/deskbox verify --out results/firecracker/snapshot --direct 192.168.5.15:22 --probes   # 2026-11-30T21:45:31Z, Mac load: { 15.46 30.69 34.69 }
+2026/11/30 14:45:45 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 14:45:50 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 14:45:55 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+000 56}
+2026/11/30 14:45:57 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 14:45:58 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 14:45:58 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+000 7}
+2026/11/30 14:45:59 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 14:46:00 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 14:46:01 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+                                                             SSL,S/MIME,JAR/XPI
+
+deskbox                                                      C,, 0}
+2026/11/30 14:46:02 PASS the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its snapshot's, in its arguments, holds no key either and is not map[ca_argument:CA certificate deskbox dbx-01794a5ba46a nss:{-----BEGIN CERTIFICATE-----
+MIIBsTCCAVegAwIBAgIUUGS3QXxS/K4yHcEWvBQmNKF9RxkwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjNmYTE3
+ZjNjYzViMB4XDTI2MTEzMDIwNDUzNVoXDTI3MTEzMDIxNDUzNVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjNmYTE3ZjNjYzViMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+ymL2ofXnig+y+w/id4yFyorwT5jrKQ/
+mW34yHeFYPIw7gROfs6YHFH3gujt3GsSs9YhAIqTvoOFbcFUYd5mgaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFKqWHf9y
+fBI+UXbIUN4fWqVIYQtgMAoGCCqGSM49BAMCA0gAMEUCIQCDvxGlBHvbX924raZv
+4h8uz7P7EukUE3LjL31dR4lp2wIgNelETO6uk7IHSIIOMMwN6iUndhD6ZqsIteDO
+Qqp9Y4w=
+-----END CERTIFICATE----- 0} restore_message:CA certificate deskbox dbx-f3fa17f3cc5b]
+2026/11/30 14:46:06 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 14:46:07 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+certutil: no keys found
+found=1 0}
+2026/11/30 14:46:23 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-11-30 21:46:18.319429552 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-11-30 21:46:22.407558019 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+000 60}]
+2026/11/30 14:46:25 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1 0}
+2026/11/30 14:46:26 PASS a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace map[boot:{console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsjCCAVegAwIBAgIUctdiHue/7IGMW/eCmbSBmXuR3TIwCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMDE3OTRhNWJhNDZhMB4XDTI2MTEzMDIwNDUzMVoXDTI3MTEzMDIxNDUzMVowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMDE3OTRhNWJhNDZhMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEj5Cj1p/3JTm1ArWeGpj20UpwM8jnX0i8FVuWAtfdVSTu+am+CQpbq+Jz3A6CUfdfkigaYFOXN1Z7DtygDfH9uaNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFJmq5gIu9qb+5/yNfw3uN9Nz+dMAMAoGCCqGSM49BAMCA0kAMEYCIQDt1LUcS9KkHRGN8USF4nMRzUxhIcGASCKypXWhcIAeVAIhAIVxo6sENhS1lejTX8y+RAPM4fYMkiEojq3I2l/Nf4bY --pids=1024 --allow-exec --snapshot
+6.18.62 0} uid_map:0          0 4294967295]
+2026/11/30 14:46:26 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 14:46:26 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 14:46:27 PASS shared rootfs is mounted read-only, from a read-only drive map[mount:{ro,nosuid,nodev,relatime 0} vda_ro:{1 0}]
+2026/11/30 14:46:27 PASS memory limit is 1 GiB: the microVM's own memory {1007304 0}
+2026/11/30 14:46:27 PASS pids limit is 1024: the session user's RLIMIT_NPROC {Max processes             1024                 1024                 processes 0}
+2026/11/30 14:46:27 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 14:46:27 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 14:46:27 PASS write marker files before reset {/home/desk/marker
+/tmp/marker 0}
+2026/11/30 14:46:31 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+ls: cannot access '/tmp/marker': No such file or directory
+rc=2 0} reset:{{s-f4d2afafc3fb4bc2 2026-11-30 21:45:37.113532427 +0000 UTC 2 dbx-b29d12252d8d 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.099 true 0.077 0 false 0 0}}]
+2026/11/30 14:46:47 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 14:46:48 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsTCCAVegAwIBAgIUYUJMHX101efZ05e421HkL3og8KQwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjI5ZDEy
+MjUyZDhkMB4XDTI2MTEzMDIwNDYwN1oXDTI3MTEzMDIxNDYwN1owNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjI5ZDEyMjUyZDhkMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExjqyyHpzOqMVZm7/0lOIC3i3skk49mNP
+lCrmCIZGhtYbdqNafexnX5DlNL46Uo4GzgaAlS9tYPOmJZqKKcluv6NFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFD4N9aMw
+5soseZI/QcvXgt6qanKDMAoGCCqGSM49BAMCA0gAMEUCIQCqqZSAfdurj5en4lH0
+byO9RtLCnqEDF8nrg14pidKNqgIgJxStHIoLIFlQSgOH/bbZppoI+G4jt/HZk6o/
+JWRQ3jE=
+-----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
+MIIBsTCCAVegAwIBAgIUUGS3QXxS/K4yHcEWvBQmNKF9RxkwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjNmYTE3
+ZjNjYzViMB4XDTI2MTEzMDIwNDUzNVoXDTI3MTEzMDIxNDUzNVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjNmYTE3ZjNjYzViMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+ymL2ofXnig+y+w/id4yFyorwT5jrKQ/
+mW34yHeFYPIw7gROfs6YHFH3gujt3GsSs9YhAIqTvoOFbcFUYd5mgaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFKqWHf9y
+fBI+UXbIUN4fWqVIYQtgMAoGCCqGSM49BAMCA0gAMEUCIQCDvxGlBHvbX924raZv
+4h8uz7P7EukUE3LjL31dR4lp2wIgNelETO6uk7IHSIIOMMwN6iUndhD6ZqsIteDO
+Qqp9Y4w=
+-----END CERTIFICATE-----]
+2026/11/30 14:46:48 PASS egress log [{{2026-11-30 21:45:43.684697351 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 21:45:49.109721568 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 21:45:55.832045186 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 21:45:57.606871246 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-11-30 21:46:03.232372235 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-11-30 21:46:05.639422409 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-11-30 21:46:46.537012967 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+exit=0
+$ warm   # 2026-11-30T21:46:48Z, Mac load: { 16.22 27.68 33.21 }
+exit=0
+$ vm sudo /deskbox/hack/host-uids.sh >results/firecracker/snapshot/host-uids.txt
+exit=0
+1115112	5908	dbx-4a005ac26287	/usr/local/bin/firecracker --id dbx-4a005ac26287 --level Warning --api-sock /run
+processes in sandbox cgroups: 1, running as host root: 0
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1   # 2026-11-30T21:46:49Z, Mac load: { 16.22 27.68 33.21 }
+exit=0
+$ ./bin/deskbox bench --out results/firecracker/snapshot --n 10 --label pool1 --trace --page-wait 10m   # 2026-11-30T21:46:50Z, Mac load: { 15.56 27.35 33.06 }
+2026/11/30 14:47:41 run 0: create 2179.3ms (page 22491ms) reset 2126.4ms (page 13465ms)
+2026/11/30 14:48:12 run 1: create 2095.1ms (page 8662ms) reset 2487.7ms (page 10703ms)
+2026/11/30 14:48:43 run 2: create 2158.8ms (page 8987ms) reset 2294.7ms (page 9908ms)
+2026/11/30 14:49:14 run 3: create 2243.8ms (page 9301ms) reset 2181.7ms (page 11204ms)
+2026/11/30 14:49:42 run 4: create 2211.8ms (page 9095ms) reset 2098.3ms (page 9660ms)
+2026/11/30 14:50:13 run 5: create 2134.2ms (page 8269ms) reset 2219.4ms (page 11589ms)
+2026/11/30 14:50:49 run 6: create 2172.3ms (page 10086ms) reset 2444.1ms (page 14725ms)
+2026/11/30 14:51:16 run 7: create 2104.1ms (page 9269ms) reset 2295.1ms (page 8891ms)
+2026/11/30 14:51:45 run 8: create 2247.5ms (page 8718ms) reset 2531.2ms (page 8513ms)
+2026/11/30 14:52:24 run 9: create 2186.7ms (page 11516ms) reset 2240.7ms (page 17928ms)
+exit=0
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0   # 2026-11-30T21:52:24Z, Mac load: { 14.64 17.19 26.21 }
+exit=0
+$ ./bin/deskbox bench --out results/firecracker/snapshot --n 10 --label pool0 --trace --page-wait 10m   # 2026-11-30T21:52:26Z, Mac load: { 14.64 17.19 26.21 }
+2026/11/30 14:53:38 run 0: create 3667.9ms (page 9754ms) reset 30299.4ms (page 41047ms)
+2026/11/30 14:54:39 run 1: create 4998.4ms (page 11862ms) reset 40865.5ms (page 44961ms)
+2026/11/30 14:55:14 run 2: create 3612.7ms (page 6415ms) reset 21499.7ms (page 25955ms)
+2026/11/30 14:55:51 run 3: create 3425.6ms (page 6598ms) reset 21684.8ms (page 26136ms)
+2026/11/30 14:56:28 run 4: create 3545.6ms (page 6131ms) reset 23254.6ms (page 27271ms)
+2026/11/30 14:58:01 run 5: create 3953.3ms (page 9143ms) reset 49980.1ms (page 79094ms)
+2026/11/30 14:58:32 run 6: create 3462.7ms (page 5322ms) reset 19609.0ms (page 23178ms)
+2026/11/30 14:59:04 run 7: create 3372.1ms (page 5446ms) reset 18790.5ms (page 23897ms)
+2026/11/30 14:59:47 run 8: create 4967.3ms (page 10953ms) reset 24085.1ms (page 28745ms)
+2026/11/30 15:00:19 run 9: create 3491.8ms (page 6287ms) reset 18844.5ms (page 21941ms)
+exit=0
+$ vm sudo /deskbox/vm/deskboxd.sh stop   # 2026-11-30T22:00:19Z, Mac load: { 11.45 13.30 20.31 }
+exit=0
+$ python3 -I hack/trace-svg.py results/firecracker/snapshot/trace-pool0.json -o results/firecracker/snapshot/trace-pool0.svg   # 2026-11-30T22:00:19Z, Mac load: { 11.45 13.30 20.31 }
+exit=0
+$ python3 -I hack/trace-svg.py results/firecracker/snapshot/trace-pool1.json -o results/firecracker/snapshot/trace-pool1.svg   # 2026-11-30T22:00:19Z, Mac load: { 11.45 13.30 20.31 }
+exit=0
+sandbox cgroups left after stop: 0
+# done 2026-11-30T22:00:20Z, Mac load: { 11.45 13.30 20.31 }

@@ -32,11 +32,12 @@ branch's first run, at a load of 9.1-9.3 with Firecracker's CI kernel, is in git
 [`firecracker/vmm.txt`](firecracker/vmm.txt) and [`firecracker/vsock-halfclose.txt`](firecracker/vsock-halfclose.txt)
 are from the first run's day too, on the CI kernel (Firecracker microVMs, below).
 
-Firecracker snapshots' results (`firecracker/snapshot/`, #5) were taken on 2026-11-30 on #5's branch, at a Mac load
-of 30-185 while other workflows' VMs ran, which is far above the 10-33 of the runs above, so they are not comparable
-with those. Each comparison below is between runs made back to back under the same load. Each file says how it was
-made; [`firecracker/snapshot/chain.log`](firecracker/snapshot/chain.log) has the commands and output of the snapshot
-demo, verify and bench, and of the regression runs (Firecracker snapshots, below).
+Firecracker snapshots' results (`firecracker/snapshot/`, #5) come from #5's final code (76f1552) on 2026-11-30:
+`N=10 hack/e2e.sh firecracker-snapshot` and, since its demo stops it, its later steps one by one
+([`firecracker/snapshot/e2e.txt`](firecracker/snapshot/e2e.txt)), and the restore, memory and fault measurements,
+each started once the Mac's load average was under 30 (1 min) and 35 (5 min) and each with its load in its file
+(Firecracker snapshots, below). The regression of the other runtimes on the same code, `N=10 hack/e2e.sh runc crun
+runsc firecracker`, is in [`firecracker/snapshot/regression/`](firecracker/snapshot/regression/e2e.txt).
 
 ## Checks
 
@@ -46,17 +47,21 @@ demo, verify and bench, and of the regression runs (Firecracker snapshots, below
 | crun | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
 | runsc (gVisor, systrap) | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
 | firecracker (microVM) | 17/17 | 27/27 | 23/23 refused as expected | no sandbox process is host root | 0 |
-| firecracker, snapshot (clones, `firecracker/snapshot/`) | stopped at the first page: "text box never painted" | 23/27: four deadlines | 23/23 refused as expected | no sandbox process is host root | 0 |
+| firecracker, snapshot (clones, `firecracker/snapshot/`) | stopped at the first page: "text box never painted" | 27/27 | 23/23 refused as expected | no sandbox process is host root | 0 |
 
 Since #4, verify has two more checks: Yama ptrace scope 1, on every runtime, and for a microVM the pids limit as the
 session user's RLIMIT_NPROC (DECISIONS.md 27). So it has 26 for a container and 27 for a microVM; the container rows
 above are from the N=20 run before #4, with 25. On #4's code runc, crun and runsc each pass demo 15/15 (without
 `--record`), verify 26/26 and 23/23 probes, with no sandbox process as host root and no cgroup left
-([`firecracker/regression/`](firecracker/regression/regression.txt)). On #5's code, at a Mac load of 65-77, runc passes
-demo 17/17 and verify 26/26, and Firecracker booting in full demo 16/17 and verify 27/27; its one failure is the
-recording's rate (1.62 fps, a 2.5 s gap: a screenshot took 1.3 s, against 117 ms p50 in #4's run), which #5 does not
-touch ([`firecracker/snapshot/regression/`](firecracker/snapshot/regression/), `chain.log`). The snapshot row is read
-in Firecracker snapshots, below.
+([`firecracker/regression/`](firecracker/regression/regression.txt)). On #5's final code, `N=10 hack/e2e.sh runc
+crun runsc firecracker` at a Mac load of 11-28 passes demo 17/17 on all four, verify 26/26 on the containers and
+27/27 on Firecracker, and all 23 probes, with no sandbox process as host root and no cgroup left
+([`firecracker/snapshot/regression/`](firecracker/snapshot/regression/e2e.txt)). Firecracker took a second run: in
+the first, the demo's navigate to the HTTPS page after its reset took 1.1 s, against 164 ms in #4's run, and the
+recording's screenshot behind it left a 1.39 s gap (the limit is 1 s). In the second, the demo passed (no gap over
+433 ms), and its cold bench could not reach the API: Lima had not yet forwarded the port of the deskboxd just
+started (`hack/e2e.sh` now waits for it), so its later steps ran one by one, as for the snapshot row. Its timings
+(below) are in line with #4's. The snapshot row is read in Firecracker snapshots, below.
 
 `demo` is the scripted driver: open the stand-in page, look until the text box is painted, type with no click (the
 page, not the address bar, must have the keyboard), click, select all, type, confirm the page received the text, reload
@@ -159,8 +164,18 @@ Every create and reset in these benches went over DevTools (`devtools_counts` in
 | firecracker | 1 | reset: sandbox swap | 10 | 0.09 | 10.43 | 0.06 | 10.43 |
 | firecracker | 1 | reset: navigate | 10 | 354.52 | 542.09 | 217.30 | 542.09 |
 | firecracker | 1 | screenshot (1280x800 PNG) | 10 | 116.90 | 171.52 | 78.86 | 171.52 |
-| firecracker | 0 | start to the guest's hello, no page (`snapshot/hello-boot.txt`, load 45-55) | 20 | 6134.50 | 9089.10 | 4506.20 | 9089.10 |
-| firecracker, snapshot | 0 | restore to the guest's hello, no page (`snapshot/hello-snapshot.txt`, load 45-55) | 20 | 17266.10 | 22333.50 | 14798.60 | 22333.50 |
+| firecracker | 0 | start to the guest's hello, no page (`snapshot/hello-boot.txt`, load 11-14) | 20 | 2163.50 | 3026.00 | 1676.50 | 3026.00 |
+| firecracker, snapshot | 0 | restore to the guest's hello, no page (`snapshot/hello-snapshot.txt`, load 14-20) | 20 | 2230.60 | 4415.00 | 1615.30 | 4415.00 |
+| firecracker, snapshot | 0 | create to first page request | 10 | 6597.75 | 11862.37 | 5322.22 | 11862.37 |
+| firecracker, snapshot | 0 | reset to first page request | 10 | 27270.55 | 79094.29 | 21940.79 | 79094.29 |
+| firecracker, snapshot | 0 | reset: sandbox swap | 10 | 20901.12 | 44234.02 | 16349.14 | 44234.02 |
+| firecracker, snapshot | 0 | reset: navigate | 10 | 2356.48 | 5746.07 | 2200.45 | 5746.07 |
+| firecracker, snapshot | 0 | screenshot (1280x800 PNG) | 10 | 3604.07 | 6316.74 | 2670.80 | 6316.74 |
+| firecracker, snapshot | 1 | create to first page request | 10 | 9268.85 | 22490.61 | 8269.22 | 22490.61 |
+| firecracker, snapshot | 1 | reset to first page request | 10 | 11204.41 | 17927.99 | 8512.52 | 17927.99 |
+| firecracker, snapshot | 1 | reset: sandbox swap | 10 | 0.33 | 7.42 | 0.15 | 7.42 |
+| firecracker, snapshot | 1 | reset: navigate | 10 | 2293.37 | 2530.81 | 2098.09 | 2530.81 |
+| firecracker, snapshot | 1 | screenshot (1280x800 PNG) | 10 | 6031.45 | 8130.28 | 4420.00 | 8130.28 |
 
 Reading the numbers (with n=20, p95 is the slowest run):
 
@@ -576,9 +591,10 @@ Warm pool: [`firecracker/trace-pool1.svg`](firecracker/trace-pool1.svg).
   KVM, and chromium touches a lot of new memory as it starts. The bare-metal runs (Roadmap) would show it.
 - A warm reset reaches the page request in 356 ms p50 and 549 ms p95 (229 and 282 in the first run), and it is all
   navigate (355 ms p50); the claim takes 0.09 ms. It is a fresh chromium's first navigate. The demo's later navigate
-  in the same microVM, to the off-list page, took 31 ms (10 in the first run; `firecracker/demo/trace.jsonl`), so a
-  snapshot taken after a first navigate (#5) may remove most of it. gVisor's warm reset to page is 133 ms, and runc's
-  21, at a load of 10-18.
+  in the same microVM, to the off-list page, took 31 ms (10 in the first run; `firecracker/demo/trace.jsonl`). #5's
+  snapshots do not remove it here: their template never navigates, since a session's URL is its own, and in this VM
+  a clone's first navigate is slower than a fresh chromium's (Firecracker snapshots, below). gVisor's warm reset to
+  page is 133 ms, and runc's 21, at a load of 10-18.
 - Screenshots take 117 ms p50 warm (97 in the first run), against 31 on runc and 37 on gVisor: GetImage and the PNG
   encode run on the microVM's vCPUs.
 - The refill delay is 0 under Firecracker. The warm p95 (549 ms; 282 in the first run) shows none of the seconds-long
@@ -628,15 +644,125 @@ From the review of #4, before the merge:
 ## Firecracker snapshots (`firecracker/snapshot/`, #5)
 
 `deskboxd --runtime firecracker --snapshot` boots one microVM, the template, as a pool sandbox under the deny-all
-policy, waits until it is idle, and has Firecracker pause it and write its state and all 1 GiB of its memory, with no
-fsync, to `/var/lib/deskbox/snapshot/` on the VM's disk. The template is then destroyed, its CA's key with it, and
-every sandbox after it is a clone. A new VMM, as the sandbox's own uid in its own cgroup and network namespace, loads
-the snapshot with the memory file mapped copy-on-write and the sandbox's own vsock socket (`vsock_override`). The
-restore resets the guest's vsock connections: the guest takes its sandbox's CA on its restore port (1027), swaps it
-for the template's in chromium's NSS store, and dials deskboxd again with a new hello. The snapshot is retaken every
-30 minutes, since a clone's clock resumes at the snapshot's time.
+policy, waits until it is idle at a live session's CPU weight, and has Firecracker pause it and write its state and
+all 1 GiB of its memory, with no fsync, to a dir of this deskboxd's own under `/var/lib/deskbox/snapshot/` on the VM's
+disk. The template is then destroyed, its CA's key with it, and every sandbox after it is a clone. A new VMM, as the
+sandbox's own uid in its own cgroup and network namespace, loads the snapshot with the memory file mapped
+copy-on-write and the sandbox's own vsock socket (`vsock_override`). The restore resets the guest's vsock
+connections: the guest takes its sandbox's CA on its restore port (1027), swaps it for the template's in chromium's
+NSS store, attaches to chromium over DevTools again and dials deskboxd with a new hello. A new template is
+snapshotted in the background every 15 minutes while clones go on restoring from the one before, and no clone is
+restored from a snapshot 30 minutes old, since a clone's clock resumes at its snapshot's time (`DECISIONS.md` 28).
 
-What works:
+These results are from #5's final code (76f1552) on 2026-11-30. Each run started once the Mac's load average was
+under 30 (1 min) and 35 (5 min), and each file has the load it ran at. A clone's speed here moves with the Mac's load
+far more than a booted microVM's, so every comparison below is between runs made back to back, or alternated. The
+branch's first runs, at a load of 30-185 and before its review's fixes, are in git (`git show
+d1c316d:results/firecracker/snapshot/`) and in [`chain.txt`](firecracker/snapshot/chain.txt); they are read at the
+end.
+
+Checks, from `N=10 hack/e2e.sh firecracker-snapshot` ([`e2e.txt`](firecracker/snapshot/e2e.txt)) at a load of 11-35:
+
+- The demo stops at its first page. Its create (warm, 2.3 s, over DevTools) passed, but the stand-in had no page
+  request 10 s later, and no screenshot in the next 37 s showed the text box, so it ends at "text box never painted"
+  ([`demo/01-page.png`](firecracker/snapshot/demo/01-page.png)). `hack/e2e.sh` stops at a failed step, so its other
+  steps ran one by one after it, as it runs them (the same file).
+- verify on clones passes 27/27 ([`verify.json`](firecracker/snapshot/verify.json)): the network and identity checks,
+  all 23 escape probes refused as expected ([`probes.json`](firecracker/snapshot/probes.json)), the CA swap (the guest
+  was given its CA on restore, with no key, and it is the store's; the snapshot's, in the guest's arguments, holds no
+  key either and is not), and after a reset no marker files, a live credential and a new CA. No sandbox process is
+  host root ([`host-uids.txt`](firecracker/snapshot/host-uids.txt)), and no cgroup was left after stop.
+- Both benches ran all 10 runs with every page in, each page given 10 minutes, and every create and reset
+  navigated over DevTools but one reset without a pool.
+
+Restore against boot: start to the guest's hello with `--pool 0`, each create starting a sandbox that opens no page,
+N=20 each, at a load of 11-20:
+
+| | p50 | p95 | min | max |
+|---|---|---|---|---|
+| booted ([`hello-boot.txt`](firecracker/snapshot/hello-boot.txt)) | 2.16 s | 3.03 s | 1.68 s | 3.03 s |
+| restored, right after it ([`hello-snapshot.txt`](firecracker/snapshot/hello-snapshot.txt)) | 2.23 s | 4.42 s | 1.62 s | 4.42 s |
+| booted, in 4 blocks of 5 alternated with restores ([`hello-ab.txt`](firecracker/snapshot/hello-ab.txt)) | 2.07 s | 3.18 s | 1.62 s | 3.18 s |
+| restored, alternated | 1.95 s | 5.18 s | 1.52 s | 5.18 s |
+
+deskboxd's log ([`deskboxd-log.txt`](firecracker/snapshot/deskboxd-log.txt)) has each of the day's 96 restores and 13
+templates. Firecracker loaded the snapshot in 4 ms p50 (1.06 s at most), and the guest's CA swap took 2.6 s p50
+(26.3 s p95, 1.2-49.8 s): two certutil runs in a clone, where each page they touch is a first touch. The attach to
+chromium and the hello after it take 110 ms p50 (`guest_hello`). A template was idle 1.3-1.8 s after its hello and
+paused and saved in 0.7-1.4 s.
+
+Pages ([`bench-pool1.json`](firecracker/snapshot/bench-pool1.json),
+[`bench-pool0.json`](firecracker/snapshot/bench-pool0.json), `trace-pool{1,0}.{json,svg}`), N=10 at a load of
+11-27, against booted Firecracker from this branch's regression run (below), at a load of 12-16:
+
+| p50 (p95), s | snapshot, warm pool | snapshot, no pool | booted, warm pool | booted, no pool |
+|---|---|---|---|---|
+| create to first page request | 9.27 (22.49) | 6.60 (11.86) | 0.27 (0.39) | 2.22 (2.57) |
+| reset to first page request | 11.20 (17.93) | 27.27 (79.09) | 0.25 (0.33) | 2.08 (2.58) |
+| reset: sandbox swap | 0.0003 (0.0074) | 20.90 (44.23) | 0.0001 (0.0043) | 1.90 (2.37) |
+| reset: navigate | 2.29 (2.53) | 2.36 (5.75) | 0.24 (0.33) | 0.22 (0.26) |
+| screenshot (1280x800 PNG) | 6.03 (8.13) | 3.60 (6.32) | 0.11 (0.17) | 0.09 (0.11) |
+
+- A clone's navigate takes navigate's limit, 2 s: the browser has not answered `Page.navigate` by then, though it
+  took the URL. A booted microVM's fresh chromium answers in 0.22-0.24 s.
+- Without a pool, a create restores a clone with no other clone running: page request in 6.6 s. A reset restores
+  one while the session's old clone still runs, and the same restore takes 20.9 s p50, against 1.5 s for the
+  create's (the `claim` spans in `trace-pool0.json`). With a warm pool, the claimed clone loads its page while the
+  pool's refill restores beside it: 9.3 s, against 6.6 s alone.
+- Every bench run is a new clone, so every screenshot the bench times is a clone's first: 3.6-6.0 s p50, against
+  0.09-0.11 s for a booted microVM's.
+
+Why a clone is slow here ([`faults.txt`](firecracker/snapshot/faults.txt), at a load of 18-24). A booted microVM's
+guest memory is anonymous memory, which the VM's kernel backs with 2 MiB transparent huge pages: all 493568 kB of a
+pool microVM's were `AnonHugePages`. A clone's guest memory is the snapshot's file, mapped in 4 KiB pages
+(`AnonHugePages` 0), and under nested virtualization the first touch of each 4 KiB page is a stage-2 fault that goes
+through both hypervisors. Per 4 KiB page:
+
+| first touch | µs |
+|---|---|
+| a booted guest's first write (huge pages on, the VM's default) | 2.0-4.8 |
+| the same with the VM's huge pages off | 67.2 |
+| a clone's first read of a page in the snapshot | 46.4-48.1 (67.5 with huge pages off) |
+| a clone's write of a page it has read (copy-on-write) | 368-864 (400 with huge pages off) |
+
+A clone pays these for every page it touches first, and a booted guest in 2 MiB pieces. Each new process and each
+first navigate touches tens of thousands of them: a certutil run, the curls verify runs, chromium's renderer for a
+new site. Two more things make it worse here, measured rather than explained:
+
+- Another clone at work beside it: a restore beside the session's old clone took 20.9 s p50, against 1.5 s with
+  none (above).
+- More clones at work: in the memory run with pages open (below), while three sessions' clones loaded their pages,
+  four pool refills in a row failed at the host's 60 s for a restore, three with no answer to `CONNECT` on the
+  clone's restore port and one with no answer to its restore message
+  ([`deskboxd-log.txt`](firecracker/snapshot/deskboxd-log.txt)).
+- The Mac's load, from other workflows' VMs: earlier the same day, at a load of 29-55, four cold creates' restores
+  took 13.0-22.5 s and their pages came 25-43 s after the call, and at 36-50 three warm creates' clones swapped
+  their CA in 6.3-42.9 s ([`typed-url-lost.txt`](firecracker/snapshot/typed-url-lost.txt)).
+
+A lone clone settles in seconds: with no other clone running, its VMM ran both vCPUs flat out for 6 s after its
+restore and then idled, but for bursts every 30 s, and a navigate a minute later had its page request 3.1 s after the
+call ([`clone-first-page.txt`](firecracker/snapshot/clone-first-page.txt)). A booted microVM's comes in 0.25 s.
+
+Memory, with three sessions and the pool's microVM, 60 s after the last session's create
+([`clone-memory-boot-idle.txt`](firecracker/snapshot/clone-memory-boot-idle.txt),
+[`clone-memory-snapshot-idle.txt`](firecracker/snapshot/clone-memory-snapshot-idle.txt),
+[`clone-memory-boot.txt`](firecracker/snapshot/clone-memory-boot.txt),
+[`clone-memory-snapshot.txt`](firecracker/snapshot/clone-memory-snapshot.txt)), at a load of 10-32. smaps counts KiB;
+the table is in MiB, per microVM:
+
+| from each VMM's smaps | booted, idle | clone, idle | booted, page open | clone, page open |
+|---|---|---|---|---|
+| resident | 538-548 | 254-264 | 546-562 | 349-401 |
+| of it shared with the other clones (`Shared_Clean`) | 0 | 190-199 | 0 | 253-264 |
+| of it its own: written (`Private_Dirty`) or read by it alone (`Private_Clean`) | 538-548 | 62-66 | 546-562 | 97-138 |
+| Pss | 538-548 | 112-117 | 546-562 | 168-214 |
+| the VM's available memory | 3372 | 5260 | 3323 | 5101 |
+
+The clone columns with a page open are the three sessions'; the pool's clone, which opened none, held 263 MiB.
+Their pages came 21.6, 106.6 and 22.4 s after their creates, the booted ones' in 0.3-0.4 s. With clones the VM kept
+1.8-1.9 GiB more available.
+
+From the branch's first runs, and not changed by its review:
 
 - Snapshot and restore in this nested VM ([`spike.txt`](firecracker/snapshot/spike.txt), a minimal guest): a 256 MiB
   microVM is snapshotted in 0.35 s, and a clone loads in 19-24 ms and has its guest's next hello 0.33-0.38 s after the
@@ -647,83 +773,33 @@ What works:
   sandbox's CA deleted from the store, HTTPS to a credential host failed (`tls_handshake_failed`); with it back, HTTPS
   to a credential host chromium had not seen loaded with the credential and no interstitial. So a clone swaps its CA
   without a restart of chromium.
-- In deskboxd's log ([`deskboxd-log.txt`](firecracker/snapshot/deskboxd-log.txt), 7 templates and 15 restores): a
-  template was idle 1.8-9.4 s after its hello, but once not within the 60 s limit, at a Mac load near 185, and was
-  paused and saved in 1.7-13.3 s. A clone's API was up in 0-8 ms, and Firecracker loaded the snapshot in 3-503 ms.
-- verify on clones passes 23 of its 27 checks ([`verify.json`](firecracker/snapshot/verify.json),
-  [`probes.json`](firecracker/snapshot/probes.json)): the network and identity checks, all 23 escape probes refused
-  as expected, the CA swap (the guest was given its CA on restore, with no key, and it is the store's; the
-  snapshot's, in the guest's arguments, holds no key either and is not), and after a reset no marker files and a new
-  CA. The four that fail are deadlines a clone's first touches push it past: an exec over the API's 30 s, two curls
-  over their 5 s `-m`, and the proxy's 10 s limit on a TLS handshake with the sandbox (`tls_handshake_failed` in the
-  egress log); the last one left the session with no request at the stand-in, so the check after the reset failed
-  too.
+- What a clone does with its CPU after its restore, at a load of 40-120
+  ([`clone-cpu.txt`](firecracker/snapshot/clone-cpu.txt)), and one create from the snapshot timed by hand at a load of
+  32-58 ([`cold-create.txt`](firecracker/snapshot/cold-create.txt)).
 
-Why a clone is slow here ([`faults.txt`](firecracker/snapshot/faults.txt)). A booted microVM's guest memory is
-anonymous memory, which the VM's kernel backs with 2 MiB transparent huge pages: all 489472 kB of a pool microVM's
-were `AnonHugePages`. A clone's guest memory is the snapshot's file, mapped in 4 KiB pages (`AnonHugePages` 0), and
-under nested virtualization the first touch of each 4 KiB page is a stage-2 fault that goes through both
-hypervisors. Per 4 KiB page, at a Mac load of 30-32:
+Found on the way and fixed before the merge (`STATUS.md` has the rest): a clone's first DevTools exchange took longer
+than navigate's 2 s, so the guest typed the URL, and in a clone that slow the typed URL did not take: the browser
+stayed on `data:,` ([`typed-url-lost.png`](firecracker/snapshot/typed-url-lost.png)) and the page never came, in the
+demo and in a bench run given 10 minutes. The guest now attaches to chromium again after a restore, within 30 s,
+before its hello; after that, 6 of 7 creates in a separate check navigated over DevTools and got their page, and in
+the benches 39 of 40 creates and resets did ([`typed-url-lost.txt`](firecracker/snapshot/typed-url-lost.txt)).
 
-| first touch | µs |
-|---|---|
-| a booted guest's first write (huge pages on, the VM's default) | 5.2-5.5 |
-| the same with the VM's huge pages off | 66.0 |
-| a clone's first read of a page in the snapshot | 48.8-61.9 |
-| a clone's write of a page it has read (copy-on-write) | 501-741 |
+The first runs, on the branch before its review (`chain.txt`, `git show d1c316d:results/firecracker/snapshot/`), were
+at a Mac load of 30-185. Restore to hello was 17.3 s p50 against a boot's 6.1 s (N=20 each, load 45-55); verify
+passed 23 of 27, the four failures deadlines a clone's first touches pushed it past; the demo stopped at a first
+page that never came, its URL typed as above, and a cold bench at a reset's page not in after 10 minutes; and 18
+restores failed on the guest's or the host's time limits. That clones share memory (198-212 MiB of a clone's 266-304
+MiB, idle) held then too.
 
-A clone of the chromium guest runs both vCPUs flat out for its first minute or two, then idles as a booted microVM
-does a few seconds after its hello ([`clone-cpu.txt`](firecracker/snapshot/clone-cpu.txt)); in that minute it pays
-these faults for every page it touches. Booting pays them in 2 MiB pieces. So here a restore is slower than a boot,
-measured back to back with `hack/hello-time.sh 20` and `--pool 0` (each create starts a sandbox and opens no page):
+Regression timings on #5's code, N=10 at a load of 11-28
+(`firecracker/snapshot/regression/<runtime>/bench-*.json`), against the runs the Timings table reads (N=20 for the
+containers, at 10-18; N=10 for Firecracker, at 21-33):
 
-| N=20, Mac load 45-55 | p50 | p95 | min | max |
+| reset to first page request, p50 (p95) ms | runc | crun | runsc | firecracker |
 |---|---|---|---|---|
-| booted: start to the guest's hello ([`hello-boot.txt`](firecracker/snapshot/hello-boot.txt)) | 6.1 s | 9.1 s | 4.5 s | 9.1 s |
-| clone: restore to the guest's hello ([`hello-snapshot.txt`](firecracker/snapshot/hello-snapshot.txt)) | 17.3 s | 22.3 s | 14.8 s | 22.3 s |
+| warm, #5 | 20.28 (38.24) | 24.32 (52.06) | 139.21 (186.55) | 248.10 (328.10) |
+| warm, earlier | 21.19 (47.73) | 17.22 (33.43) | 132.52 (252.04) | 356.29 (549.49) |
+| cold, #5 | 236.46 (352.57) | 246.91 (386.33) | 1454.51 (2278.01) | 2083.92 (2575.23) |
+| cold, earlier | 216.15 (240.86) | 234.98 (316.32) | 1576.65 (2403.08) | 3292.10 (5024.22) |
 
-Of a clone's 17.3 s, the load is tens of ms and the hello comes 0.1 s after the guest's CA swap (`guest_hello` p50
-104 ms). The rest is the swap: two certutil runs, each a new process whose every page is a first touch, 3.8-49.7 s
-over the 15 restores in `deskboxd-log.txt`. Under a load of 50-185, some swaps passed the guest's 30 s limit on
-certutil (now 60 s, the host's own budget for a restore) or the host's 60 s, and the pool booted again: 18 failed
-restores in `deskboxd-log.txt`.
-
-A clone's first page is slower still, since chromium's first navigate touches much more:
-
-- `deskbox bench --n 3 --page-wait 10m` without a pool (`chain.log`) stopped in its first run: the create's page came,
-  the reset's restore took 43 s, and 10 minutes after the reset call its page request had still not come. So there
-  are no snapshot rows of page timings in the table above.
-- One create without a pool, by hand, at a load of 32-58 ([`cold-create.txt`](firecracker/snapshot/cold-create.txt)):
-  restore 16.3 s, then navigate 10.5 s, typed because DevTools' first exchange did not answer in 2 s, and the stand-in
-  had the page request 149.7 s after the call.
-- The demo, on a warm pool (`chain.log`, [`demo/01-page.png`](firecracker/snapshot/demo/01-page.png)): create took
-  14.8 s, the URL typed because DevTools' first exchange did not answer in 2 s, and 60 s later the browser still showed
-  `data:,` and the stand-in had no request, so the demo stopped at "text box never painted".
-
-Memory, with three sessions and the pool's microVM, idle, 60 s after the last session
-([`clone-memory-boot-idle.txt`](firecracker/snapshot/clone-memory-boot-idle.txt),
-[`clone-memory-snapshot-idle.txt`](firecracker/snapshot/clone-memory-snapshot-idle.txt)): a clone's guest memory is
-mostly pages it shares with the other clones, and the VM keeps 1.8 GiB more available. smaps counts KiB; the table
-is in MiB.
-
-| per microVM, from its VMM's smaps | booted | clone |
-|---|---|---|
-| resident | 540-550 | 266-304 |
-| of it shared with the other clones (`Shared_Clean`) | 0 | 198-212 |
-| of it its own: written (`Private_Dirty`), or read by it alone (`Private_Clean`) | 540-550 | 67-95 |
-| Pss | 540-550 | 119-152 |
-| the VM: used, available | 3068, 2859 MiB | 1260, 4667 MiB |
-
-With each session's page open, a booted microVM held 542-556 MiB
-([`clone-memory-boot.txt`](firecracker/snapshot/clone-memory-boot.txt)); the same run with clones could not be made,
-since their pages took minutes to load.
-
-Not measured: reset to first page request at N=20, and with a warm pool. A clone's first page took minutes here, so
-N=20 would take hours, and the bench's 30 s page wait fails every run (`--page-wait` now sets it). The bare-metal
-runs (Roadmap) would show whether a restore beats a boot without nested virtualization, where a stage-2 fault does
-not go through a second hypervisor.
-
-Found on the way, not changed here: `vm/deskboxd.sh stop` waits 5 s, while deskboxd's shutdown waits for a pool boot
-in flight, up to the hello's 60 s. Under load the next `start` then ran beside the old daemon and its startup cleanup
-removed the old one's booting sandbox: that boot failed a minute later ("no guest after 1m0s" in
-`deskboxd-log.txt`) and left an empty cgroup, which the next start removed.
+Every create and reset in them navigated over DevTools, and none moved by more than the runs' own spread.

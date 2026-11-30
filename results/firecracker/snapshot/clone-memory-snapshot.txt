@@ -1,5 +1,16 @@
-hack/clone-memory.sh snapshot 3: deskboxd --runtime firecracker --pool 1 --max 3 --snapshot; 3 sessions on the stand-in page, then the pool refilled
-2026-11-30T17:26:29Z load: { 42.94 45.32 50.05 }
-session s-9ee7910d9836fb0b: no page request after 300 s
-session s-6f5bce8a22632ec9: page request 13.5 s after the create
-(Stopped here by hand after 12 minutes, so the probe never ran: the pool's refills kept failing at the guest's 30 s limit on certutil, since raised to 60 s. The first session's page request had not come 300 s after its create; the second's came 13.5 s after. clone-memory-snapshot-idle.txt is the run without pages.)
+hack/clone-memory.sh snapshot 3 : deskboxd --runtime firecracker --pool 1 --max 3 --snapshot; 3 sessions on the stand-in page, then the pool refilled
+2026-11-30T22:09:16Z load: { 16.52 16.67 18.88 }
+session s-c07a4bfbf4c94831: page request 21.6 s after the create
+session s-1fcf8617d7d16e98: page request 106.6 s after the create
+session s-f87ac7e4630acb8b: page request 22.4 s after the create
+
+               total        used        free      shared  buff/cache   available
+Mem:            5927         826        3608           6        1658        5101
+Swap:              0           0           0
+
+sandbox            cpu.weight    rss_kB    pss_kB shared_clean private_clean private_dirty   anon_kB memory.current
+dbx-e40eb51ccdd9   100          392644    202661    266584      1728    124332    124332    132567040
+dbx-cd4c869a7843   100          410924    219621    269880     10592    130452    130452    139038720
+dbx-17a923c7d9ff   100          357872    171929    258920      1876     97076     97076    104579072
+dbx-c29b5fbfb274   1            269156    130970    187516     15340     66300     66300     70938624
+2026-11-30T22:16:15Z load: { 27.38 31.70 25.63 }

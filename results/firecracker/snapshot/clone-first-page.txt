@@ -1,0 +1,149 @@
+A clone's CPU after its restore, then its first page, with no other clone restoring beside it (#5).
+
+In the deskbox VM on 2026-11-30. Each run: one session from the snapshot, with no URL, so nothing navigates; its
+VMM's CPU from its cgroup's cpu.stat every 2 s; then one navigate to the stand-in page over the API, and the time
+until the stand-in has the page request. The script is /tmp/deskbox-ev/settle.sh, below; it printed the clone's
+guest log about DevTools from the third run on. Runs 1 and 2 are on 7c6e16e, before the guest attached to chromium
+again after a restore; run 3 is on the final code, 76f1552. A booted microVM's fresh chromium navigates in 225 ms
+(#4, DECISIONS.md 27). Over DevTools, navigate returns when chromium answers Page.navigate, at most 2 s after it
+began: each navigate here took that limit (the "ms" of the API's answer, which does not say which path it took; run
+3's guest log says DevTools, and runs 1 and 2 took less than typing would after the 2 s wait).
+
+--- 1. Without a pool, so the session's create is the restore (7c6e16e):
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0
+$ SAMPLES=30 settle.sh
+2026-11-30T20:25:21Z Mac load: { 14.79 28.95 28.66 }
+create returned after 1.7 s: s-9bbdefc6bc6f67f7 on dbx-5803a11642da
+t=2s vmm cpu 154%
+t=4s vmm cpu 127%
+t=6s vmm cpu 16%
+t=8s vmm cpu 28%
+t=10s vmm cpu 1%
+t=12s vmm cpu 7%
+t=14s vmm cpu 1%
+t=16s vmm cpu 4%
+t=18s vmm cpu 0%
+t=20s vmm cpu 0%
+t=22s vmm cpu 0%
+t=24s vmm cpu 0%
+t=26s vmm cpu 7%
+t=28s vmm cpu 110%
+t=30s vmm cpu 157%
+t=32s vmm cpu 131%
+t=34s vmm cpu 0%
+t=36s vmm cpu 0%
+t=38s vmm cpu 5%
+t=40s vmm cpu 0%
+t=42s vmm cpu 0%
+t=44s vmm cpu 0%
+t=46s vmm cpu 0%
+t=48s vmm cpu 0%
+t=50s vmm cpu 0%
+t=52s vmm cpu 0%
+t=54s vmm cpu 0%
+t=56s vmm cpu 2%
+t=58s vmm cpu 127%
+t=60s vmm cpu 5%
+{"ms":2083.129}
+
+page request 4.9 s after the navigate call
+2026-11-30T20:26:27Z Mac load: { 11.86 25.31 27.30 }
+
+--- 2. A warm pool that does not refill (--refill-delay 10m), so the create claims the pool's clone and no other
+clone restores while it settles and navigates (7c6e16e):
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1 --refill-delay 10m
+$ SAMPLES=15 settle.sh   # once /healthz says warm
+2026-11-30T20:38:49Z Mac load: { 26.00 18.84 22.08 }
+create returned after 0.3 s: s-889990c871c30b46 on dbx-4e0b825a1011
+t=2s vmm cpu 197%
+t=4s vmm cpu 19%
+t=6s vmm cpu 1%
+t=8s vmm cpu 18%
+t=10s vmm cpu 2%
+t=12s vmm cpu 1%
+t=14s vmm cpu 0%
+t=16s vmm cpu 0%
+t=18s vmm cpu 19%
+t=20s vmm cpu 67%
+t=22s vmm cpu 119%
+t=24s vmm cpu 175%
+t=26s vmm cpu 132%
+t=28s vmm cpu 1%
+t=30s vmm cpu 0%
+{"ms":2084.925}
+
+page request 4.6 s after the navigate call
+2026-11-30T20:39:24Z Mac load: { 20.20 18.15 21.70 }
+
+deskboxd's log for the second run's clone:
+2026/11/30 13:38:48.767422 firecracker: dbx-4e0b825a1011 restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 7.792s
+
+--- 3. As 1, on the final code (76f1552):
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0
+$ SAMPLES=30 settle.sh
+2026-11-30T22:16:23Z Mac load: { 27.03 31.56 25.62 }
+create returned after 2.8 s: s-07ec2362b144d3c2 on dbx-5221e556cb53
+t=2s vmm cpu 197%
+t=4s vmm cpu 197%
+t=6s vmm cpu 140%
+t=8s vmm cpu 21%
+t=10s vmm cpu 3%
+t=12s vmm cpu 3%
+t=14s vmm cpu 0%
+t=16s vmm cpu 9%
+t=18s vmm cpu 0%
+t=20s vmm cpu 0%
+t=22s vmm cpu 0%
+t=24s vmm cpu 1%
+t=26s vmm cpu 71%
+t=28s vmm cpu 162%
+t=30s vmm cpu 172%
+t=32s vmm cpu 107%
+t=34s vmm cpu 0%
+t=36s vmm cpu 2%
+t=38s vmm cpu 1%
+t=40s vmm cpu 0%
+t=42s vmm cpu 0%
+t=44s vmm cpu 0%
+t=46s vmm cpu 0%
+t=48s vmm cpu 0%
+t=50s vmm cpu 0%
+t=52s vmm cpu 0%
+t=54s vmm cpu 3%
+t=56s vmm cpu 107%
+t=58s vmm cpu 7%
+t=60s vmm cpu 2%
+{"ms":2073.837}
+
+page request 3.1 s after the navigate call
+deskbox-guest: 22:16:23.028167 restore: the sandbox's CA in the NSS store in 2.112792s
+deskbox-guest: 22:16:23.222133 devtools: attached again after the restore in 184.571ms
+deskbox-guest: 22:17:25.920721 navigate: devtools in 2.007806s
+2026-11-30T22:17:29Z Mac load: { 19.00 28.74 25.06 }
+
+--- settle.sh
+#!/usr/bin/env bash
+# Diagnostic for #5: a clone's CPU after its restore, then its first page once settled. Mac side.
+set -euo pipefail
+api=http://127.0.0.1:18170
+vm() { limactl shell deskbox -- "$@"; }
+spec='{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}]}'
+now() { python3 -I -c 'import time; print(time.time())'; }
+echo "$(date -u +%FT%TZ) Mac load: $(sysctl -n vm.loadavg)"
+t0=$(now)
+id=$(curl -fsS -X POST $api/v1/sessions -d "$spec" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["session"]["id"])')
+sb=$(curl -fsS "$api/v1/sessions/$id" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["sandbox"])')
+echo "create returned after $(python3 -I -c "import time; print('%.1f' % (time.time() - $t0))") s: $id on $sb"
+vm sh -c "cg=/sys/fs/cgroup/deskbox/$sb; last=\$(awk '/usage_usec/ {print \$2}' \$cg/cpu.stat);
+  for i in \$(seq ${SAMPLES:-30}); do sleep 2; u=\$(awk '/usage_usec/ {print \$2}' \$cg/cpu.stat);
+  echo \"t=\$((i*2))s vmm cpu \$(( (u-last)/20000 ))%\"; last=\$u; done"
+t1=$(now)
+curl -fsS -X POST "$api/v1/sessions/$id"/actions -d '{"action":"navigate","url":"http://app.deskbox.test/"}' | cut -c1-200; echo
+for _ in $(seq 6000); do
+  if [[ $(curl -fs "$api/v1/sessions/$id"/standin) == *'"first_visits":1'* ]]; then
+    echo "page request $(python3 -I -c "import time; print('%.1f' % (time.time() - $t1))") s after the navigate call"; break
+  fi
+  sleep 0.1
+done
+curl -fsS -X DELETE "$api/v1/sessions/$id" >/dev/null
+echo "$(date -u +%FT%TZ) Mac load: $(sysctl -n vm.loadavg)"

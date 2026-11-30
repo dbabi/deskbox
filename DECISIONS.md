@@ -685,3 +685,84 @@ navigate: a fresh chromium's first navigate took 225 ms in a microVM, and a late
 review's fixes and deskbox's kernel was at a load of 21-33: a cold boot 2955 ms p50 (219 ms of kernel and init) and a
 warm reset to the page 356 ms. An A/B that alternated the two kernels under one load showed no cost from deskbox's
 (kernel and init 240-244 ms p50 against 251-372; `results/firecracker/ab/kernel-ab.txt`).
+
+## 28. Firecracker snapshots: one template, a clone per sandbox, its CA swapped in after the restore
+
+`deskboxd --runtime firecracker --snapshot`, off by default, starts every sandbox from one snapshot instead of a
+boot.
+
+- **The template.** The session manager keeps the runtime (`session.Snapshotter`) supplied with a snapshot under 30
+  minutes old. A goroutine of its own boots a template as it would a pool sandbox (deny-all policy, the pool's CPU
+  weight), through `StartTemplate`, which boots in full while `Start` goes on restoring from the snapshot before. Once
+  the template's guest has said hello, the manager raises it to a live session's CPU weight, has the runtime snapshot
+  it, and destroys it, so no session ever used it and its CA's key goes with it. The first snapshot is taken at
+  start, and each next one when the last is 15 minutes old. A boot waits only while there is no snapshot under 30
+  minutes old: at start, or after retakes have failed for 15 minutes; it fails with the latest attempt's error until
+  the next attempt begins. The runtime waits until the template's cgroup uses under a twentieth of a CPU for two
+  quarter-seconds in a row (60 s at most), lifts the cgroup's `memory.max`, pauses the VM and has Firecracker write a
+  Full snapshot, with no fsync, to `/var/lib/deskbox/snapshot/run-<pid>/<id>/`. The files then become root's, 0640 to
+  /dev/kvm's group. Restores use the new snapshot once it is written; the old one's files go once no restore is
+  still loading from them.
+- **The clones.** Every `Start` restores: a VMM as the sandbox's own uid, in its cgroup and network namespace, with
+  its API socket in the sandbox's 0700 sock dir, loads the snapshot with the memory file as a File backend (mapped
+  copy-on-write) and `vsock_override` set to the sandbox's own `v.sock`. Only a template's VMM and a clone's have an
+  API socket; without `--snapshot` VMMs keep `--no-api`.
+- **The guest.** With `--snapshot` the guest listens on vsock port 1027, host only, before the snapshot: its listeners
+  outlive a restore, its connections do not. After the load the host sends the sandbox CA's certificate there. The
+  guest swaps it for the template's in chromium's NSS store (certutil -D, then -A), keeps the message for verify,
+  drops its ctl connection, attaches to its browser over DevTools again (within 30 s) and dials again with a new
+  hello. It answers the host once the CA is in, so a failed swap fails the restore at once rather than at the
+  hello's timeout.
+- **A snapshot dir per deskboxd.** Each deskboxd keeps its snapshots in a dir of its own, `run-<pid>`, makes it again
+  if it is gone, and removes only that dir when it stops; at start it removes what earlier ones left. Its shutdown
+  cancels the boots no caller waits on, the pool's and the template's, and `vm/deskboxd.sh stop` waits until it has
+  exited, with SIGKILL after 30 s.
+
+Why:
+
+- The session manager makes the template because it already makes all a booted sandbox needs: listeners, the
+  deny-all proxy, the CA, the bundle, the hello. The runtime only pauses, saves and loads.
+- A CA per clone, not one per snapshot, keeps decision 26: a reset still brings a new CA whose key never left
+  deskboxd. One CA for all clones would share a key across sessions for the snapshot's life, and verify's "after reset
+  the sandbox has a new CA" would fail. chromium reads its NSS store at each verification, so the swap needs no
+  restart (`results/firecracker/snapshot/nss-live.txt`).
+- `vsock_override` (Firecracker 1.18), not a working dir or a mount namespace per VMM: the clone's socket path is
+  explicit and absolute.
+- The memory file on disk, not the state dir's tmpfs: there it is page cache that clones share and the kernel can
+  reclaim, where 1 GiB of tmpfs would not fit the VM beside four microVMs. The template's `memory.max` is lifted
+  because under its 1152 MiB the file was written back and dropped as it was written, and a clone then read pages
+  from disk (1774 major faults in one).
+- An idle template: the hello comes while chromium is still starting, and every clone of a busy template finishes
+  that start again. It is judged idle at a live session's CPU weight, since the check measures the CPU the template
+  uses, not what it wants: at the pool's weight of 1, beside busy sessions, a template still starting reads as idle.
+- The attach again before the hello: in the VM a clone's first DevTools exchange took longer than navigate's 2 s, so
+  the guest typed the URL, and in a clone that slow the typed URL did not take: the browser stayed on `data:,` and
+  the page never came. Made before the hello, that exchange is not a session's. 30 s, not boot's 5: a clone runs its
+  vCPUs flat out for its first seconds, a minute on a loaded Mac, and one clone's attach took 22.8 s.
+- Retakes in the background, 15 minutes ahead of the limit. In the first version the boot that found the snapshot
+  too old dropped it and retook it inline: a restore that was loading from it lost its files, and a create waited for
+  a whole template boot under the API's 90 s deadline, which a template took 108 s once at a high load.
+- A dir per deskboxd: with one shared dir, a deskboxd still shutting down when the next one started would remove the
+  dir as it exited, and every restore of the new one would fail from then on. The overlap happened in #5's first
+  runs: an old deskboxd's pool boot ended 53 s after the next one had started.
+- 30 minutes: a restored guest's wall clock resumes at the snapshot's time (on arm64; `clock_realtime` is x86 only),
+  and a sandbox's CA is valid from an hour before it was made, so the clones of an older snapshot would see their own
+  CA as not yet valid. A clock of the clone's own is #16's.
+- Off by default: clones share the template's userspace random state and identifiers until #16, and in this VM a
+  clone's first page is slower than a booted microVM's.
+
+In the VM, on #5's final code, at a Mac load of 10-35 (`results/firecracker/snapshot/`):
+
+- Restore works. Firecracker loads the snapshot in 4 ms p50, the guest swaps its CA, attaches to chromium and says
+  hello again, and clones pass verify 27/27, all 23 escape probes and the CA checks among them. Start to the guest's
+  hello is 1.95 s p50 restored against 2.07 s booted (in alternated blocks, N=20 each), nearly all of it the CA
+  swap. Clones share memory: of an idle clone's 254-264 MiB, 190-199 MiB is shared with the other clones, against
+  538-548 MiB for a booted microVM, and with four microVMs the VM kept 1.8-1.9 GiB more available.
+- A clone's first page is slow here: 6.6 s p50 from a create without a pool and 9.3 s with one, against 2.2 and
+  0.27 s booted, and its first screenshot takes 3.6-6.0 s against 0.1. So the demo stops at its first page, which
+  it gives 10 s. A booted guest's memory is 2 MiB transparent huge pages; a clone's is the snapshot's file in 4 KiB
+  pages, and under nested virtualization a clone's first read of a page costs about 47 µs and its copy-on-write
+  368-864 µs, against 2-5 µs per 4 KiB for a booted guest. Another clone at work beside it makes that worse: a
+  restore beside a session's old clone took 20.9 s p50, against 1.5 s alone. Whether clones beat boots without
+  nested virtualization is for the bare-metal runs; if they do not, the likely change is huge pages for clone memory,
+  which Firecracker restores only through userfaultfd.

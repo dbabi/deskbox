@@ -1,16 +1,16 @@
 hack/clone-memory.sh boot 3 idle: deskboxd --runtime firecracker --pool 1 --max 3; 3 sessions opening no page, then the pool refilled
-2026-11-30T18:31:14Z load: { 114.88 109.68 95.04 }
-session s-ea299adc150c080a: no page asked for
-session s-95ac87aafac78d90: no page asked for
-session s-e51ac2990541d1c4: no page asked for
+2026-11-30T22:04:11Z load: { 18.30 15.97 19.83 }
+session s-ad1a198a16b1480d: no page asked for
+session s-cf3381da5bfde366: no page asked for
+session s-8036bf99bd915309: no page asked for
 
                total        used        free      shared  buff/cache   available
-Mem:            5927        3068        2004         529        1528        2859
+Mem:            5927        2555        2917           6         605        3372
 Swap:              0           0           0
 
 sandbox            cpu.weight    rss_kB    pss_kB shared_clean private_clean private_dirty   anon_kB memory.current
-dbx-1c113a5348b9   100          552960    552960         0         0    552960    552960    570294272
-dbx-e5e802c9d10a   100          552960    552960         0         0    552960    552960    570286080
-dbx-e5cc2f4093c2   100          552960    552960         0         0    552960    552960    568201216
-dbx-afcaedc32642   1            563200    563200         0         0    563200    563200    578703360
-2026-11-30T18:32:38Z load: { 64.60 94.33 90.52 }
+dbx-0b73fc4666d3   100          561152    561152         0         0    561152    561152    578699264
+dbx-b62a26c85508   100          555008    555008         0         0    555008    555008    572395520
+dbx-3d23452cac0f   100          552960    552960         0         0    552960    552960    570298368
+dbx-1c19a14b2c0f   1            550912    550912         0         0    550912    550912    568188928
+2026-11-30T22:05:20Z load: { 10.68 14.15 18.83 }

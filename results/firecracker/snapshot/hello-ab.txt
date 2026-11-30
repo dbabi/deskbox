@@ -1,0 +1,108 @@
+Start to the guest's hello, deskboxd --runtime firecracker --pool 0 (boot) against the same with --snapshot
+(restore), in 4 rounds of 5 runs each, alternated (/tmp/deskbox-ev/hello-ab.sh, below), on #5's final code.
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0
+--- round 1, boot: 2026-11-30T22:02:04Z load: { 20.63 15.64 20.38 }
+  1             2396.3               3.0          2393.3         0.5  dbx-9555b644b021
+  2             2112.7               2.2          2110.5         0.5  dbx-c94f38049733
+  3             1737.8               2.8          1735.0         0.5  dbx-c4f2906d8777
+  4             2263.3               1.9          2261.4         0.4  dbx-b854f67e4233
+  5             1615.8               2.2          1613.6         0.4  dbx-888b8490c230
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0 --snapshot
+--- round 1, restore: 2026-11-30T22:02:23Z load: { 17.84 15.27 20.16 }
+  1             3204.6            2746.0           458.6         1.2  dbx-e07476bee22d
+  2             2599.0            2477.0           122.0         0.7  dbx-6bf30d1379b4
+  3             1951.2            1849.3           101.8         0.6  dbx-db3dc51c15b0
+  4             2192.6            2106.9            85.6         0.5  dbx-c1ffcffa5f73
+  5             2092.8            1885.1           207.7         0.6  dbx-c47eb5e0f8a3
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0
+--- round 2, boot: 2026-11-30T22:02:37Z load: { 16.98 15.22 20.06 }
+  1             3177.8               2.4          3175.4         0.5  dbx-2314951bae4f
+  2             1963.8               3.3          1960.5         0.8  dbx-2dd5a82a07da
+  3             2283.4               2.9          2280.5         0.6  dbx-4d298f085b59
+  4             2034.1               2.1          2032.0         0.5  dbx-129e0cab4030
+  5             2065.2               1.9          2063.3         0.5  dbx-02350b3e37e2
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0 --snapshot
+--- round 2, restore: 2026-11-30T22:02:57Z load: { 14.82 14.84 19.81 }
+  1             1862.4            1690.8           171.6         0.8  dbx-f0acb902c7c3
+  2             1712.7            1633.0            79.7         0.6  dbx-8b32e0196bf9
+  3             1520.1            1422.5            97.6         0.5  dbx-cc5698390d48
+  4             1862.7            1762.8            99.9         0.4  dbx-2c1d9273a16c
+  5             1658.2            1578.4            79.8         0.5  dbx-e4760daf24a3
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0
+--- round 3, boot: 2026-11-30T22:03:08Z load: { 14.41 14.75 19.72 }
+  1             2745.7               3.2          2742.6         2.3  dbx-b76fa6d6148e
+  2             2216.7               2.3          2214.5         0.5  dbx-e4fa9b0e2f51
+  3             2174.8               3.6          2171.2         1.8  dbx-95265a60156f
+  4             1652.8               2.1          1650.7         0.6  dbx-b2654f43df8f
+  5             1925.8               2.3          1923.5         0.4  dbx-a73b43a8fa80
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0 --snapshot
+--- round 3, restore: 2026-11-30T22:03:27Z load: { 19.42 15.84 20.00 }
+  1             5175.7            4032.2          1143.5         0.9  dbx-1d209789a96b
+  2             2591.6            2330.8           260.8         1.2  dbx-2a0979172fcb
+  3             1989.7            1852.3           137.4         1.0  dbx-4c6c8e498304
+  4             2063.8            1927.6           136.2         0.6  dbx-5e4046e3cbed
+  5             2117.2            2010.4           106.9         0.6  dbx-eec79971c6c3
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0
+--- round 4, boot: 2026-11-30T22:03:43Z load: { 17.64 15.62 19.85 }
+  1             2370.9               3.4          2367.5         0.5  dbx-643eabc6b1de
+  2             1943.9               2.1          1941.8         0.5  dbx-d72e57c8e2da
+  3             2021.0               2.3          2018.7         0.5  dbx-7598b63de086
+  4             1720.5               2.3          1718.2         0.6  dbx-fb167e3881ea
+  5             1695.3               1.2          1694.0         0.4  dbx-269867801122
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0 --snapshot
+--- round 4, restore: 2026-11-30T22:03:59Z load: { 16.88 15.60 19.74 }
+  1             1633.4            1547.8            85.6         0.5  dbx-2704e3299b53
+  2             1830.8            1751.5            79.3         0.4  dbx-39a7a03df34b
+  3             1950.2            1876.6            73.6         0.4  dbx-d105b6cee03d
+  4             1788.6            1711.7            76.9         0.6  dbx-e6c3ae2b4254
+  5             1660.7            1576.3            84.4         0.4  dbx-2c4b9bf244bf
+--- end: 2026-11-30T22:04:09Z load: { 18.30 15.97 19.83 }
+boot    start to hello n=20 p50 2065.2 ms p95 3177.8 ms min 1615.8 max 3177.8
+restore start to hello n=20 p50 1951.2 ms p95 5175.7 ms min 1520.1 max 5175.7
+--- hello-ab.sh
+#!/usr/bin/env bash
+# Evidence for #5: start to hello, a boot against a restore, in alternating blocks of 5 (4 rounds), so the Mac's load
+# drifts alike on both. Mac side, from the repo.
+cd /Volumes/workplace/deskbox || exit
+vm() { limactl shell deskbox -- "$@"; }
+out=results/firecracker/snapshot/hello-ab.txt
+raw=$(mktemp /tmp/deskbox-hello-ab.XXXXXX)
+trap 'rm -f "$raw"' EXIT
+{
+  echo "Start to the guest's hello, deskboxd --runtime firecracker --pool 0 (boot) against the same with --snapshot"
+  echo "(restore), in 4 rounds of 5 runs each, alternated (/tmp/deskbox-ev/hello-ab.sh, below), on #5's final code."
+  for round in 1 2 3 4; do
+    for mode in boot restore; do
+      flags=(--runtime firecracker --pool 0)
+      [ "$mode" = boot ] || flags+=(--snapshot)
+      n=$(vm sh -c "grep -c 'snapshot: template' /var/log/deskboxd.log || true")
+      echo "\$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start ${flags[*]}"
+      vm sudo /deskbox/vm/deskboxd.sh start "${flags[@]}"
+      if [ "$mode" = restore ]; then
+        until [ "$(vm sh -c "grep -c 'snapshot: template' /var/log/deskboxd.log || true")" -gt "$n" ]; do sleep 2; done
+      fi
+      echo "--- round $round, $mode: $(date -u +%FT%TZ) load: $(sysctl -n vm.loadavg)"
+      hack/hello-time.sh 5 2>/dev/null | tee -a "$raw" | grep -E '^ +[0-9]+ '
+      echo "$mode" >>"$raw"
+    done
+  done
+  echo "--- end: $(date -u +%FT%TZ) load: $(sysctl -n vm.loadavg)"
+  python3 -I - "$raw" <<'PY'
+import sys
+rows, mode = [], {}
+block = []
+for line in open(sys.argv[1]):
+    f = line.split()
+    if len(f) == 6 and f[0].isdigit():
+        block.append(float(f[1]))
+    elif f and f[0] in ("boot", "restore"):
+        mode.setdefault(f[0], []).extend(block)
+        block = []
+for m in ("boot", "restore"):
+    v = sorted(mode[m])
+    q = lambda p: v[min(len(v) - 1, int(p * len(v)))]
+    print("%-7s start to hello n=%d p50 %.1f ms p95 %.1f ms min %.1f max %.1f" % (m, len(v), q(0.5), q(0.95), v[0], v[-1]))
+PY
+  echo "--- hello-ab.sh"
+  cat /tmp/deskbox-ev/hello-ab.sh
+} | tee "$out"

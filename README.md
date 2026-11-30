@@ -52,7 +52,8 @@ With `--runtime firecracker` the sandbox is a Firecracker microVM instead: no ne
 init, a guest kernel built from pinned sources (`image/build-kernel.sh`), and vsock in place of the two sockets
 (Firecracker maps the guest's vsock ports onto them). With `--snapshot` too, deskboxd boots one microVM, snapshots it
 once it is idle, and restores every sandbox from that snapshot, so clones share its memory pages; under this Mac's
-nested virtualization a restore is slower than a boot ([results/](results/README.md) has why).
+nested virtualization a restore takes about as long as a boot, and a clone's first page several times longer
+([results/](results/README.md) has why).
 
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
 - `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, puts the sandbox's CA certificate in

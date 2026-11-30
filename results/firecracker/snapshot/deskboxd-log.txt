@@ -1,70 +1,177 @@
-deskboxd's own lines about snapshots and restores, from every deskboxd of #5's branch that ran in the deskbox VM on
-2026-11-30 after 17:16Z (the log was emptied then, before hello-snapshot.txt's run):
-  limactl shell deskbox -- grep -E 'deskboxd: api|snapshot: template|firecracker: dbx|pool: boot|cleanup' /var/log/deskboxd.log
-A failed pool boot ends with the tail of the sandbox's console, cut here to 300 bytes. Times are the VM's local time,
-UTC-7. The binaries changed during the day: restores log their steps from 10:26; before 10:40 the guest gave certutil
-30 s, not 60; before 11:31 it gave the host's restore connection 30 s, not 60 (the "EOF" failures). From 11:31 on the
-binaries are this branch's final code but for comments and tests.
+deskboxd's own lines about snapshots and restores, from every deskboxd that ran in the deskbox VM on 2026-11-30 from
+21:43Z on #5's final code (76f1552), when the log was emptied, to the end of #5's runs. Times are the VM's local time,
+UTC-7. A failed pool boot ends with the tail of the sandbox's console, cut here to 300 bytes. The runs without
+--snapshot (the regression, the fault spike's booted pool) show only their start lines.
+  limactl shell deskbox -- grep -E 'deskboxd: api|snapshot|firecracker: dbx|pool: boot|cleanup' /var/log/deskboxd.log
 
-2026/11/30 10:16:44.175669 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
-2026/11/30 10:17:02.025177 firecracker: dbx-03ae88e84656 idle after 3.529s, paused and saved in 5.431s
-2026/11/30 10:17:02.129877 snapshot: template dbx-03ae88e84656 booted in 8.885s, snapshotted in 8.964s
-2026/11/30 10:24:39.121174 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
-2026/11/30 10:25:42.849274 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
-2026/11/30 10:26:29.192629 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
-2026/11/30 10:26:42.949693 firecracker: dbx-a4cad4e9247a idle after 2.514s, paused and saved in 4.072s
-2026/11/30 10:26:43.197751 snapshot: template dbx-a4cad4e9247a booted in 7.171s, snapshotted in 6.587s
-2026/11/30 10:26:59.342439 firecracker: dbx-06951aa95115 restored: API up in 1ms, snapshot loaded in 11ms, the guest's CA swapped in 16.126s
-2026/11/30 10:27:35.836585 pool: boot: firecracker: restore: EOF: 2026-11-30T10:27:00.481856669 [dbx-4a7c5ffa39e0:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:28:15.174228 pool: boot: firecracker: restore: EOF: 2026-11-30T10:27:37.881696200 [dbx-7b2fa5ef060f:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:28:54.022631 pool: boot: firecracker: restore: EOF: 2026-11-30T10:28:17.205740457 [dbx-6004d52fc299:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:29:32.688657 pool: boot: firecracker: restore: EOF: 2026-11-30T10:28:56.070121379 [dbx-3693fbf48304:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:30:17.150696 pool: boot: firecracker: restore: EOF: 2026-11-30T10:29:34.824518387 [dbx-2874aab0b01c:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:31:05.653626 pool: boot: firecracker: restore: EOF: 2026-11-30T10:30:20.681561638 [dbx-faa5ec3fcafa:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:31:51.667787 pool: boot: firecracker: restore: EOF: 2026-11-30T10:31:09.112906297 [dbx-beaa875f79fb:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:32:28.865100 pool: boot: firecracker: restore: EOF: 2026-11-30T10:31:53.688709046 [dbx-e01e9be3771f:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:32:54.163584 firecracker: dbx-de2991177994 restored: API up in 0s, snapshot loaded in 20ms, the guest's CA swapped in 23.268s
-2026/11/30 10:38:14.606654 pool: boot: firecracker: restore: EOF: 2026-11-30T10:37:39.580341931 [dbx-989291e350ae:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:38:47.999300 firecracker: dbx-2a4c1a258929 restored: API up in 7ms, snapshot loaded in 123ms, the guest's CA swapped in 31.253s
-2026/11/30 10:40:26.312675 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
-2026/11/30 10:40:40.039903 firecracker: dbx-dd5685f809b3 idle after 2.012s, paused and saved in 2.463s
-2026/11/30 10:40:40.089204 snapshot: template dbx-dd5685f809b3 booted in 9.25s, snapshotted in 4.476s
-2026/11/30 10:40:55.026210 firecracker: dbx-7782cecc9c19 restored: API up in 2ms, snapshot loaded in 13ms, the guest's CA swapped in 14.914s
-2026/11/30 10:41:55.953880 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-5a5e1c5e44eb/sock/v.sock: use of closed network connection: 2026-11-30T10:40:55.996309629 [dbx-5a5e1c5e44eb:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
-2026/11/30 10:42:49.741538 pool: boot: firecracker: restore: EOF: 2026-11-30T10:41:58.011671856 [dbx-8c48f740fecb:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 10:43:08.816507 firecracker: dbx-d2d40249c387 restored: API up in 1ms, snapshot loaded in 10ms, the guest's CA swapped in 17.056s
-2026/11/30 10:48:59.798114 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-289dedae9cf4/sock/v.sock: use of closed network connection: 2026-11-30T10:43:09.873594507 [dbx-289dedae9cf4:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
-2026/11/30 10:55:37.286622 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-53eec5804814/sock/v.sock: use of closed network connection: 2026-11-30T10:49:03.465602714 [dbx-53eec5804814:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
-2026/11/30 10:58:42.940350 pool: boot: firecracker: restore: no answer to CONNECT: read unix @->/run/deskbox/s/dbx-f3b0761815ec/sock/v.sock: use of closed network connection: 2026-11-30T10:57:10.378951098 [dbx-f3b0761815ec:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. 
-2026/11/30 11:00:14.365565 pool: boot: firecracker: restore: EOF: 2026-11-30T10:58:45.809033482 [dbx-7c06de4bd49e:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was disabled before proceeding
-2026/11/30 11:09:28.448529 firecracker: dbx-a7dbc94a59f5 restored: API up in 0s, snapshot loaded in 14ms, the guest's CA swapped in 25.744s
-2026/11/30 11:09:53.281807 firecracker: dbx-ee81c285374f restored: API up in 2ms, snapshot loaded in 70ms, the guest's CA swapped in 24.337s
-2026/11/30 11:31:14.019564 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
-2026/11/30 11:35:29.193279 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
-2026/11/30 11:35:38.784671 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
-2026/11/30 11:37:26.768773 firecracker: dbx-66c845bed889 idle after 1m0.161s, paused and saved in 3.793s
-2026/11/30 11:37:26.820241 snapshot: template dbx-66c845bed889 booted in 44.19s, snapshotted in 1m3.954s
-2026/11/30 11:37:41.766610 firecracker: dbx-b2f0d9764872 restored: API up in 1ms, snapshot loaded in 18ms, the guest's CA swapped in 14.901s
-2026/11/30 11:38:14.344014 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
-2026/11/30 11:38:35.367429 firecracker: dbx-2031c2dad577 idle after 3.798s, paused and saved in 9.357s
-2026/11/30 11:38:35.405521 snapshot: template dbx-2031c2dad577 booted in 7.867s, snapshotted in 13.156s
-2026/11/30 11:39:01.377877 firecracker: dbx-1c9e7afa59e6 restored: API up in 1ms, snapshot loaded in 25ms, the guest's CA swapped in 25.922s
-2026/11/30 11:40:01.701988 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-23bdd4841e81/sock/v.sock: use of closed network connection: 2026-11-30T11:39:01.765860562 [dbx-23bdd4841e81:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
-2026/11/30 11:40:39.917010 firecracker: dbx-be45c74f6c47 restored: API up in 1ms, snapshot loaded in 140ms, the guest's CA swapped in 36.142s
-2026/11/30 11:41:29.947083 firecracker: dbx-d0f06e791423 restored: API up in 6ms, snapshot loaded in 66ms, the guest's CA swapped in 49.653s
-2026/11/30 11:44:30.434357 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-24b0b59e02d2/sock/v.sock: use of closed network connection: 2026-11-30T11:43:31.457010373 [dbx-24b0b59e02d2:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
-2026/11/30 11:44:50.644793 firecracker: dbx-bc1ac7a0bcda restored: API up in 5ms, snapshot loaded in 503ms, the guest's CA swapped in 17.579s
-2026/11/30 11:45:51.173171 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-1acf10ce2c14/sock/v.sock: use of closed network connection: 2026-11-30T11:44:51.365308157 [dbx-1acf10ce2c14:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
-2026/11/30 11:45:53.295290 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
-2026/11/30 11:46:27.957671 firecracker: dbx-b92337a09d2f idle after 9.427s, paused and saved in 13.306s
-2026/11/30 11:46:28.197723 snapshot: template dbx-b92337a09d2f booted in 12.04s, snapshotted in 22.737s
-2026/11/30 11:46:47.950440 firecracker: dbx-df6672846dca restored: API up in 8ms, snapshot loaded in 148ms, the guest's CA swapped in 19.534s
-2026/11/30 11:48:07.920746 firecracker: dbx-25a7d346c7d4 restored: API up in 2ms, snapshot loaded in 27ms, the guest's CA swapped in 43.352s
-2026/11/30 11:58:31.130433 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
-2026/11/30 11:59:46.583122 cleanup /sys/fs/cgroup/deskbox/dbx-2e29d96a40c8: remove /sys/fs/cgroup/deskbox/dbx-2e29d96a40c8: device or resource busy
-2026/11/30 11:59:46.584100 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runc, pool 1, refill delay 0s, cpus 0, snapshot false
-2026/11/30 12:00:39.346514 pool: boot: sandbox dbx-2e29d96a40c8: no guest after 1m0s: 
-2026/11/30 12:01:18.592629 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
-2026/11/30 12:01:24.910290 firecracker: dbx-e5c418b0a601 idle after 1.755s, paused and saved in 1.711s
-2026/11/30 12:01:24.932550 snapshot: template dbx-e5c418b0a601 booted in 2.852s, snapshotted in 3.466s
-2026/11/30 12:01:28.712992 firecracker: dbx-e7246fe69d0b restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 3.775s
+2026/11/30 14:44:32.846769 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 14:44:37.989210 firecracker: dbx-eab827bc3b3d idle after 1.258s, paused and saved in 1.029s
+2026/11/30 14:44:37.989280 snapshot: template dbx-eab827bc3b3d booted in 2.855s, snapshotted in 2.288s
+2026/11/30 14:44:40.514026 firecracker: dbx-086c37b93a43 restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 2.492s
+2026/11/30 14:45:06.951676 firecracker: dbx-c22bf066599b restored: API up in 1ms, snapshot loaded in 9ms, the guest's CA swapped in 26.344s
+2026/11/30 14:45:31.002970 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 14:45:35.221014 firecracker: dbx-01794a5ba46a idle after 1.507s, paused and saved in 728ms
+2026/11/30 14:45:35.221029 snapshot: template dbx-01794a5ba46a booted in 1.983s, snapshotted in 2.235s
+2026/11/30 14:45:37.021136 firecracker: dbx-f3fa17f3cc5b restored: API up in 0s, snapshot loaded in 5ms, the guest's CA swapped in 1.766s
+2026/11/30 14:45:51.461445 firecracker: dbx-6ec86630957b restored: API up in 1ms, snapshot loaded in 8ms, the guest's CA swapped in 14.334s
+2026/11/30 14:46:30.175368 firecracker: dbx-b29d12252d8d restored: API up in 0s, snapshot loaded in 29ms, the guest's CA swapped in 22.254s
+2026/11/30 14:46:48.567643 firecracker: dbx-4a005ac26287 restored: API up in 1ms, snapshot loaded in 11ms, the guest's CA swapped in 18.128s
+2026/11/30 14:46:50.360460 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 14:46:55.377339 firecracker: dbx-c003d1ba58d7 idle after 1.257s, paused and saved in 994ms
+2026/11/30 14:46:55.377398 snapshot: template dbx-c003d1ba58d7 booted in 2.765s, snapshotted in 2.251s
+2026/11/30 14:46:57.745501 firecracker: dbx-6a3f5b54a87e restored: API up in 1ms, snapshot loaded in 6ms, the guest's CA swapped in 2.322s
+2026/11/30 14:47:18.424040 firecracker: dbx-e00ccfffc7dc restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 20.52s
+2026/11/30 14:47:43.544684 firecracker: dbx-f1f5fa69d3bf restored: API up in 33ms, snapshot loaded in 519ms, the guest's CA swapped in 14.461s
+2026/11/30 14:48:00.839454 firecracker: dbx-506b53927733 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 17.067s
+2026/11/30 14:48:15.240686 firecracker: dbx-f2713d1d686f restored: API up in 2ms, snapshot loaded in 1.057s, the guest's CA swapped in 12.401s
+2026/11/30 14:48:32.966830 firecracker: dbx-4f7e1651d3fa restored: API up in 1ms, snapshot loaded in 7ms, the guest's CA swapped in 17.492s
+2026/11/30 14:48:45.468815 firecracker: dbx-edd2ab9e6b73 restored: API up in 1ms, snapshot loaded in 138ms, the guest's CA swapped in 11.891s
+2026/11/30 14:49:02.425622 firecracker: dbx-ba6e056ad9f4 restored: API up in 1ms, snapshot loaded in 13ms, the guest's CA swapped in 16.822s
+2026/11/30 14:49:16.554047 firecracker: dbx-6f5ab88a6c55 restored: API up in 2ms, snapshot loaded in 438ms, the guest's CA swapped in 13.134s
+2026/11/30 14:49:32.434403 firecracker: dbx-e2fb7425db58 restored: API up in 0s, snapshot loaded in 4ms, the guest's CA swapped in 15.686s
+2026/11/30 14:49:44.698149 firecracker: dbx-3db66c6df276 restored: API up in 0s, snapshot loaded in 204ms, the guest's CA swapped in 11.52s
+2026/11/30 14:50:00.776832 firecracker: dbx-937140cd8e72 restored: API up in 0s, snapshot loaded in 5ms, the guest's CA swapped in 15.863s
+2026/11/30 14:50:16.926689 firecracker: dbx-9bdf0cdfccbd restored: API up in 64ms, snapshot loaded in 127ms, the guest's CA swapped in 14.464s
+2026/11/30 14:50:34.212156 firecracker: dbx-7ae74c681822 restored: API up in 1ms, snapshot loaded in 8ms, the guest's CA swapped in 16.954s
+2026/11/30 14:50:50.974043 firecracker: dbx-f8884f11bdc9 restored: API up in 2ms, snapshot loaded in 518ms, the guest's CA swapped in 15.288s
+2026/11/30 14:51:07.046538 firecracker: dbx-c949ff071202 restored: API up in 2ms, snapshot loaded in 6ms, the guest's CA swapped in 15.858s
+2026/11/30 14:51:19.086412 firecracker: dbx-47acc80441b3 restored: API up in 1ms, snapshot loaded in 434ms, the guest's CA swapped in 11.048s
+2026/11/30 14:51:35.409736 firecracker: dbx-b9bd1969878c restored: API up in 0s, snapshot loaded in 13ms, the guest's CA swapped in 16.087s
+2026/11/30 14:51:48.170649 firecracker: dbx-64afadeb95f4 restored: API up in 6ms, snapshot loaded in 382ms, the guest's CA swapped in 10.688s
+2026/11/30 14:52:05.919899 firecracker: dbx-4b36cdb608d2 restored: API up in 1ms, snapshot loaded in 10ms, the guest's CA swapped in 17.532s
+2026/11/30 14:52:25.055438 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-ff5bd409d05c/sock/v.sock: use of closed network connection: 2026-11-30T14:52:07.290021375 [dbx-ff5bd409d05c:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
+2026/11/30 14:52:26.182594 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 14:52:30.981008 firecracker: dbx-c84ec29634e2 idle after 1.255s, paused and saved in 1.024s
+2026/11/30 14:52:30.981033 snapshot: template dbx-c84ec29634e2 booted in 2.519s, snapshotted in 2.279s
+2026/11/30 14:52:42.741251 firecracker: dbx-5894eb21356c restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.391s
+2026/11/30 14:53:23.733821 firecracker: dbx-8815396a0315 restored: API up in 0s, snapshot loaded in 15ms, the guest's CA swapped in 26.288s
+2026/11/30 14:53:41.112110 firecracker: dbx-1c35bd1de82a restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.602s
+2026/11/30 14:54:27.114093 firecracker: dbx-bf36aebbb004 restored: API up in 2ms, snapshot loaded in 8ms, the guest's CA swapped in 32.712s
+2026/11/30 14:54:40.833392 firecracker: dbx-826d19a2fa6b restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.436s
+2026/11/30 14:55:07.712831 firecracker: dbx-30f59ad9c185 restored: API up in 1ms, snapshot loaded in 16ms, the guest's CA swapped in 18.79s
+2026/11/30 14:55:16.179097 firecracker: dbx-d5b8e4f098f3 restored: API up in 1ms, snapshot loaded in 6ms, the guest's CA swapped in 1.289s
+2026/11/30 14:55:43.748002 firecracker: dbx-1cb169f6f874 restored: API up in 1ms, snapshot loaded in 7ms, the guest's CA swapped in 18.681s
+2026/11/30 14:55:52.588462 firecracker: dbx-4308efafe686 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.358s
+2026/11/30 14:56:21.170396 firecracker: dbx-abd2bd019477 restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 20.201s
+2026/11/30 14:56:30.041324 firecracker: dbx-3ea3d9176f72 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.757s
+2026/11/30 14:57:13.096867 firecracker: dbx-c86554056a00 restored: API up in 1ms, snapshot loaded in 13ms, the guest's CA swapped in 31.075s
+2026/11/30 14:58:02.470621 firecracker: dbx-c17b5b5c32c9 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.341s
+2026/11/30 14:58:25.851213 firecracker: dbx-f8837fb54454 restored: API up in 1ms, snapshot loaded in 10ms, the guest's CA swapped in 16.723s
+2026/11/30 14:58:33.544392 firecracker: dbx-f6406e49c42a restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.227s
+2026/11/30 14:58:55.306343 firecracker: dbx-8567ca5657f7 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 14.717s
+2026/11/30 14:59:07.233438 firecracker: dbx-506058dd8817 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.727s
+2026/11/30 14:59:39.753411 firecracker: dbx-ff63dba0053f restored: API up in 0s, snapshot loaded in 10ms, the guest's CA swapped in 21.118s
+2026/11/30 14:59:48.696197 firecracker: dbx-8b6c900a107d restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.295s
+2026/11/30 15:00:12.827880 firecracker: dbx-f8b87e992bfd restored: API up in 2ms, snapshot loaded in 4ms, the guest's CA swapped in 15.331s
+2026/11/30 15:00:20.527939 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:01:09.001974 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:01:13.349247 firecracker: dbx-09c2d9415d3f idle after 1.254s, paused and saved in 866ms
+2026/11/30 15:01:13.349365 snapshot: template dbx-09c2d9415d3f booted in 2.227s, snapshotted in 2.12s
+2026/11/30 15:01:15.802224 firecracker: dbx-2d4ec76bfe31 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 2.149s
+2026/11/30 15:01:17.966438 firecracker: dbx-012a1f91a982 restored: API up in 1ms, snapshot loaded in 2ms, the guest's CA swapped in 1.997s
+2026/11/30 15:01:20.335992 firecracker: dbx-b7ab3c5ab532 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2s
+2026/11/30 15:01:22.534601 firecracker: dbx-353f830bd476 restored: API up in 1ms, snapshot loaded in 8ms, the guest's CA swapped in 1.918s
+2026/11/30 15:01:26.668163 firecracker: dbx-cf53365cac70 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 3.954s
+2026/11/30 15:01:28.729840 firecracker: dbx-d780f9f06010 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.526s
+2026/11/30 15:01:31.639976 firecracker: dbx-42ab25676f73 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.752s
+2026/11/30 15:01:34.181074 firecracker: dbx-6da40b9c7fba restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.133s
+2026/11/30 15:01:36.318819 firecracker: dbx-27f87642872d restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.979s
+2026/11/30 15:01:38.471152 firecracker: dbx-b9b40d5a740a restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.945s
+2026/11/30 15:01:40.688889 firecracker: dbx-453b5d859e97 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.047s
+2026/11/30 15:01:43.886212 firecracker: dbx-62e135431473 restored: API up in 1ms, snapshot loaded in 2ms, the guest's CA swapped in 3.024s
+2026/11/30 15:01:46.688519 firecracker: dbx-d57559286dc0 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.202s
+2026/11/30 15:01:49.277312 firecracker: dbx-3282bc72da74 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.402s
+2026/11/30 15:01:51.238532 firecracker: dbx-6eb74dd4eb79 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.69s
+2026/11/30 15:01:53.111214 firecracker: dbx-7312eda63f40 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.588s
+2026/11/30 15:01:55.671744 firecracker: dbx-09419bd00b40 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.332s
+2026/11/30 15:01:57.923318 firecracker: dbx-93cac67cec7d restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.052s
+2026/11/30 15:02:00.282794 firecracker: dbx-0fae3cfce217 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.192s
+2026/11/30 15:02:02.487080 firecracker: dbx-4c8cc72b1a75 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 2.019s
+2026/11/30 15:02:04.382317 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:02:16.465843 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:02:20.989539 firecracker: dbx-b3d0f784011e idle after 1.255s, paused and saved in 994ms
+2026/11/30 15:02:20.989615 snapshot: template dbx-b3d0f784011e booted in 2.274s, snapshotted in 2.249s
+2026/11/30 15:02:26.050957 firecracker: dbx-e07476bee22d restored: API up in 1ms, snapshot loaded in 7ms, the guest's CA swapped in 2.736s
+2026/11/30 15:02:29.091380 firecracker: dbx-6bf30d1379b4 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 2.47s
+2026/11/30 15:02:31.143329 firecracker: dbx-db3dc51c15b0 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.843s
+2026/11/30 15:02:33.443698 firecracker: dbx-c1ffcffa5f73 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 2.101s
+2026/11/30 15:02:35.505740 firecracker: dbx-c47eb5e0f8a3 restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 1.878s
+2026/11/30 15:02:37.446642 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:02:50.988739 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:02:55.660873 firecracker: dbx-ad4c73454c11 idle after 1.504s, paused and saved in 1.005s
+2026/11/30 15:02:55.660943 snapshot: template dbx-ad4c73454c11 booted in 2.163s, snapshotted in 2.509s
+2026/11/30 15:02:59.425607 firecracker: dbx-f0acb902c7c3 restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 1.683s
+2026/11/30 15:03:01.358461 firecracker: dbx-8b32e0196bf9 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.627s
+2026/11/30 15:03:02.945158 firecracker: dbx-cc5698390d48 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.417s
+2026/11/30 15:03:04.899768 firecracker: dbx-2c1d9273a16c restored: API up in 1ms, snapshot loaded in 2ms, the guest's CA swapped in 1.759s
+2026/11/30 15:03:06.664669 firecracker: dbx-e4760daf24a3 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.572s
+2026/11/30 15:03:08.232264 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:03:21.104638 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:03:25.563952 firecracker: dbx-d5ca14f2d499 idle after 1.506s, paused and saved in 989ms
+2026/11/30 15:03:25.564001 snapshot: template dbx-d5ca14f2d499 booted in 1.964s, snapshotted in 2.495s
+2026/11/30 15:03:31.758790 firecracker: dbx-1d209789a96b restored: API up in 0s, snapshot loaded in 4ms, the guest's CA swapped in 4.027s
+2026/11/30 15:03:35.398066 firecracker: dbx-2a0979172fcb restored: API up in 1ms, snapshot loaded in 14ms, the guest's CA swapped in 2.313s
+2026/11/30 15:03:37.593072 firecracker: dbx-4c6c8e498304 restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 1.844s
+2026/11/30 15:03:39.788461 firecracker: dbx-5e4046e3cbed restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.921s
+2026/11/30 15:03:42.008597 firecracker: dbx-eec79971c6c3 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 2.004s
+2026/11/30 15:03:43.697282 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:03:55.475523 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:03:59.216354 firecracker: dbx-5fe24258d5ec idle after 1.258s, paused and saved in 653ms
+2026/11/30 15:03:59.216369 snapshot: template dbx-5fe24258d5ec booted in 1.83s, snapshotted in 1.91s
+2026/11/30 15:04:01.450966 firecracker: dbx-2704e3299b53 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.542s
+2026/11/30 15:04:03.382186 firecracker: dbx-39a7a03df34b restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.746s
+2026/11/30 15:04:05.425109 firecracker: dbx-d105b6cee03d restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.871s
+2026/11/30 15:04:07.300732 firecracker: dbx-e6c3ae2b4254 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.706s
+2026/11/30 15:04:09.043336 firecracker: dbx-2c4b9bf244bf restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.571s
+2026/11/30 15:04:11.466787 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:05:22.735875 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:05:27.445457 firecracker: dbx-c96f0a8251f0 idle after 1.505s, paused and saved in 871ms
+2026/11/30 15:05:27.445483 snapshot: template dbx-c96f0a8251f0 booted in 2.334s, snapshotted in 2.375s
+2026/11/30 15:05:29.219828 firecracker: dbx-4ef1b1b162dd restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 1.733s
+2026/11/30 15:05:43.863288 firecracker: dbx-92fae11df527 restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 14.387s
+2026/11/30 15:06:00.426159 firecracker: dbx-d1e45eaac521 restored: API up in 7ms, snapshot loaded in 36ms, the guest's CA swapped in 14.936s
+2026/11/30 15:06:52.884897 firecracker: dbx-7930d4e15c49 restored: API up in 2ms, snapshot loaded in 484ms, the guest's CA swapped in 49.802s
+2026/11/30 15:07:57.322896 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:09:16.428106 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:09:22.674401 firecracker: dbx-f30e5dfd9297 idle after 1.505s, paused and saved in 1.063s
+2026/11/30 15:09:22.674634 snapshot: template dbx-f30e5dfd9297 booted in 3.677s, snapshotted in 2.569s
+2026/11/30 15:09:26.472648 firecracker: dbx-e40eb51ccdd9 restored: API up in 1ms, snapshot loaded in 4ms, the guest's CA swapped in 3.746s
+2026/11/30 15:09:54.375922 firecracker: dbx-cd4c869a7843 restored: API up in 3ms, snapshot loaded in 10ms, the guest's CA swapped in 25.056s
+2026/11/30 15:10:56.399807 pool: boot: firecracker: restore: no answer to CONNECT: read unix @->/run/deskbox/s/dbx-5f9c819db4be/sock/v.sock: use of closed network connection: 2026-11-30T15:09:56.546439171 [dbx-5f9c819db4be:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. 
+2026/11/30 15:11:59.496506 pool: boot: firecracker: restore: no answer to CONNECT: read unix @->/run/deskbox/s/dbx-2e7b09c24422/sock/v.sock: use of closed network connection: 2026-11-30T15:10:58.826182627 [dbx-2e7b09c24422:fc_vcpu 0] Received a VcpuEvent::Resume message with immediate_exit enabled. 
+2026/11/30 15:13:03.022857 pool: boot: firecracker: restore: no answer to CONNECT: read unix @->/run/deskbox/s/dbx-b0c25c3d8665/sock/v.sock: use of closed network connection: 2026-11-30T15:12:01.998310246 [dbx-b0c25c3d8665:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. 
+2026/11/30 15:14:05.575064 pool: boot: firecracker: restore: read unix @->/run/deskbox/s/dbx-80a60250e52b/sock/v.sock: use of closed network connection: 2026-11-30T15:13:05.042592788 [dbx-80a60250e52b:fc_vcpu 1] Received a VcpuEvent::Resume message with immediate_exit enabled. immediate_exit was dis
+2026/11/30 15:14:51.495788 firecracker: dbx-17a923c7d9ff restored: API up in 28ms, snapshot loaded in 447ms, the guest's CA swapped in 43.315s
+2026/11/30 15:15:14.231030 firecracker: dbx-c29b5fbfb274 restored: API up in 1ms, snapshot loaded in 10ms, the guest's CA swapped in 21.1s
+2026/11/30 15:16:16.690202 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:16:22.231425 firecracker: dbx-2a08e2108e4d idle after 1.509s, paused and saved in 1.151s
+2026/11/30 15:16:22.231473 snapshot: template dbx-2a08e2108e4d booted in 2.881s, snapshotted in 2.66s
+2026/11/30 15:16:25.761832 firecracker: dbx-5221e556cb53 restored: API up in 1ms, snapshot loaded in 2ms, the guest's CA swapped in 2.345s
+2026/11/30 15:17:32.560906 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runc, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:17:38.469087 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runc, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:17:43.127052 pool: boot: context canceled
+2026/11/30 15:17:44.229379 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runc, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:18:08.279987 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime crun, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:18:12.319540 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime crun, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:18:19.374368 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime crun, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:18:42.701998 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runsc, pool 1, refill delay 2s, cpus 0, snapshot false
+2026/11/30 15:18:56.529828 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runsc, pool 1, refill delay 2s, cpus 0, snapshot false
+2026/11/30 15:19:52.249037 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runsc, pool 0, refill delay 2s, cpus 0, snapshot false
+2026/11/30 15:20:37.483759 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:21:22.164888 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:21:26.442700 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:21:32.313058 firecracker: dbx-ece4476fe592 idle after 1.76s, paused and saved in 1.406s
+2026/11/30 15:21:32.313138 snapshot: template dbx-ece4476fe592 booted in 2.705s, snapshotted in 3.166s
+2026/11/30 15:21:43.057563 firecracker: dbx-6821f69a6b18 restored: API up in 2ms, snapshot loaded in 9ms, the guest's CA swapped in 10.697s
+2026/11/30 15:22:50.441956 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:23:06.144802 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:24:01.003955 pool: boot: context canceled
+2026/11/30 15:24:02.232255 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:24:05.572694 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:24:14.751930 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:25:00.020203 pool: boot: context canceled
+2026/11/30 15:25:01.172313 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:27:16.790382 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runc, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:27:21.921601 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runc, pool 1, refill delay 0s, cpus 0, snapshot false
+2026/11/30 15:27:23.126131 pool: boot: context canceled
+2026/11/30 15:27:24.241455 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime runc, pool 0, refill delay 0s, cpus 0, snapshot false
