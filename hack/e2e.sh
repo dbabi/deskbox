@@ -13,6 +13,16 @@ for c in deskboxd deskbox-guest; do
 done
 go build -o bin/deskbox ./cmd/deskbox
 vm() { limactl shell deskbox -- "$@"; }
+# Waits for deskboxd's pool to hold a warm sandbox, up to 90 s as bench does. A refill starts only --refill-delay
+# after the last claim (2 s under runsc).
+warm() {
+  for _ in $(seq 900); do
+    [[ $(curl -fs 127.0.0.1:18170/healthz) == *'"warm":1'* ]] && return
+    sleep 0.1
+  done
+  echo "pool never warm" >&2
+  return 1
+}
 # An address on the VM the sandbox must not reach directly: the VM's own sshd on its primary interface.
 direct="$(vm sh -c "ip -4 -o addr show scope global | awk '{print \$4}' | cut -d/ -f1 | head -1"):22"
 
@@ -23,7 +33,9 @@ for rt in "${runtimes[@]}"; do
   vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1 --allow-exec
   ./bin/deskbox demo --record --out "$out/demo"
   ./bin/deskbox verify --out "$out" --direct "$direct" --probes
-  # Host side, any runtime: the host uid of every process in a sandbox cgroup. None may be root.
+  # Host side, any runtime: the host uid of every process in a sandbox cgroup. None may be root. demo and verify
+  # have deleted their sessions, so the sandbox read is the pool's.
+  warm
   vm sudo /deskbox/hack/host-uids.sh >"$out/host-uids.txt"
   echo "== $rt: timings, warm pool"
   vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1
