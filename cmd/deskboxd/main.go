@@ -38,6 +38,9 @@ func main() {
 	maxS := flag.Int("max", 4, "most live sessions")
 	memMiB := flag.Int64("memory", 1024, "memory limit per sandbox, MiB")
 	pids := flag.Int64("pids", 1024, "process limit per sandbox")
+	// Sized for a browser: chromium opens at most 32 ordinary connections to a proxy, and 1 GiB is hundreds of pages.
+	egressConns := flag.Int("egress-conns", 64, "requests and tunnels in flight per sandbox's egress proxy (0: no cap)")
+	egressBytes := flag.Int64("egress-bytes", 1<<30, "bytes per session's egress, both ways, across resets (0: no cap)")
 	width := flag.Int("width", 1280, "screen width")
 	height := flag.Int("height", 800, "screen height")
 	allowExec := flag.Bool("allow-exec", false, "enable POST /exec (isolation tests only)")
@@ -74,7 +77,7 @@ func main() {
 	m, err := session.New(session.Config{
 		Runtime: o, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
 		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, Static: static,
-		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot,
+		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot, EgressConns: *egressConns, EgressBytes: *egressBytes,
 	})
 	if err != nil {
 		log.Fatal(err)

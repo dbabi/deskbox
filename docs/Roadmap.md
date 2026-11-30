@@ -41,7 +41,7 @@ Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed).
 | Task | Done when |
 |---|---|
 | HTTPS credential injection | A per-session CA in the sandbox's NSS store; TLS is intercepted only for credential hosts; the key never enters the sandbox. |
-| Egress abuse tests | DNS rebinding, redirects to off-list hosts, and capped byte and connection rates per session, each with a test. |
+| Egress abuse tests: **built** (#8) | DNS rebinding, redirects to off-list hosts, and capped byte and connection rates per session, each with a test. Built: tests for rebinding and redirects (neither needed new code), a byte budget per session that lasts across resets (1 GiB, plus 512 bytes and the name per connection) and 64 requests in flight per sandbox. They are totals and a concurrency limit, not per-second rates (`DECISIONS.md` 16). In the VM, a 4096-byte budget let two GETs of the stand-in page through, cut the third and refused the rest. With the default caps, demo passes 10/10 and verify 18/18 on runc, crun and gVisor, and an A/B with the caps off and on shows no measurable cost (`results/`). |
 | Egress audit export | Every decision as JSON Lines per session, with the sandbox generation. |
 
 ## 4. Agents and evidence

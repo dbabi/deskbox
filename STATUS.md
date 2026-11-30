@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-29.
+Updated 2026-11-30.
 
 ## v0: done
 
@@ -12,10 +12,11 @@ Updated 2026-11-29.
 | `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
 
 Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (10/10) and isolation checks
-(18/18), with no sandbox process running as host root and no cgroup left behind. The latest run is after the fuzzing
-fixes (#26). Numbers in `results/README.md`: warm-pool reset to first page request p50 371 ms (runc), 271 ms (crun),
-552 ms (gVisor); without a pool 488, 455 and 2055 ms. v0's run gave 241, 236 and 477 ms warm; the latest run shared
-the Mac with other VMs (`results/README.md` reads the difference). About 200 MiB per runc session, 260 MiB per gVisor
+(18/18), with no sandbox process running as host root and no cgroup left behind. The latest run is after the egress
+caps (#8), which were on at their defaults and never refused anything. Numbers in `results/README.md`: warm-pool reset
+to first page request p50 238 ms (runc), 246 ms (crun), 610 ms (gVisor); without a pool 471, 442 and 2346 ms. v0's
+run gave 241, 236 and 477 ms warm. An A/B on gVisor with the caps off and on shows no measurable cost from them, so
+its slower run is run-to-run (`results/README.md` reads it). About 200 MiB per runc session, 260 MiB per gVisor
 session.
 
 ## What works
@@ -24,6 +25,13 @@ session.
 - Computer-use actions (Anthropic tool vocabulary) over X11/XTEST, screenshots via GetImage.
 - Egress allowlist with pinned dialing and non-public refusal; per-session fake credentials injected on plain HTTP.
   Allow rules match host names only, so a malformed name costs no lookup.
+- Egress caps: requests and tunnels in flight per sandbox (`--egress-conns`, default 64, `429 conn_limit`), and a byte
+  budget per session that lasts across resets (`--egress-bytes`, default 1 GiB, `403 byte_limit`). Each upstream
+  connection also costs 512 bytes plus its name, so empty tunnels and refused lookups end at the cap too. A
+  connection that crosses the cap is cut there. In the VM, a 4096-byte budget let two GETs of the stand-in page
+  through, cut the third and refused the rest (`results/runc/egress-caps.txt`).
+- Tests pin DNS rebinding (one lookup per connection; only the checked answers are dialed) and redirects to off-list
+  hosts (passed back unfollowed; the follow-up meets the allowlist before any lookup).
 - Reset swaps in a warm sandbox and revokes the old credential.
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
@@ -44,6 +52,10 @@ session.
 5. Density beyond 6 sessions; per-session CPU caps.
 6. Keep the fuzz corpus between the weekly runs, so the search goes deeper over time; today each run starts from the
    checked-in seeds.
+7. Egress rates and idle connections. The caps are a total and a concurrency limit, not per-second rates: a sandbox
+   can still spend its budget as a burst of handshakes to an allowed host (a token bucket is the upgrade). Idle
+   keep-alive connections to `egress.sock` don't count against the in-flight cap; they are bounded only by the
+   sandbox's pids and open-file limits.
 
 ## Found and fixed during v0
 
@@ -60,6 +72,16 @@ session.
   refused.
 - An upstream status under 100 made the proxy's handler panic and drop the sandbox's connection. It now gets 502
   `bad_response`, and the log keeps the injected header, since the request went out.
+
+## Found and fixed during the egress caps (#8)
+
+- The plain-HTTP transport asked upstreams for gzip on the sandbox's behalf and unzipped the answer. A client that
+  sent no `Accept-Encoding` (curl, scripts) got up to about 1000 times what the byte meter counted, unzipped on
+  deskboxd's CPU. Encodings now pass through unchanged.
+- A plain-HTTP body cut short (by the cap or a failing upstream) ended cleanly, so a chunked body looked complete. It
+  now drops the connection.
+- Plain-HTTP refusals at dial time (`non_public`, `no_such_name`, `byte_limit`) answered 502; they now answer 403, as
+  CONNECT does.
 
 ## Blocked
 

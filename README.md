@@ -66,7 +66,10 @@ DELETE /v1/sessions/{id}
 
 Allow entries are `host`, `*.suffix` or either with `:port` (no port means 80 and 443). The proxy checks the entry
 before it looks anything up, refuses a name whose answers include a non-public address, and dials only the addresses
-it checked.
+it checked. It also caps each sandbox's requests and tunnels in flight (`--egress-conns`, default 64), and the bytes a
+session carries both ways over its whole life, resets included (`--egress-bytes`, default 1 GiB). Each connection also
+costs 512 bytes plus its host name, for the lookup and the handshake. The egress log shows those refusals as
+`conn_limit` and `byte_limit`.
 
 ## Run it
 

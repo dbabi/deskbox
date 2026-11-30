@@ -1,10 +1,10 @@
 # Results
 
-The checks and timings were produced by `N=10 hack/e2e.sh runc crun runsc` on 2026-11-29, after the proxy changes
-in #26 (allow rules match host names only, `bad_response`); its log is [`e2e.txt`](e2e.txt). Density was produced by
-`hack/density.sh <runtime> 6` at v0, the same day. All of it ran in the deskbox Lima VM: vz with nested
-virtualization on an Apple M5 Pro, 4 vCPUs, 6 GiB, Debian 13, kernel 6.12.115. Raw data per runtime in
-`results/<runtime>/`.
+The checks and timings were produced by `N=10 hack/e2e.sh runc crun runsc` on 2026-11-29, after the egress caps in
+#8 (a byte budget per session and a cap on requests in flight, both on at their defaults in every run), merged with
+the fuzzing fixes in #26; its log is [`e2e.txt`](e2e.txt). Density was produced by `hack/density.sh <runtime> 6` at
+v0, the same day. All of it ran in the deskbox Lima VM: vz with nested virtualization on an Apple M5 Pro, 4 vCPUs,
+6 GiB, Debian 13, kernel 6.12.115. Raw data per runtime in `results/<runtime>/`.
 
 ## Checks
 
@@ -26,6 +26,10 @@ fails, and there is no DNS. The session credential is not in the sandbox's writa
 with no capabilities and no_new_privs. Seccomp blocks new user and network namespaces. The rootfs is read-only and
 the memory limit is 1 GiB. Reset removes files written before it, and the new sandbox gets a live credential.
 
+The default egress caps (64 requests and tunnels in flight per sandbox, 1 GiB per session) never refused anything in
+this run: every egress event in each runtime's `demo/demo.json` and `verify.json` is `ok` or `not_allowlisted`, with
+no `conn_limit` or `byte_limit`.
+
 ## Timings
 
 "create/reset to first page request" is from the API call until the stand-in receives the new browser's request for
@@ -36,56 +40,79 @@ every sandbox on demand.
 
 | runtime | pool | measurement | n | p50 ms | p95 ms | min | max |
 |---|---|---|---|---|---|---|---|
-| crun | 0 | create to first page request | 10 | 458.86 | 767.75 | 412.79 | 767.75 |
-| crun | 0 | reset to first page request | 10 | 455.39 | 695.86 | 416.22 | 695.86 |
-| crun | 0 | reset: sandbox swap | 10 | 220.68 | 469.80 | 194.32 | 469.80 |
-| crun | 0 | reset: navigate keystrokes | 10 | 171.53 | 176.39 | 166.33 | 176.39 |
-| crun | 0 | screenshot (1280x800 PNG) | 10 | 21.63 | 90.83 | 15.97 | 90.83 |
-| crun | 1 | create to first page request | 10 | 253.78 | 433.19 | 235.99 | 433.19 |
-| crun | 1 | reset to first page request | 10 | 270.52 | 300.39 | 238.07 | 300.39 |
-| crun | 1 | reset: sandbox swap | 10 | 0.00 | 0.02 | 0.00 | 0.02 |
-| crun | 1 | reset: navigate keystrokes | 10 | 200.24 | 241.08 | 178.32 | 241.08 |
-| crun | 1 | screenshot (1280x800 PNG) | 10 | 40.67 | 56.16 | 30.85 | 56.16 |
-| runc | 0 | create to first page request | 10 | 459.68 | 967.66 | 441.81 | 967.66 |
-| runc | 0 | reset to first page request | 10 | 487.51 | 551.69 | 431.54 | 551.69 |
-| runc | 0 | reset: sandbox swap | 10 | 252.69 | 327.51 | 206.27 | 327.51 |
-| runc | 0 | reset: navigate keystrokes | 10 | 170.99 | 178.64 | 165.84 | 178.64 |
-| runc | 0 | screenshot (1280x800 PNG) | 10 | 19.92 | 47.10 | 14.77 | 47.10 |
-| runc | 1 | create to first page request | 10 | 360.62 | 427.82 | 232.64 | 427.82 |
-| runc | 1 | reset to first page request | 10 | 371.05 | 548.21 | 255.39 | 548.21 |
+| crun | 0 | create to first page request | 10 | 447.47 | 501.84 | 391.06 | 501.84 |
+| crun | 0 | reset to first page request | 10 | 441.96 | 495.48 | 369.02 | 495.48 |
+| crun | 0 | reset: sandbox swap | 10 | 221.21 | 264.77 | 144.19 | 264.77 |
+| crun | 0 | reset: navigate keystrokes | 10 | 175.64 | 180.65 | 165.41 | 180.65 |
+| crun | 0 | screenshot (1280x800 PNG) | 10 | 20.07 | 31.12 | 14.57 | 31.12 |
+| crun | 1 | create to first page request | 10 | 243.10 | 253.54 | 225.18 | 253.54 |
+| crun | 1 | reset to first page request | 10 | 246.06 | 292.06 | 236.19 | 292.06 |
+| crun | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
+| crun | 1 | reset: navigate keystrokes | 10 | 189.39 | 211.82 | 181.91 | 211.82 |
+| crun | 1 | screenshot (1280x800 PNG) | 10 | 35.57 | 50.32 | 21.87 | 50.32 |
+| runc | 0 | create to first page request | 10 | 473.71 | 492.50 | 450.25 | 492.50 |
+| runc | 0 | reset to first page request | 10 | 470.53 | 503.69 | 456.27 | 503.69 |
+| runc | 0 | reset: sandbox swap | 10 | 242.50 | 282.63 | 227.43 | 282.63 |
+| runc | 0 | reset: navigate keystrokes | 10 | 173.72 | 175.54 | 167.98 | 175.54 |
+| runc | 0 | screenshot (1280x800 PNG) | 10 | 17.92 | 22.24 | 15.91 | 22.24 |
+| runc | 1 | create to first page request | 10 | 236.09 | 245.61 | 227.59 | 245.61 |
+| runc | 1 | reset to first page request | 10 | 238.23 | 255.52 | 229.04 | 255.52 |
 | runc | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
-| runc | 1 | reset: navigate keystrokes | 10 | 242.40 | 339.60 | 191.11 | 339.60 |
-| runc | 1 | screenshot (1280x800 PNG) | 10 | 61.92 | 122.22 | 21.21 | 122.22 |
-| runsc | 0 | create to first page request | 10 | 1415.00 | 1602.62 | 1306.56 | 1602.62 |
-| runsc | 0 | reset to first page request | 10 | 2054.57 | 2192.72 | 1945.31 | 2192.72 |
-| runsc | 0 | reset: sandbox swap | 10 | 1702.98 | 1808.01 | 1604.62 | 1808.01 |
-| runsc | 0 | reset: navigate keystrokes | 10 | 230.77 | 242.17 | 213.68 | 242.17 |
-| runsc | 0 | screenshot (1280x800 PNG) | 10 | 40.75 | 50.24 | 30.38 | 50.24 |
-| runsc | 1 | create to first page request | 10 | 424.97 | 453.41 | 340.20 | 453.41 |
-| runsc | 1 | reset to first page request | 10 | 552.29 | 688.30 | 521.91 | 688.30 |
+| runc | 1 | reset: navigate keystrokes | 10 | 182.94 | 200.41 | 174.67 | 200.41 |
+| runc | 1 | screenshot (1280x800 PNG) | 10 | 34.22 | 52.83 | 23.05 | 52.83 |
+| runsc | 0 | create to first page request | 10 | 1640.91 | 2409.47 | 1463.13 | 2409.47 |
+| runsc | 0 | reset to first page request | 10 | 2346.32 | 3657.58 | 1846.92 | 3657.58 |
+| runsc | 0 | reset: sandbox swap | 10 | 1897.41 | 2929.82 | 1529.41 | 2929.82 |
+| runsc | 0 | reset: navigate keystrokes | 10 | 236.81 | 357.42 | 214.00 | 357.42 |
+| runsc | 0 | screenshot (1280x800 PNG) | 10 | 45.34 | 56.80 | 28.80 | 56.80 |
+| runsc | 1 | create to first page request | 10 | 373.18 | 440.76 | 319.60 | 440.76 |
+| runsc | 1 | reset to first page request | 10 | 609.83 | 642.31 | 561.76 | 642.31 |
 | runsc | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
-| runsc | 1 | reset: navigate keystrokes | 10 | 341.48 | 371.05 | 309.12 | 371.05 |
-| runsc | 1 | screenshot (1280x800 PNG) | 10 | 62.89 | 77.66 | 48.36 | 77.66 |
+| runsc | 1 | reset: navigate keystrokes | 10 | 354.32 | 371.22 | 339.21 | 371.22 |
+| runsc | 1 | screenshot (1280x800 PNG) | 10 | 58.52 | 69.25 | 41.09 | 69.25 |
 
 Reading the numbers:
 
-- With a warm pool, the sandbox swap costs microseconds (a channel receive). Reset to page is 271 ms on crun and
-  371 ms on runc at p50, and most of it is the keystroke navigation (200 and 242 ms): a 100 ms pause after ctrl+L
+- With a warm pool, the sandbox swap costs microseconds (a channel receive). Reset to page is 238 ms on runc and
+  246 ms on crun at p50, and most of it is the keystroke navigation (183 and 189 ms): a 100 ms pause after ctrl+L
   plus 2 ms per character. A faster pause dropped keys under gVisor (`DECISIONS.md` 11). Navigating over a channel
   the browser exposes instead of the keyboard would remove most of it.
-- Without a pool, a runc or crun sandbox goes from nothing to a mapped chromium window in about 220-250 ms. gVisor
-  takes about 1.7 s: chromium starting under systrap is the cost.
-- This run is slower than v0's (N=20, warm reset to page p50 241 ms on runc, 236 ms on crun, 477 ms on gVisor:
-  `git show 1da0262:results/README.md`). It shared the Mac with other VMs (load average about 20, end of `e2e.txt`).
-  The extra time comes and goes from run to run, which points at the load, not the proxy change. In runc's warm
-  runs 2-6, the keystrokes, which never touch the proxy, took 242-340 ms, and the page request reached the stand-in
-  129-234 ms after them. In the other five runs the keystrokes took 191-231 ms and the request arrived 56-65 ms after
-  them, as at v0 (53-67 ms; the bench polls the stand-in every 50 ms).
-- v0's run had gVisor warm-pool p95s of 4-7 s; this one has 0.45 s (create) and 0.69 s (reset), so the spikes come
+- Without a pool, a runc or crun sandbox goes from nothing to a mapped chromium window in about 220-245 ms. gVisor
+  takes about 1.9 s: chromium starting under systrap is the cost. Its cold reset p95 of 3.66 s is one boot that took
+  2.9 s; a boot never touches the proxy.
+- runc and crun are back at v0's level (N=20, warm reset to page p50 241 ms on runc, 236 ms on crun:
+  `git show 1da0262:results/README.md`). The run before this one, after #26, had 371 and 271 ms under a load
+  average of about 20 (`git show 1f1afb1:results/README.md`). On both, the page request now reaches the stand-in
+  54 ms p50 after the API answers, as at v0 (53-67 ms; the bench polls the stand-in every 50 ms).
+- gVisor's warm reset to page is 610 ms p50, against 552 ms after #26 and 477 ms at v0. The caps are not the
+  difference. With the same deskboxd, caps off and on, alternated twice (N=10 each, `runsc/caps-ab/`), the means of
+  the 20 runs per arm are 599 and 618 ms (reset to page, permutation p=0.44) and 397 and 407 ms (create to page,
+  p=0.59). The keystrokes alone, which never touch the proxy, differ by 5 ms (p=0.64). The Mac's load average was 19
+  when this run started and 28 when its gVisor timings ended (end of `e2e.txt`).
+- v0's run had gVisor warm-pool p95s of 4-7 s; this one has 0.44 s (create) and 0.64 s (reset), so the spikes come
   and go. They look like the pool refilling in the background while the session's browser loads: both compete for
   the VM's 4 vCPUs, and a booting chromium under gVisor is CPU-heavy. Pacing refills behind active sessions is on
   the roadmap.
 - Screenshot is GetImage plus PNG encode in the guest, then base64 in JSON to the Mac.
+
+## Egress caps (`runc/egress-caps.txt`, `runsc/caps-ab/`)
+
+`runc/egress-caps.txt` runs deskboxd with a 4096-byte session budget, then six plain-HTTP GETs and two CONNECTs to
+`app.deskbox.test` from inside the sandbox, through its proxy port. The raw egress log is
+`runc/egress-caps-events.json`.
+
+| request | answer | egress event |
+|---|---|---|
+| GET 1, 2 | 200 | `ok` |
+| GET 3 | none (curl: 000) | `ok`, then `byte_limit` in the same millisecond: the body crossed the cap, and the proxy dropped the connection |
+| GET 4-6 | 403 | `byte_limit`, before any dial |
+| CONNECT 1, 2 (`curl -p`) | 403 (curl: 000, exit 56) | `byte_limit`, before any dial |
+
+Chromium's own background requests in the same session (`clients2.google.com`, `update.googleapis.com`) were refused
+`not_allowlisted` first and cost the budget nothing.
+
+`runsc/caps-ab/` is the A/B above: `ab.txt` has the commands, the bench logs and the analysis, and the
+`bench-pool1-caps-{off,on}-{1,2}.json` files have the runs.
 
 ## Density (`<runtime>/density.txt`)
 

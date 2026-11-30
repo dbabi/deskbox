@@ -51,6 +51,8 @@ type Config struct {
 	AllowExec   bool              // tests only: run commands in a sandbox
 	ReadyWait   time.Duration     // how long a sandbox may take to say hello
 	CgroupRoot  string            // host dir of sandbox cgroups ("" skips removal); runtimes don't all remove them
+	EgressConns int               // requests and tunnels a sandbox may have in flight through its proxy (0: no cap)
+	EgressBytes int64             // bytes a session's egress may carry, both ways, across resets (0: no cap)
 	Logf        func(format string, a ...any)
 }
 
@@ -285,6 +287,7 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 				s.logEvent(e)
 			}
 		},
+		MaxConns: m.cfg.EgressConns,
 	}
 	go sb.proxy.Serve(sb.egressL)
 	spec, err := oci.Spec(oci.Options{
@@ -413,8 +416,8 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // policy builds a session's egress policy and validates its spec.
-func (m *Manager) policy(spec Spec, token string) (*egress.Policy, error) {
-	p := &egress.Policy{Static: m.cfg.Static}
+func (m *Manager) policy(spec Spec, token string, budget *egress.Budget) (*egress.Policy, error) {
+	p := &egress.Policy{Static: m.cfg.Static, Budget: budget}
 	if len(spec.Allow) > 64 {
 		return nil, fmt.Errorf("%w: at most 64 allow entries", ErrBadReq)
 	}
@@ -464,7 +467,7 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Session, Timing, erro
 		return nil, Timing{}, fmt.Errorf("%w: url too long", ErrBadReq)
 	}
 	token := "dbx_fake_" + randID(16)
-	pol, err := m.policy(spec, token)
+	pol, err := m.policy(spec, token, &egress.Budget{Max: m.cfg.EgressBytes})
 	if err != nil {
 		return nil, Timing{}, err
 	}
@@ -611,7 +614,7 @@ func (m *Manager) Reset(ctx context.Context, id string) (Timing, error) {
 	}
 	t0 := time.Now()
 	token := "dbx_fake_" + randID(16)
-	pol, err := m.policy(s.Spec, token)
+	pol, err := m.policy(s.Spec, token, s.policy.Load().Budget) // a fresh sandbox, not a fresh byte budget
 	if err != nil {
 		return Timing{}, err
 	}

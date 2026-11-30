@@ -147,3 +147,57 @@ Two finds are fixed:
 log must never say a credential stayed in the proxy when it was sent. The proxy counts a request as sent once the
 Transport has a connection for it (`httptrace` `GotConn`). A failure before that point keeps its own reason, and the
 event names no injected header.
+
+## 16. Egress caps: a byte budget per session, and requests in flight per sandbox
+
+deskbox caps two things:
+
+- the requests and tunnels a sandbox has in flight at once (`--egress-conns`, default 64). Over the cap:
+  `429 conn_limit`.
+- the bytes a session moves (`--egress-bytes`, default 1 GiB): to and from upstreams, both directions, over CONNECT
+  and plain HTTP, plus 512 bytes and the host name for each upstream connection. Over the cap: `403 byte_limit`.
+
+The byte budget lives in the session's egress policy, and every policy a session has shares it. So a reset gives a
+fresh sandbox and a fresh credential, but not a fresh budget. A budget that refilled on every reset would bound only
+one sandbox generation, not the session.
+
+The in-flight cap stays with each sandbox's proxy. A session has one live sandbox at a time, and per-sandbox counting
+means the old sandbox's last requests during a reset never take the new sandbox's slots.
+
+Each connection pays a fixed charge because an empty tunnel or a refused lookup carries no payload. Without the
+charge, a sandbox could open connections to an allowlisted host for its whole life. Under a `*.suffix` rule it could
+also send data out in the names it asks the proxy to look up. The charge is taken before the lookup. 512 bytes is
+about what a lookup and a TCP open and close put on the wire.
+
+The checks run in this order:
+
+1. The allowlist, so an off-list name is still refused as `not_allowlisted` before any lookup.
+2. A spent budget (`byte_limit`).
+3. A free slot (`conn_limit`).
+4. The connection's charge (`byte_limit`).
+
+The byte meter wraps the upstream connection. Headers and bodies count alike, and one counter covers every
+connection. A read or write that would cross the cap is cut at the cap, the connection is closed, and a `byte_limit`
+event is logged. A plain-HTTP body cut short drops the connection, so a chunked body can't look complete.
+
+The proxy never changes a body's encoding. Its upstream transport doesn't ask for gzip on the sandbox's behalf and
+doesn't unzip. Otherwise the sandbox could get far more than the meter counted, unzipped on deskboxd's CPU.
+
+These are a total and a concurrency limit, not per-second rates. With the charge, the total also bounds the number of
+connections: about 2 million per session at the default.
+
+The in-flight cap counts requests and tunnels, not idle keep-alive connections. Chromium opens at most 32 ordinary
+connections to a proxy, so the default never limits a browser, only something else in the sandbox.
+
+DNS rebinding and redirects needed no new code:
+
+- The proxy already looked a name up once per connection and dialed only the answers it checked.
+- `http.Transport.RoundTrip` doesn't follow redirects, so a 3xx goes back to the browser, and the browser's next
+  request meets the allowlist like any other.
+
+The new tests pin both.
+
+With decision 15, a plain-HTTP failure reads as follows. A refusal at the dial (`non_public`, `no_such_name`,
+`byte_limit`) answers `403`, as CONNECT does, and names no injected header. A failed dial answers `502 dial_failed`.
+Once the Transport has a connection, the upstream may have the request: the cap cutting it is still `byte_limit`
+(`403`), anything else is `bad_response` (`502`), and both events name the injected header.

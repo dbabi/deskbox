@@ -1,7 +1,8 @@
 // Package egress is a sandbox's only way out: an HTTP proxy on the sandbox's egress.sock that lets a request through
 // only when its host:port is on the session's allowlist. It resolves names itself, refuses any non-public answer, and
 // dials exactly the addresses it checked (pinned dialing, as agentbox's brokers do). For plain-HTTP requests to a host
-// with a credential rule it adds the session's credential, so the secret never enters the sandbox.
+// with a credential rule it adds the session's credential, so the secret never enters the sandbox. It also caps the
+// requests and tunnels in flight and the bytes each session moves.
 package egress
 
 import (
@@ -121,6 +122,8 @@ type Policy struct {
 	// stand-in upstreams on the VM's loopback; a session request can't set it.
 	Static map[string]string
 	Creds  []Cred
+	// Budget is the session's byte cap. Every policy a session has shares one, so a reset doesn't refill it.
+	Budget *Budget
 }
 
 // Allowed is whether p lets host:port through.

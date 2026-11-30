@@ -289,9 +289,13 @@ func (pc *proxyCase) run() {
 			if slices.Contains(r.Header.Values("Authorization"), fuzzAuth) {
 				pc.forged.Store(true)
 			}
-			// net/http recovers a handler's panic and only logs it; here it fails the case.
+			// net/http recovers a handler's panic and only logs it; here it fails the case. Except ErrAbortHandler:
+			// that is how the proxy drops a connection whose body was cut short, so it goes on to net/http as in
+			// Proxy.Serve, which closes the connection without finishing the response.
 			defer func() {
-				if v := recover(); v != nil {
+				if v := recover(); v == http.ErrAbortHandler {
+					panic(v)
+				} else if v != nil {
 					pc.errorf("proxy panicked: %v\n%s", v, debug.Stack())
 				}
 			}()
