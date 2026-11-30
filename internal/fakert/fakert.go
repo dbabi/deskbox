@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"deskbox/internal/proto"
 )
@@ -37,6 +38,7 @@ func New() *Runtime {
 func (f *Runtime) Name() string { return "fake" }
 
 func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error {
+	started := time.Now() // the hello's times count from here, as deskbox-guest's count from its own start
 	f.Mu.Lock()
 	if f.FailNext {
 		f.FailNext = false
@@ -58,7 +60,8 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 	f.Conns[id] = c
 	f.Mu.Unlock()
 	go func() {
-		proto.WriteMsg(c, proto.Hello{Width: 1280, Height: 800, BrowserMS: 5})
+		up := time.Since(started).Milliseconds()
+		proto.WriteMsg(c, proto.Hello{Width: 1280, Height: 800, XReadyMS: up / 2, BrowserMS: up})
 		for {
 			var req proto.Request
 			if err := proto.ReadMsg(c, &req, 1<<20); err != nil {

@@ -90,6 +90,7 @@ type Session struct {
 	policy atomic.Pointer[egress.Policy]
 	events []Event
 	resets int
+	traces []Generation
 }
 
 // Event is one egress decision tagged with the sandbox generation it came from.
@@ -127,6 +128,7 @@ type sandbox struct {
 	owner   atomic.Pointer[Session]
 	dead    atomic.Bool
 	started time.Time
+	marks   []mark // boot and claim steps, for the trace of the session that claims it
 }
 
 // Manager owns every session and the warm pool.
@@ -310,9 +312,11 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 			accepted <- c
 		}
 	}()
+	rtStart := time.Now()
 	if err := m.cfg.Runtime.Start(ctx, sb.id, bundle, logf); err != nil {
 		return fail(fmt.Errorf("%w: %s", err, tail(filepath.Join(sb.dir, "guest.log"), 600)))
 	}
+	rtEnd := time.Now()
 	select {
 	case sb.conn = <-accepted:
 	case <-time.After(m.cfg.ReadyWait):
@@ -324,10 +328,12 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 	if err := proto.ReadMsg(sb.conn, &sb.hello, 4096); err != nil {
 		return fail(fmt.Errorf("sandbox %s: hello: %w", sb.id, err))
 	}
+	helloAt := time.Now()
 	sb.conn.SetDeadline(time.Time{})
 	if sb.hello.Width != m.cfg.Width || sb.hello.Height != m.cfg.Height {
 		return fail(fmt.Errorf("sandbox %s: guest screen %dx%d", sb.id, sb.hello.Width, sb.hello.Height))
 	}
+	sb.marks = bootMarks(sb.hello, sb.started, rtStart, rtEnd, helloAt)
 	return sb, nil
 }
 
@@ -397,7 +403,7 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 				m.destroy(sb)
 				continue
 			}
-			return sb, Timing{Warm: true, ClaimMS: ms(time.Since(t0))}, nil
+			return sb, Timing{Warm: true, ClaimMS: sb.claimed(t0)}, nil
 		default:
 		}
 		break
@@ -407,7 +413,7 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 		return nil, Timing{}, err
 	}
 	m.kick()
-	return sb, Timing{ClaimMS: ms(time.Since(t0)), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
+	return sb, Timing{ClaimMS: sb.claimed(t0), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
@@ -485,27 +491,31 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Session, Timing, erro
 		m.mu.Unlock()
 		return nil, Timing{}, err
 	}
-	m.attach(s, sb, token)
+	gen := m.attach(s, sb, token)
 	t1 := time.Now()
 	if err := m.open(ctx, s); err != nil {
 		m.Delete(s.ID)
 		return nil, Timing{}, err
 	}
-	tm.NavigateMS = ms(time.Since(t1))
-	tm.TotalMS = ms(time.Since(t0))
+	t2 := time.Now()
+	tm.NavigateMS = ms(t2.Sub(t1))
+	tm.TotalMS = ms(t2.Sub(t0))
+	s.record(SpanCreate, gen, sb, tm.Warm, t0, t1, t2)
 	return s, tm, nil
 }
 
-// attach makes sb s's sandbox and registers s's credential.
-func (m *Manager) attach(s *Session, sb *sandbox, token string) {
+// attach makes sb s's sandbox and registers s's credential. It returns the generation sb is.
+func (m *Manager) attach(s *Session, sb *sandbox, token string) int {
 	s.mu.Lock()
 	s.sb, s.token = sb, token
 	s.gen++
+	gen := s.gen
 	s.mu.Unlock()
 	sb.owner.Store(s)
 	m.mu.Lock()
 	m.tokens[token] = s.ID
 	m.mu.Unlock()
+	return gen
 }
 
 // open sends the browser to the session's start page.
@@ -628,13 +638,15 @@ func (m *Manager) Reset(ctx context.Context, id string) (Timing, error) {
 	delete(m.tokens, oldToken)
 	m.mu.Unlock()
 	s.policy.Store(pol)
-	m.attach(s, sb, token)
+	gen := m.attach(s, sb, token)
 	t1 := time.Now()
 	if err := m.open(ctx, s); err != nil {
 		return Timing{}, err
 	}
-	tm.NavigateMS = ms(time.Since(t1))
-	tm.TotalMS = ms(time.Since(t0))
+	t2 := time.Now()
+	tm.NavigateMS = ms(t2.Sub(t1))
+	tm.TotalMS = ms(t2.Sub(t0))
+	s.record(SpanReset, gen, sb, tm.Warm, t0, t1, t2)
 	m.wg.Add(1)
 	go func() { defer m.wg.Done(); m.destroy(old) }()
 	return tm, nil

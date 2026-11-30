@@ -1,6 +1,7 @@
 // Command deskbox drives a deskboxd from outside the VM. "demo" is the scripted computer-use driver (no model): it
 // opens a page, clicks, types, takes screenshots, hits the egress policy and resets. "verify" runs the isolation
-// checks (deskboxd needs --allow-exec). "bench" times session start and reset. Each writes its evidence to --out.
+// checks (deskboxd needs --allow-exec). "bench" times session start and reset, and with --trace keeps each run's
+// timeline. Each writes its evidence to --out.
 package main
 
 import (
@@ -27,6 +28,7 @@ func main() {
 	n := fs.Int("n", 10, "bench: runs per measurement")
 	direct := fs.String("direct", "", "verify: an IP:port on the VM the sandbox must not reach directly")
 	label := fs.String("label", "", "bench: label for this configuration")
+	trace := fs.Bool("trace", false, "bench: also save every run's session timeline to trace-<label>.json")
 	fs.Parse(os.Args[2:])
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
@@ -40,7 +42,7 @@ func main() {
 	case "verify":
 		err = verify(ctx, c, *out, *direct)
 	case "bench":
-		err = bench(ctx, c, *out, *n, *label)
+		err = bench(ctx, c, *out, *n, *label, *trace)
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

@@ -59,6 +59,9 @@ func TestClient(t *testing.T) {
 	if _, err := c.Egress(ctx, cr.Session.ID); err != nil {
 		t.Fatal(err)
 	}
+	if tr, err := c.Trace(ctx, cr.Session.ID); err != nil || len(tr.Generations) != 2 || tr.Generations[1].Op != session.SpanReset {
+		t.Fatalf("trace %+v %v", tr, err)
+	}
 	if _, err := c.Standin(ctx, cr.Session.ID); err != nil {
 		t.Fatal(err)
 	}
