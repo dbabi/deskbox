@@ -11,8 +11,9 @@
 # deskbox
 
 > [!WARNING]
-> **Early alpha.** Tested only in a Lima VM on one Mac, with fake credentials and a local stand-in web app. The API
-> has no authentication and listens on loopback only. Do not point it at anything that matters.
+> **Early alpha.** Tested only in a Lima VM on one Mac, with fake credentials and a local stand-in web app. The TCP
+> API has no authentication and listens on loopback only; `--socket` serves it on a Unix socket to the callers you
+> allow. Do not point it at anything that matters.
 
 [Results](results/README.md) · [Decisions](DECISIONS.md) · [Roadmap](docs/Roadmap.md) · [Security](SECURITY.md) · [Mascot](mascot/README.md)
 
@@ -24,7 +25,8 @@ session:
 - has no network: its only way out is a Unix socket to a proxy that enforces the session's egress allowlist
 - has its own credential, minted per session and added by the proxy on HTTP and HTTPS, so the secret never enters
   the sandbox
-- resets in about a quarter of a second, by swapping in a pre-booted sandbox from a warm pool
+- resets in about 20 ms (0.2 s under gVisor), by swapping in a pre-booted sandbox from a warm pool and opening the page
+  over the browser's DevTools pipe
 
 Measured numbers, with the commands that made them, are in [results/](results/README.md).
 
@@ -48,10 +50,15 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
 
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
 - `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, puts the sandbox's CA certificate in
-  chromium's NSS store, runs actions on the X display, forwards chromium's proxy port to the egress socket.
-- `cmd/deskbox`: the scripted driver (`demo`), isolation checks (`verify`) and timings (`bench`).
+  chromium's NSS store, runs actions on the X display, opens pages over chromium's DevTools pipe (no TCP port),
+  forwards chromium's proxy port to the egress socket.
+- `cmd/deskbox`: the scripted driver (`demo`; `--record` also keeps the session as an animated GIF and an action
+  trace), isolation checks (`verify`; `--probes` adds the escape probes of `internal/probe`), timings (`bench`; with
+  `--trace` it also saves every run's timeline, which `hack/trace-svg.py` draws) and a Claude computer-use loop
+  (`agent`).
 - `internal/egress`: the proxy. `internal/session`: lifecycle and pool. `internal/oci`, `internal/seccomp`: the
-  container spec. `internal/x11`, `internal/keys`, `internal/guest`: actions.
+  container spec. `internal/x11`, `internal/keys`, `internal/guest`: actions. `internal/cdp`: the DevTools pipe.
+  `internal/record`: session recording.
 
 Why each piece is the way it is: [DECISIONS.md](DECISIONS.md). What works and what's next: [STATUS.md](STATUS.md).
 
@@ -62,13 +69,24 @@ POST   /v1/sessions                 {"allow":["app.deskbox.test"], "credentials"
 POST   /v1/sessions/{id}/actions    {"action":"left_click","coordinate":[400,314]}   {"action":"type","text":"hi"}   {"action":"screenshot"}
 GET    /v1/sessions/{id}/screenshot image/png
 POST   /v1/sessions/{id}/reset      fresh sandbox, fresh credential, same session id
-GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header, intercepted
+GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header, intercepted, generation
+                                    ?format=jsonl: the same as JSON Lines (application/x-ndjson), one event per line
+GET    /v1/sessions/{id}/trace      a timeline per create and reset: claim, boot, X, browser, DevTools, navigate, first page request
 DELETE /v1/sessions/{id}
 ```
 
+The egress log keeps a session's last 1000 allowed and last 1000 refused decisions, across resets, each tagged with the
+sandbox generation it came from. Refusals have a cap of their own because they cost a sandbox nothing, so a flood of
+them cannot push an allowed decision out. Both formats carry `Deskbox-Egress-Dropped-Allowed` and
+`Deskbox-Egress-Dropped-Refused` headers: how many older decisions of each kind the caps have dropped, so `0` in both
+means the log is whole.
+
 Allow entries are `host`, `*.suffix` or either with `:port` (no port means 80 and 443). The proxy checks the entry
 before it looks anything up, refuses a name whose answers include a non-public address, and dials only the addresses
-it checked.
+it checked. It also caps each sandbox's requests and tunnels in flight (`--egress-conns`, default 64), and the bytes a
+session carries both ways over its whole life, resets included (`--egress-bytes`, default 1 GiB). Each connection also
+costs 512 bytes plus its host name, for the lookup and the handshake. The egress log shows those refusals as
+`conn_limit` and `byte_limit`.
 
 A credential host (an exact allow entry) gets the session's credential on plain HTTP and on HTTPS. For HTTPS the
 proxy terminates the browser's TLS with a certificate from a CA deskboxd made for that sandbox, and opens its own TLS
@@ -80,7 +98,20 @@ an opaque tunnel.
 ```
 vm/up.sh                    # create and provision the Lima VM (Debian 13, rootfs, runc/crun/gVisor)
 hack/e2e.sh runc crun runsc # build, then demo + verify + bench per runtime; evidence in results/<runtime>/
+hack/density.sh runc        # density sweep: add sessions until one more would take VM memory under 20% (cap 32)
 limactl stop deskbox
+```
+
+`deskbox agent` lets Claude drive a session: it creates one on the stand-in app (or takes `--session <id>`) and
+loops screenshot, model, actions until Claude ends its turn or `--max-steps` (30) model calls have run. Each step,
+with its timings and screenshots, goes to `--out`, which must not hold an earlier run, and so does what the stand-in
+page received by the end. The key comes from `ANTHROPIC_API_KEY` on the Mac and goes only to Anthropic's API, never
+to deskboxd or the sandbox. `DESKBOX_MODEL` overrides the model (`claude-opus-5-5`). Ctrl-C stops a run and still
+deletes the session it created.
+
+```
+limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1
+go run ./cmd/deskbox agent --task "Type hello into the text box" --out results/agent
 ```
 
 ## Related projects, and how this differs

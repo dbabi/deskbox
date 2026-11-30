@@ -20,7 +20,8 @@ const MaxMsg = 32 << 20
 var ErrTooBig = errors.New("proto: message too big")
 
 // Action is one computer-use action. Field names follow Anthropic's computer-use tool input, so an agent's tool call
-// can be passed through as is. Navigate is a deskbox extra: it types URL into the browser's address bar.
+// can be passed through as is. Navigate is a deskbox extra: it opens URL in the browser, over the guest's DevTools
+// pipe for an http or https URL, else by typing it into the address bar.
 type Action struct {
 	Action          string  `json:"action"`
 	Coordinate      []int   `json:"coordinate,omitempty"`
@@ -38,20 +39,24 @@ type Request struct {
 	Action Action `json:"action"`
 }
 
-// Response is the guest's answer to the Request with the same ID. Image is a PNG for screenshot.
+// Response is the guest's answer to the Request with the same ID. Image is a PNG for screenshot. DevTools says a
+// navigate went over the browser's DevTools pipe, not the keyboard: evidence for tests, not something to trust.
 type Response struct {
-	ID     uint64 `json:"id"`
-	Error  string `json:"error,omitempty"`
-	Image  []byte `json:"image,omitempty"`
-	Cursor []int  `json:"cursor,omitempty"`
+	ID       uint64 `json:"id"`
+	Error    string `json:"error,omitempty"`
+	Image    []byte `json:"image,omitempty"`
+	Cursor   []int  `json:"cursor,omitempty"`
+	DevTools bool   `json:"devtools,omitempty"`
 }
 
-// Hello is the guest's first message, sent once the browser window is mapped.
+// Hello is the guest's first message, sent once the browser window is mapped and the guest's first DevTools exchange
+// with the browser is over.
 type Hello struct {
 	Width     int   `json:"width"`
 	Height    int   `json:"height"`
 	XReadyMS  int64 `json:"x_ready_ms"` // guest start to X server accepting connections
 	BrowserMS int64 `json:"browser_ms"` // guest start to browser window mapped
+	HelloMS   int64 `json:"hello_ms"`   // guest start to sending this hello
 }
 
 // WriteMsg writes v as one framed message.

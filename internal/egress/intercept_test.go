@@ -84,7 +84,7 @@ func (u *upstream) seen() (auth []string, accepted int) {
 }
 
 // newTLSHarness is newHarness with a CA on the proxy and a resolver no test should reach.
-func newTLSHarness(t *testing.T, pol func() *Policy) (*harness, *Proxy) {
+func newTLSHarness(t *testing.T, pol func() *Policy, opts ...func(*Proxy)) (*harness, *Proxy) {
 	t.Helper()
 	ca, err := NewCA("sandbox")
 	if err != nil {
@@ -99,6 +99,9 @@ func newTLSHarness(t *testing.T, pol func() *Policy) (*harness, *Proxy) {
 			return nil, errors.New("no DNS in tests")
 		},
 		CA: ca,
+	}
+	for _, o := range opts {
+		o(p)
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -569,5 +572,117 @@ func TestStaticEntries(t *testing.T) {
 	p.StaticRoots = nil
 	if c := p.upstreamTLS("a.test", 443); c.RootCAs == nil {
 		t.Error("no stand-in roots fell back to the system roots")
+	}
+}
+
+// tlsServer is an HTTPS server for name with h behind it, and the only roots that trust it.
+func tlsServer(t *testing.T, name string, h http.Handler) (*httptest.Server, *x509.CertPool) {
+	t.Helper()
+	ca, err := NewCA("upstream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := ca.Leaf(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewUnstartedServer(h)
+	s.TLS = &tls.Config{Certificates: []tls.Certificate{*leaf}}
+	s.Config.ErrorLog = log.New(io.Discard, "", 0)
+	s.StartTLS()
+	t.Cleanup(s.Close)
+	return s, pool(ca.Cert)
+}
+
+// An intercepted tunnel meets the caps as any tunnel does: it holds a connection slot for its life, and its upstream
+// connection counts against the session's budget. A response the cap cuts ends its tunnel, and once the budget is
+// spent a request in a tunnel still open is refused before the credential goes in.
+func TestHTTPSCaps(t *testing.T) {
+	const limit = 16 << 10
+	var hits atomic.Int64
+	up, roots := tlsServer(t, "app.test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.URL.Path == "/big" {
+			w.Write(make([]byte, 4*limit))
+			return
+		}
+		fmt.Fprint(w, "hello")
+	}))
+	pol := &Policy{
+		Allow:       []Rule{{"app.test", 0}},
+		Static:      map[string]string{"app.test:443": up.Listener.Addr().String()},
+		StaticRoots: roots,
+		Creds:       []Cred{{Host: "app.test", Header: "Authorization", Value: "Bearer s3"}},
+		Budget:      &Budget{Max: limit},
+	}
+	h, p := newTLSHarness(t, func() *Policy { return pol }, func(p *Proxy) { p.MaxConns = 2 })
+	// Each client keeps its tunnel open between requests.
+	a, b := h.tlsClient(t, pool(p.CA.Cert)), h.tlsClient(t, pool(p.CA.Cert))
+	for _, c := range []*http.Client{a, b} {
+		if code, body := get(t, c, mustReq("GET", "https://app.test/")); code != 200 || body != "hello" {
+			t.Fatalf("GET %d %q", code, body)
+		}
+	}
+	code, c := connect(t, h, "app.test:443")
+	c.Close()
+	if e := h.last(t); code != 429 || e.Reason != ConnLimit {
+		t.Fatalf("a third tunnel with two intercepted ones open: %d %+v", code, e)
+	}
+
+	resp, err := b.Get("https://app.test/big")
+	if err == nil {
+		n, rerr := io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if rerr == nil || n >= limit {
+			t.Errorf("the cap let %d bytes through, %v", n, rerr)
+		}
+	}
+	cut := h.waitEvent(t, func(e Event) bool { return e.Reason == ByteLimit })
+	if cut.Method != "GET" || !cut.Intercepted || cut.Allowed || cut.Injected != "" {
+		t.Errorf("cut event %+v", cut)
+	}
+	waitFor(t, "the cut tunnel's slot", func() bool { return p.conns.Load() == 1 })
+
+	// a's tunnel is still open; the budget is not.
+	seen := hits.Load()
+	if code, _ := get(t, a, mustReq("GET", "https://app.test/")); code != http.StatusForbidden {
+		t.Errorf("GET in an open tunnel after the cap: %d", code)
+	}
+	if e := h.last(t); e.Reason != ByteLimit || !e.Intercepted || e.Injected != "" || hits.Load() != seen {
+		t.Errorf("after the cap: %+v, upstream hit %d times more", e, hits.Load()-seen)
+	}
+	code, c = connect(t, h, "app.test:443")
+	c.Close()
+	if e := h.last(t); code != http.StatusForbidden || e.Reason != ByteLimit || e.Method != "CONNECT" {
+		t.Errorf("CONNECT after the cap: %d %+v", code, e)
+	}
+}
+
+// As on plain HTTP, the proxy's own TLS asks the upstream for no encoding on the sandbox's behalf and unzips nothing,
+// so the sandbox gets the bytes the budget counted.
+func TestHTTPSEncodingPassesThrough(t *testing.T) {
+	asked := make(chan string, 1)
+	up, roots := tlsServer(t, "app.test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.Header.Get("Accept-Encoding")
+		w.Header().Set("Content-Encoding", "gzip") // whatever was asked for, as some servers do
+		fmt.Fprint(w, "zipped")
+	}))
+	pol := &Policy{
+		Allow:       []Rule{{"app.test", 0}},
+		Static:      map[string]string{"app.test:443": up.Listener.Addr().String()},
+		StaticRoots: roots,
+		Creds:       []Cred{{Host: "app.test", Header: "Authorization", Value: "Bearer s3"}},
+	}
+	h, p := newTLSHarness(t, func() *Policy { return pol })
+	c := h.tlsClient(t, pool(p.CA.Cert))
+	c.Transport.(*http.Transport).DisableCompression = true // asks for nothing and unzips nothing, like curl
+	resp, err := c.Get("https://app.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if got := <-asked; got != "" || resp.Header.Get("Content-Encoding") != "gzip" || string(b) != "zipped" {
+		t.Errorf("upstream was asked for %q; the sandbox got %q, Content-Encoding %q", got, b, resp.Header.Get("Content-Encoding"))
 	}
 }

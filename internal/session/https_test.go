@@ -133,7 +133,7 @@ func TestHTTPSCredential(t *testing.T) {
 	if id, ok := m.Whose(tok2); tok2 == tok || !ok || id != s.ID {
 		t.Fatalf("after reset the upstream saw %q (before %q)", tok2, tok)
 	}
-	ev, _ := m.Events(s.ID)
+	ev, _, _ := m.Events(s.ID)
 	injected := map[int]bool{}
 	for _, e := range ev {
 		if e.Intercepted && e.Injected == "Authorization" && e.Port == 443 {

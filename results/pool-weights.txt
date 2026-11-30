@@ -1,0 +1,105 @@
+# Live cpu.weight of the warm pool (#2), commit d642a42, 2026-11-30T11:22:26Z
+# Run from the Mac at the repo root, in the deskbox VM, right after N=20 hack/e2e.sh runc crun runsc (e2e.txt).
+
+## runsc
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1
+# polled until warm:
+$ curl -s 127.0.0.1:18170/healthz
+{"ok":true,"warm":1}
+
+# The warm sandbox, before any claim:
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-54cbf342a94c 1
+# Under runsc every process of the sandbox (Sentry, gofer, systrap stubs) is in that one cgroup, with no sub-cgroup:
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d procs $(wc -l <$d/cgroup.procs) subdirs $(find $d -mindepth 1 -type d | wc -l)"; done'
+/sys/fs/cgroup/deskbox/dbx-54cbf342a94c procs 49 subdirs 0
+$ curl -s -XPOST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-f5b49655d01410b2","created":"2026-11-30T11:22:27.699795844Z","generation":1,"sandbox":"dbx-54cbf342a94c","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0},"timing":{"total_ms":225.578,"warm":true,"claim_ms":0.059,"navigate_ms":225.517}}
+$ curl -s 127.0.0.1:18170/v1/sessions/s-f5b49655d01410b2
+{"id":"s-f5b49655d01410b2","created":"2026-11-30T11:22:27.699795844Z","generation":1,"sandbox":"dbx-54cbf342a94c","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0}
+# The session's sandbox is dbx-54cbf342a94c. Right after the create:
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-54cbf342a94c 100
+# Every change of the weights over the next 8 s, polled every 0.2 s in the VM, in seconds since 2026-11-30T11:22:27.699795844Z:
++0.73 s: dbx-54cbf342a94c 100
++2.16 s: dbx-54cbf342a94c 100  dbx-afae8e75efa7 1
+$ curl -s -XDELETE 127.0.0.1:18170/v1/sessions/s-f5b49655d01410b2
+
+
+## runc
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1
+# polled until warm:
+$ curl -s 127.0.0.1:18170/healthz
+{"ok":true,"warm":1}
+
+# The warm sandbox, before any claim:
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-c30a74eb76fe 1
+$ curl -s -XPOST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-d3949b423f21a773","created":"2026-11-30T11:22:37.43133778Z","generation":1,"sandbox":"dbx-c30a74eb76fe","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0},"timing":{"total_ms":173.264,"warm":true,"claim_ms":0.06,"navigate_ms":173.203}}
+$ curl -s 127.0.0.1:18170/v1/sessions/s-d3949b423f21a773
+{"id":"s-d3949b423f21a773","created":"2026-11-30T11:22:37.43133778Z","generation":1,"sandbox":"dbx-c30a74eb76fe","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0}
+# The session's sandbox is dbx-c30a74eb76fe. Right after the create:
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-6d363aa0e6ef 1
+/sys/fs/cgroup/deskbox/dbx-c30a74eb76fe 100
+# Every change of the weights over the next 8 s, polled every 0.2 s in the VM, in seconds since 2026-11-30T11:22:37.43133778Z:
++0.83 s: dbx-6d363aa0e6ef 1  dbx-c30a74eb76fe 100
+$ curl -s -XDELETE 127.0.0.1:18170/v1/sessions/s-d3949b423f21a773
+
+
+## crun
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime crun --pool 1
+# polled until warm:
+$ curl -s 127.0.0.1:18170/healthz
+{"ok":true,"warm":1}
+
+# The warm sandbox, before any claim:
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-0110b23ad2ce 1
+$ curl -s -XPOST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-85e580120eead265","created":"2026-11-30T11:22:46.95185231Z","generation":1,"sandbox":"dbx-0110b23ad2ce","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0},"timing":{"total_ms":163.032,"warm":true,"claim_ms":0.048,"navigate_ms":162.983}}
+$ curl -s 127.0.0.1:18170/v1/sessions/s-85e580120eead265
+{"id":"s-85e580120eead265","created":"2026-11-30T11:22:46.95185231Z","generation":1,"sandbox":"dbx-0110b23ad2ce","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0}
+# The session's sandbox is dbx-0110b23ad2ce. Right after the create:
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-0110b23ad2ce 100
+/sys/fs/cgroup/deskbox/dbx-38f29ecbb925 1
+# Every change of the weights over the next 8 s, polled every 0.2 s in the VM, in seconds since 2026-11-30T11:22:46.95185231Z:
++0.67 s: dbx-0110b23ad2ce 100  dbx-38f29ecbb925 1
+$ curl -s -XDELETE 127.0.0.1:18170/v1/sessions/s-85e580120eead265
+
+
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+$ limactl shell deskbox -- sh -c 'sudo grep "refill delay" /var/log/deskboxd.log | tail -3'
+2026/11/30 04:22:26.385856 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171, runtime runsc, pool 1, refill delay 2s, cpus 0
+2026/11/30 04:22:36.858070 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171, runtime runc, pool 1, refill delay 0s, cpus 0
+2026/11/30 04:22:46.564933 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171, runtime crun, pool 1, refill delay 0s, cpus 0
+$ limactl shell deskbox -- sh -c 'ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l'
+0
+
+## No pool: a sandbox booted for a waiting session keeps the kernel's default weight
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 0
+$ curl -s -XPOST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-f3f4765c192b494a","created":"2026-11-30T11:26:47.405053232Z","generation":1,"sandbox":"dbx-241c97bd7310","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0},"timing":{"total_ms":3639.002,"warm":false,"claim_ms":3114.005,"navigate_ms":524.994,"boot_ms":3114.005,"browser_ms":3014}}
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-241c97bd7310 100
+$ curl -s -XDELETE 127.0.0.1:18170/v1/sessions/s-f3f4765c192b494a
+
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 0
+$ curl -s -XPOST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-0ec8c75ae9319edf","created":"2026-11-30T11:26:52.20615706Z","generation":1,"sandbox":"dbx-42a01c9e5792","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0},"timing":{"total_ms":586.27,"warm":false,"claim_ms":407.324,"navigate_ms":178.944,"boot_ms":407.323,"browser_ms":346}}
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-42a01c9e5792 100
+$ curl -s -XDELETE 127.0.0.1:18170/v1/sessions/s-0ec8c75ae9319edf
+
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime crun --pool 0
+$ curl -s -XPOST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-901069b826ba9eab","created":"2026-11-30T11:26:53.90479181Z","generation":1,"sandbox":"dbx-832677e9e773","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":null,"resets":0},"timing":{"total_ms":518.222,"warm":false,"claim_ms":333.971,"navigate_ms":184.245,"boot_ms":333.971,"browser_ms":317}}
+$ limactl shell deskbox -- sudo sh -c 'for d in /sys/fs/cgroup/deskbox/dbx-*; do echo "$d $(cat $d/cpu.weight)"; done'
+/sys/fs/cgroup/deskbox/dbx-832677e9e773 100
+$ curl -s -XDELETE 127.0.0.1:18170/v1/sessions/s-901069b826ba9eab
+
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+$ limactl shell deskbox -- sh -c 'ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l'
+0

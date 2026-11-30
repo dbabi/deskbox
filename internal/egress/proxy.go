@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ const (
 	DialFailed    = "dial_failed"
 	BadRequest    = "bad_request"
 	HTTPSAbsolute = "https_needs_connect"
+	BadResponse   = "bad_response"
+	ConnLimit     = "conn_limit"            // MaxConns requests and tunnels already in flight
+	ByteLimit     = "byte_limit"            // the Budget is spent: new requests are refused, live ones cut at their next byte
 	TLSFailed     = "tls_handshake_failed"  // the sandbox did not finish TLS with the proxy's certificate
 	Misdirected   = "misdirected"           // a request in an intercepted tunnel named another host than the tunnel's
 	UpstreamCert  = "upstream_cert_invalid" // the real host's certificate did not verify
@@ -38,6 +42,14 @@ const DialBudget = 10 * time.Second
 
 // handshakeTimeout bounds a TLS handshake on either side of an intercepted tunnel.
 const handshakeTimeout = 10 * time.Second
+
+// connCost is what each upstream connection costs a Budget besides the bytes it carries: about what a DNS lookup and
+// a TCP open and close put on the wire, both ways. Without it an empty tunnel or a refused lookup is free, so a
+// sandbox could open connections to an allowed host without end, or send data out in the names it looks up.
+const connCost = 512
+
+// errByteLimit is what a metered connection returns once its Budget is spent.
+var errByteLimit = &refused{ByteLimit}
 
 // Event is one proxy decision.
 type Event struct {
@@ -57,15 +69,19 @@ type Proxy struct {
 	Log     func(Event)
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error) // nil: the system resolver
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
+	// MaxConns caps the requests and tunnels in flight at once, 0 for none. It is the proxy's own, so one sandbox's
+	// leftovers never hold the next one's slots; the byte cap is the session's, in its policy's Budget.
+	MaxConns int
 	// CA signs the certificates the proxy shows the sandbox for credential hosts, so the credential reaches HTTPS
 	// requests too. nil: every CONNECT is an opaque tunnel and credentials go on plain HTTP only.
-	CA   *CA
-	srv  *http.Server
-	once sync.Once
+	CA    *CA
+	srv   *http.Server
+	once  sync.Once
+	conns atomic.Int64
 
-	mu     sync.Mutex
-	conns  map[net.Conn]struct{} // both ends of every tunnel, which the server no longer tracks once hijacked
-	closed bool
+	mu      sync.Mutex
+	tunnels map[net.Conn]struct{} // both ends of every tunnel, which the server no longer tracks once hijacked
+	closed  bool
 }
 
 func (p *Proxy) init() {
@@ -82,7 +98,7 @@ func (p *Proxy) init() {
 			p.Log = func(Event) {}
 		}
 		p.srv = &http.Server{Handler: p, ReadHeaderTimeout: 10 * time.Second}
-		p.conns = map[net.Conn]struct{}{}
+		p.tunnels = map[net.Conn]struct{}{}
 	})
 }
 
@@ -102,7 +118,7 @@ func (p *Proxy) Close() error {
 	err := p.srv.Close()
 	p.mu.Lock()
 	p.closed = true
-	for c := range p.conns {
+	for c := range p.tunnels {
 		c.Close()
 	}
 	p.mu.Unlock()
@@ -117,14 +133,14 @@ func (p *Proxy) track(c net.Conn) bool {
 		c.Close()
 		return false
 	}
-	p.conns[c] = struct{}{}
+	p.tunnels[c] = struct{}{}
 	return true
 }
 
 // release closes c and forgets it.
 func (p *Proxy) release(c net.Conn) {
 	p.mu.Lock()
-	delete(p.conns, c)
+	delete(p.tunnels, c)
 	p.mu.Unlock()
 	c.Close()
 }
@@ -133,10 +149,14 @@ type refused struct{ reason string }
 
 func (r *refused) Error() string { return "egress refused: " + r.reason }
 
-// dial checks host:port against the policy, resolves it, checks every answer and dials them in order.
+// dial checks host:port against the policy, charges the connection to its budget, resolves the name, checks every
+// answer and dials them in order.
 func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16) (net.Conn, error) {
 	if !pol.Allowed(host, port) {
 		return nil, &refused{NotAllowed}
+	}
+	if !pol.Budget.charge(connCost + len(host)) { // before the lookup: the name is data the sandbox chose
+		return nil, errByteLimit
 	}
 	ctx, cancel := context.WithTimeout(ctx, DialBudget)
 	defer cancel()
@@ -145,7 +165,7 @@ func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16)
 		if err != nil {
 			return nil, &refused{DialFailed}
 		}
-		return c, nil
+		return pol.Budget.meter(c), nil
 	}
 	addrs, err := p.Resolve(ctx, host)
 	if err != nil || len(addrs) == 0 {
@@ -159,10 +179,100 @@ func (p *Proxy) dial(ctx context.Context, pol *Policy, host string, port uint16)
 	for _, a := range addrs {
 		c, err := p.Dial(ctx, "tcp", netip.AddrPortFrom(a.Unmap(), port).String())
 		if err == nil {
-			return c, nil
+			return pol.Budget.meter(c), nil
 		}
 	}
 	return nil, &refused{DialFailed}
+}
+
+// admit takes a connection slot for e's host:port if the policy allows it and the caps have room, and denies it
+// otherwise. The allowlist comes first, so an off-list name is refused as such, before any lookup.
+func (p *Proxy) admit(w http.ResponseWriter, pol *Policy, e Event) bool {
+	code := http.StatusForbidden
+	if !pol.Allowed(e.Host, e.Port) {
+		e.Reason = NotAllowed
+	} else if pol.Budget.spent() {
+		e.Reason = ByteLimit
+	} else if n := p.conns.Add(1); p.MaxConns > 0 && n > int64(p.MaxConns) {
+		p.conns.Add(-1)
+		e.Reason, code = ConnLimit, http.StatusTooManyRequests
+	} else {
+		return true
+	}
+	p.deny(w, e, code)
+	return false
+}
+
+// Budget caps the bytes upstream connections carry, both ways, plus connCost and the host name per connection. One
+// Budget serves every connection given it, and a session's policies share one, so it lasts the session's life,
+// across resets. A nil Budget, or a Max of 0, caps nothing.
+type Budget struct {
+	Max   int64
+	moved atomic.Int64
+}
+
+func (b *Budget) capped() bool { return b != nil && b.Max > 0 }
+
+// spent is whether nothing is left.
+func (b *Budget) spent() bool { return b.capped() && b.moved.Load() >= b.Max }
+
+// charge spends n bytes the meter can't see, and reports whether they fit. A charge that doesn't fit spends the rest.
+func (b *Budget) charge(n int) bool { return !b.capped() || b.moved.Add(int64(n)) <= b.Max }
+
+// meter counts c's traffic against b.
+func (b *Budget) meter(c net.Conn) net.Conn {
+	if !b.capped() {
+		return c
+	}
+	return &metered{Conn: c, budget: b}
+}
+
+// metered is an upstream connection whose bytes, both ways, count against a Budget other connections share. A read
+// or write that crosses the cap is cut at it and fails, and so does everything after, so the proxy never carries more
+// than the cap; what a read took past the cap is dropped.
+type metered struct {
+	net.Conn
+	budget *Budget
+}
+
+// spend counts n bytes and returns how many of them fit under the cap.
+func (c *metered) spend(n int) int {
+	over := c.budget.moved.Add(int64(n)) - c.budget.Max
+	return n - int(min(max(over, 0), int64(n)))
+}
+
+func (c *metered) Read(b []byte) (int, error) {
+	left := c.budget.Max - c.budget.moved.Load()
+	if left <= 0 {
+		return 0, errByteLimit
+	}
+	n, err := c.Conn.Read(b[:min(int64(len(b)), left)])
+	if k := c.spend(n); k < n {
+		return k, errByteLimit // the budget shrank while this read waited
+	}
+	return n, err
+}
+
+func (c *metered) Write(b []byte) (int, error) {
+	if k := c.spend(len(b)); k < len(b) {
+		n, _ := c.Conn.Write(b[:k])
+		return n, errByteLimit
+	}
+	return c.Conn.Write(b)
+}
+
+// CloseWrite keeps half-close working through tunnels.
+func (c *metered) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
+}
+
+// cut logs that the byte cap ended e's connection.
+func (p *Proxy) cut(e Event) {
+	e.Time, e.Allowed, e.Reason, e.Injected = time.Now().UTC(), false, ByteLimit, ""
+	p.Log(e)
 }
 
 func reason(err error) string {
@@ -215,9 +325,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e.Host, e.Port = host, port
+		if !p.admit(w, pol, e) {
+			return
+		}
+		defer p.conns.Add(-1)
 		// TLS to a credential host is the proxy's to terminate, so the credential can go in; every other tunnel stays
 		// opaque.
-		if _, ok := pol.CredFor(host); ok && p.CA != nil && pol.Allowed(host, port) {
+		if _, ok := pol.CredFor(host); ok && p.CA != nil {
 			p.intercept(r.Context(), w, e)
 			return
 		}
@@ -229,7 +343,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		e.Allowed, e.Reason = true, OK
 		p.Log(e)
-		p.tunnel(w, up)
+		if p.tunnel(w, up) {
+			p.cut(e)
+		}
 		return
 	}
 	if r.URL.Scheme != "http" || r.URL.Host == "" {
@@ -247,15 +363,15 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e.Host, e.Port = host, port
-	if !pol.Allowed(host, port) {
-		e.Reason = NotAllowed
-		p.deny(w, e, http.StatusForbidden)
+	if !p.admit(w, pol, e) {
 		return
 	}
+	defer p.conns.Add(-1)
 	t := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           func(ctx context.Context, _, _ string) (net.Conn, error) { return p.dial(ctx, pol, host, port) },
 		DisableKeepAlives:     true,
+		DisableCompression:    true, // an unzipped body would reach the sandbox far bigger than the meter counted it
 		ResponseHeaderTimeout: 30 * time.Second,
 	}
 	defer t.CloseIdleConnections()
@@ -276,7 +392,10 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, e Event, pol *Po
 		p.deny(w, e, http.StatusMethodNotAllowed)
 		return
 	}
-	out := r.Clone(r.Context())
+	// From GotConn on, the upstream may have the request, credential and all. GotConn runs in RoundTrip's goroutine.
+	sent := false
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { sent = true }}
+	out := r.Clone(httptrace.WithClientTrace(r.Context(), trace))
 	out.RequestURI = ""
 	out.URL.Scheme, out.URL.Host = scheme, net.JoinHostPort(e.Host, strconv.Itoa(int(e.Port)))
 	for _, h := range hopByHop {
@@ -288,11 +407,26 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, e Event, pol *Po
 	}
 	resp, err := t.RoundTrip(out)
 	if err != nil {
-		e.Reason, e.Injected = reason(err), ""
-		p.deny(w, e, http.StatusBadGateway)
+		e.Reason = reason(err)
+		if !sent {
+			e.Injected = "" // refused or failed at the dial: nothing went out
+		} else if e.Reason != ByteLimit {
+			e.Reason = BadResponse // the request went out and no usable answer came back
+		}
+		code := http.StatusForbidden // refused by policy or cap, as on CONNECT
+		if e.Reason == DialFailed || e.Reason == BadResponse || e.Reason == UpstreamCert {
+			code = http.StatusBadGateway
+		}
+		p.deny(w, e, code)
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 100 {
+		// net/http reads any three digits as a status, and WriteHeader panics on one under 100.
+		e.Reason = BadResponse
+		p.deny(w, e, http.StatusBadGateway)
+		return
+	}
 	e.Allowed, e.Reason = true, OK
 	p.Log(e)
 	for k, vs := range resp.Header {
@@ -301,7 +435,12 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, e Event, pol *Po
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
-	io.Copy(w, resp.Body)
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		if reason(err) == ByteLimit {
+			p.cut(e)
+		}
+		panic(http.ErrAbortHandler) // drop the connection: a cut-short chunked body must not look complete
+	}
 }
 
 // hijack takes the sandbox's connection over for a tunnel, tracked so Close ends it. The reader drains what the
@@ -319,38 +458,44 @@ func (p *Proxy) hijack(w http.ResponseWriter) (net.Conn, io.Reader, bool) {
 	return c, bufReader(rw.Reader, c), true
 }
 
-func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) {
+// tunnel pipes the sandbox's connection and up together until both are done. It reports whether the byte cap cut it.
+func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) bool {
 	if !p.track(up) {
 		http.Error(w, "egress proxy closed", http.StatusServiceUnavailable)
-		return
+		return false
 	}
 	defer p.release(up)
 	c, br, ok := p.hijack(w)
 	if !ok {
-		return
+		return false
 	}
 	defer p.release(c)
 	if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
-		return
+		return false
 	}
-	pipe(c, br, up)
+	return pipe(c, br, up)
 }
 
-// pipe copies between the sandbox's connection c, read through r, and up, until both directions are done.
-func pipe(c net.Conn, r io.Reader, up net.Conn) {
-	done := make(chan struct{})
+// pipe copies between the sandbox's connection c, read through r, and up, until both directions are done. It reports
+// whether the byte cap cut it.
+func pipe(c net.Conn, r io.Reader, up net.Conn) bool {
+	done := make(chan error, 1)
 	go func() {
-		io.Copy(up, r)
-		if cw, ok := up.(interface{ CloseWrite() error }); ok {
+		_, err := io.Copy(up, r)
+		if errors.Is(err, errByteLimit) {
+			up.Close() // wakes the other direction, which reads up
+		} else if cw, ok := up.(interface{ CloseWrite() error }); ok {
 			cw.CloseWrite()
 		}
-		close(done)
+		done <- err
 	}()
-	io.Copy(c, up)
-	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+	_, err := io.Copy(c, up)
+	if errors.Is(err, errByteLimit) {
+		c.Close() // wakes the other direction, which reads c
+	} else if cw, ok := c.(interface{ CloseWrite() error }); ok {
 		cw.CloseWrite()
 	}
-	<-done
+	return errors.Is(<-done, errByteLimit) || errors.Is(err, errByteLimit)
 }
 
 // intercept takes a CONNECT to a credential host: it answers the sandbox's TLS itself, with a certificate for the
@@ -412,6 +557,7 @@ func (p *Proxy) intercept(ctx context.Context, w http.ResponseWriter, e Event) {
 		},
 		TLSClientConfig:       p.Policy().upstreamTLS(host, port),
 		TLSHandshakeTimeout:   handshakeTimeout,
+		DisableCompression:    true, // as on plain HTTP: the meter counts what the upstream sent
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       90 * time.Second,
 	}
@@ -448,10 +594,13 @@ func (p *Proxy) opaque(ctx context.Context, c net.Conn, r io.Reader, e Event) {
 	defer p.release(up)
 	e.Reason = OK
 	p.Log(e)
-	pipe(c, r, up)
+	if pipe(c, r, up) {
+		p.cut(e)
+	}
 }
 
-// inside serves the requests in an intercepted tunnel to host:port.
+// inside serves the requests in an intercepted tunnel to host:port. The tunnel holds the connection slot its CONNECT
+// took; the requests in it come one at a time.
 func (p *Proxy) inside(host string, port uint16, t *http.Transport) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		pol := p.Policy()
@@ -470,6 +619,11 @@ func (p *Proxy) inside(host string, port uint16, t *http.Transport) http.Handler
 		}
 		if !pol.Allowed(host, port) {
 			e.Reason = NotAllowed
+			p.deny(w, e, http.StatusForbidden)
+			return
+		}
+		if pol.Budget.spent() {
+			e.Reason = ByteLimit
 			p.deny(w, e, http.StatusForbidden)
 			return
 		}

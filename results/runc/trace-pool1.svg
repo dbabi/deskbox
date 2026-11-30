@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="792" viewBox="0 0 960 792" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title id="title">deskbox trace: session s-837527d5ca943e7b</title><desc id="desc">One panel per create or reset, one row per step, bars from start to end on a millisecond axis. 2 generation(s).</desc><style>.surface{fill:#ffffff}.ink{fill:#191919}.ink2{fill:#666666}.call{fill:#c2c2c2}.host{fill:#257de0}.guest{fill:#f47230}.standin{fill:#00b894}.grid{stroke:#e7e7e7}.axis{stroke:#c2c2c2}.ring{stroke:#ffffff}@media (prefers-color-scheme: dark){.surface{fill:#191919}.ink{fill:#efefef}.ink2{fill:#9c9c9c}.call{fill:#5c5c5c}.host{fill:#338ced}.guest{fill:#e76624}.standin{fill:#00a888}.grid{stroke:#303030}.axis{stroke:#474747}.ring{stroke:#191919}}</style><rect width="960" height="792" class="surface" fill="#ffffff"/><text x="16.0" y="26.0" class="ink" fill="#191919" font-size="15" text-anchor="start" font-weight="600">deskbox trace: session s-837527d5ca943e7b</text>
+<text x="16.0" y="44.0" class="ink2" fill="#666666" font-size="12" text-anchor="start">bench pool1, run 15, the median of 20 by reset to first page request</text>
+<rect x="16" y="57" width="10" height="10" rx="2" class="call" fill="#c2c2c2"/>
+<text x="32.0" y="66.0" class="ink" fill="#191919" font-size="12" text-anchor="start">the create or reset call</text>
+<rect x="217.28000000000003" y="57" width="10" height="10" rx="2" class="host" fill="#257de0"/>
+<text x="233.3" y="66.0" class="ink" fill="#191919" font-size="12" text-anchor="start">measured by deskboxd</text>
+<rect x="391.68000000000006" y="57" width="10" height="10" rx="2" class="guest" fill="#f47230"/>
+<text x="407.7" y="66.0" class="ink" fill="#191919" font-size="12" text-anchor="start">reported by the guest</text>
+<circle cx="577.8000000000001" cy="62" r="4.5" class="standin" fill="#00b894"/>
+<text x="588.8" y="66.0" class="ink" fill="#191919" font-size="12" text-anchor="start">page request at the stand-in</text>
+<text x="16.0" y="98.0" class="ink" fill="#191919" font-size="13" text-anchor="start" font-weight="600">Generation 1: create</text>
+<text x="16.0" y="115.0" class="ink2" fill="#666666" font-size="12" text-anchor="start">warm sandbox dbx-5d40f031d065, ready 50.9 ms before the call · call 21.4 ms · first page request at 14.8 ms</text>
+<text x="156.0" y="138.0" class="ink2" fill="#666666" font-size="12" text-anchor="start">sandbox boot, in the pool</text>
+<text x="795.6" y="138.0" class="ink2" fill="#666666" font-size="12" text-anchor="start">the create call</text>
+<line x1="156.0" y1="144.0" x2="156.0" y2="390.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="156.0" y="404.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">0</text>
+<line x1="306.7" y1="144.0" x2="306.7" y2="390.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="306.7" y="404.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">50</text>
+<line x1="457.4" y1="144.0" x2="457.4" y2="390.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="457.4" y="404.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">100</text>
+<line x1="608.1" y1="144.0" x2="608.1" y2="390.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="608.1" y="404.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">150</text>
+<line x1="758.9" y1="144.0" x2="758.9" y2="390.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="758.9" y="404.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">200</text>
+<line x1="156.0" y1="390.0" x2="763.6" y2="390.0" class="axis" stroke="#c2c2c2" stroke-width="1"/>
+<line x1="795.6" y1="144.0" x2="795.6" y2="390.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="795.6" y="404.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">0</text>
+<line x1="795.6" y1="390.0" x2="860.0" y2="390.0" class="axis" stroke="#c2c2c2" stroke-width="1"/>
+<text x="156.0" y="420.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">ms after the boot began</text>
+<text x="860.0" y="420.0" class="ink2" fill="#666666" font-size="11" text-anchor="end">ms after the call began</text>
+<line x1="772.6" y1="395.0" x2="778.6" y2="385.0" class="axis" stroke="#c2c2c2" stroke-width="1"/>
+<line x1="780.6" y1="395.0" x2="786.6" y2="385.0" class="axis" stroke="#c2c2c2" stroke-width="1"/>
+<text x="16.0" y="159.0" class="ink" fill="#191919" font-size="12" text-anchor="start">boot</text>
+<g><title>boot (host): 202 ms, from -252 ms to -50.9 ms</title><rect x="156.0" y="149.0" width="607.6" height="12" rx="3.0" class="host" fill="#257de0" data-span="boot"/></g>
+<text x="769.6" y="159.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">202 ms</text>
+<text x="16.0" y="181.0" class="ink" fill="#191919" font-size="12" text-anchor="start">prepare</text>
+<g><title>prepare (host): 0.219 ms, from -252 ms to -252 ms</title><rect x="156.0" y="171.0" width="2.0" height="12" rx="1.0" class="host" fill="#257de0" data-span="prepare"/></g>
+<text x="164.0" y="181.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">0.219 ms</text>
+<text x="16.0" y="203.0" class="ink" fill="#191919" font-size="12" text-anchor="start">runtime_start</text>
+<g><title>runtime_start (host): 42.8 ms, from -252 ms to -209 ms</title><rect x="156.7" y="193.0" width="129.1" height="12" rx="3.0" class="host" fill="#257de0" data-span="runtime_start"/></g>
+<text x="291.7" y="203.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">42.8 ms</text>
+<text x="16.0" y="225.0" class="ink" fill="#191919" font-size="12" text-anchor="start">guest_hello</text>
+<g><title>guest_hello (host): 159 ms, from -209 ms to -50.9 ms</title><rect x="285.7" y="215.0" width="477.9" height="12" rx="3.0" class="host" fill="#257de0" data-span="guest_hello"/></g>
+<text x="769.6" y="225.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">159 ms</text>
+<text x="16.0" y="247.0" class="ink" fill="#191919" font-size="12" text-anchor="start">x_ready</text>
+<g><title>x_ready (guest): 14.0 ms, from -208 ms to -194 ms</title><rect x="290.4" y="237.0" width="42.2" height="12" rx="3.0" class="guest" fill="#f47230" data-span="x_ready"/></g>
+<text x="338.6" y="247.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">14.0 ms</text>
+<text x="16.0" y="269.0" class="ink" fill="#191919" font-size="12" text-anchor="start">browser_window</text>
+<g><title>browser_window (guest): 124 ms, from -194 ms to -69.9 ms</title><rect x="332.6" y="259.0" width="373.8" height="12" rx="3.0" class="guest" fill="#f47230" data-span="browser_window"/></g>
+<text x="712.4" y="269.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">124 ms</text>
+<text x="16.0" y="291.0" class="ink" fill="#191919" font-size="12" text-anchor="start">devtools_attach</text>
+<g><title>devtools_attach (guest): 19.0 ms, from -69.9 ms to -50.9 ms</title><rect x="706.4" y="281.0" width="57.3" height="12" rx="3.0" class="guest" fill="#f47230" data-span="devtools_attach"/></g>
+<text x="769.6" y="291.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">19.0 ms</text>
+<text x="16.0" y="313.0" class="ink" fill="#191919" font-size="12" text-anchor="start">create</text>
+<g><title>create (call): 21.4 ms, from 0.000 ms to 21.4 ms</title><rect x="795.6" y="303.0" width="64.4" height="12" rx="3.0" class="call" fill="#c2c2c2" data-span="create"/></g>
+<text x="866.0" y="313.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">21.4 ms</text>
+<text x="16.0" y="335.0" class="ink" fill="#191919" font-size="12" text-anchor="start">claim</text>
+<g><title>claim (host): 0.088 ms, from 0.000 ms to 0.088 ms</title><rect x="795.6" y="325.0" width="2.0" height="12" rx="1.0" class="host" fill="#257de0" data-span="claim"/></g>
+<text x="803.6" y="335.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">0.088 ms</text>
+<text x="16.0" y="357.0" class="ink" fill="#191919" font-size="12" text-anchor="start">navigate</text>
+<g><title>navigate (host): 21.3 ms, from 0.090 ms to 21.4 ms</title><rect x="795.9" y="347.0" width="64.1" height="12" rx="3.0" class="host" fill="#257de0" data-span="navigate"/></g>
+<text x="866.0" y="357.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">21.3 ms</text>
+<text x="16.0" y="379.0" class="ink" fill="#191919" font-size="12" text-anchor="start">first_page_request</text>
+<g><title>first_page_request (standin): 0.000 ms, from 14.8 ms to 14.8 ms</title><circle cx="840.2" cy="375.0" r="4.5" class="standin ring" fill="#00b894" stroke="#ffffff" stroke-width="2" data-span="first_page_request"/></g>
+<text x="849.2" y="379.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">at 14.8 ms</text>
+<text x="16.0" y="452.0" class="ink" fill="#191919" font-size="13" text-anchor="start" font-weight="600">Generation 2: reset</text>
+<text x="16.0" y="469.0" class="ink2" fill="#666666" font-size="12" text-anchor="start">warm sandbox dbx-6a8f96df5349, ready 37.7 ms before the call · call 21.2 ms · first page request at 17.0 ms</text>
+<text x="156.0" y="492.0" class="ink2" fill="#666666" font-size="12" text-anchor="start">sandbox boot, in the pool</text>
+<text x="800.5" y="492.0" class="ink2" fill="#666666" font-size="12" text-anchor="start">the reset call</text>
+<line x1="156.0" y1="498.0" x2="156.0" y2="744.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="156.0" y="758.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">0</text>
+<line x1="296.7" y1="498.0" x2="296.7" y2="744.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="296.7" y="758.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">50</text>
+<line x1="437.4" y1="498.0" x2="437.4" y2="744.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="437.4" y="758.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">100</text>
+<line x1="578.1" y1="498.0" x2="578.1" y2="744.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="578.1" y="758.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">150</text>
+<line x1="718.8" y1="498.0" x2="718.8" y2="744.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="718.8" y="758.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">200</text>
+<line x1="156.0" y1="744.0" x2="768.5" y2="744.0" class="axis" stroke="#c2c2c2" stroke-width="1"/>
+<line x1="800.5" y1="498.0" x2="800.5" y2="744.0" class="grid" stroke="#e7e7e7" stroke-width="1"/>
+<text x="800.5" y="758.0" class="ink2" fill="#666666" font-size="11" text-anchor="middle" style="font-variant-numeric:tabular-nums">0</text>
+<line x1="800.5" y1="744.0" x2="860.0" y2="744.0" class="axis" stroke="#c2c2c2" stroke-width="1"/>
+<text x="156.0" y="774.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">ms after the boot began</text>
+<text x="860.0" y="774.0" class="ink2" fill="#666666" font-size="11" text-anchor="end">ms after the call began</text>
+<line x1="777.5" y1="749.0" x2="783.5" y2="739.0" class="axis" stroke="#c2c2c2" stroke-width="1"/>
+<line x1="785.5" y1="749.0" x2="791.5" y2="739.0" class="axis" stroke="#c2c2c2" stroke-width="1"/>
+<text x="16.0" y="513.0" class="ink" fill="#191919" font-size="12" text-anchor="start">boot</text>
+<g><title>boot (host): 218 ms, from -255 ms to -37.7 ms</title><rect x="156.0" y="503.0" width="612.5" height="12" rx="3.0" class="host" fill="#257de0" data-span="boot"/></g>
+<text x="774.5" y="513.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">218 ms</text>
+<text x="16.0" y="535.0" class="ink" fill="#191919" font-size="12" text-anchor="start">prepare</text>
+<g><title>prepare (host): 0.452 ms, from -255 ms to -255 ms</title><rect x="156.0" y="525.0" width="2.0" height="12" rx="1.0" class="host" fill="#257de0" data-span="prepare"/></g>
+<text x="164.0" y="535.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">0.452 ms</text>
+<text x="16.0" y="557.0" class="ink" fill="#191919" font-size="12" text-anchor="start">runtime_start</text>
+<g><title>runtime_start (host): 47.0 ms, from -255 ms to -208 ms</title><rect x="157.3" y="547.0" width="132.1" height="12" rx="3.0" class="host" fill="#257de0" data-span="runtime_start"/></g>
+<text x="295.4" y="557.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">47.0 ms</text>
+<text x="16.0" y="579.0" class="ink" fill="#191919" font-size="12" text-anchor="start">guest_hello</text>
+<g><title>guest_hello (host): 170 ms, from -208 ms to -37.7 ms</title><rect x="289.4" y="569.0" width="479.1" height="12" rx="3.0" class="host" fill="#257de0" data-span="guest_hello"/></g>
+<text x="774.5" y="579.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">170 ms</text>
+<text x="16.0" y="601.0" class="ink" fill="#191919" font-size="12" text-anchor="start">x_ready</text>
+<g><title>x_ready (guest): 20.0 ms, from -206 ms to -186 ms</title><rect x="295.7" y="591.0" width="56.3" height="12" rx="3.0" class="guest" fill="#f47230" data-span="x_ready"/></g>
+<text x="358.0" y="601.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">20.0 ms</text>
+<text x="16.0" y="623.0" class="ink" fill="#191919" font-size="12" text-anchor="start">browser_window</text>
+<g><title>browser_window (guest): 128 ms, from -186 ms to -57.7 ms</title><rect x="352.0" y="613.0" width="360.2" height="12" rx="3.0" class="guest" fill="#f47230" data-span="browser_window"/></g>
+<text x="718.2" y="623.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">128 ms</text>
+<text x="16.0" y="645.0" class="ink" fill="#191919" font-size="12" text-anchor="start">devtools_attach</text>
+<g><title>devtools_attach (guest): 20.0 ms, from -57.7 ms to -37.7 ms</title><rect x="712.2" y="635.0" width="56.3" height="12" rx="3.0" class="guest" fill="#f47230" data-span="devtools_attach"/></g>
+<text x="774.5" y="645.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">20.0 ms</text>
+<text x="16.0" y="667.0" class="ink" fill="#191919" font-size="12" text-anchor="start">reset</text>
+<g><title>reset (call): 21.2 ms, from 0.000 ms to 21.2 ms</title><rect x="800.5" y="657.0" width="59.5" height="12" rx="3.0" class="call" fill="#c2c2c2" data-span="reset"/></g>
+<text x="866.0" y="667.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">21.2 ms</text>
+<text x="16.0" y="689.0" class="ink" fill="#191919" font-size="12" text-anchor="start">claim</text>
+<g><title>claim (host): 0.309 ms, from 0.004 ms to 0.313 ms</title><rect x="800.5" y="679.0" width="2.0" height="12" rx="1.0" class="host" fill="#257de0" data-span="claim"/></g>
+<text x="808.5" y="689.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">0.309 ms</text>
+<text x="16.0" y="711.0" class="ink" fill="#191919" font-size="12" text-anchor="start">navigate</text>
+<g><title>navigate (host): 20.8 ms, from 0.315 ms to 21.2 ms</title><rect x="801.3" y="701.0" width="58.7" height="12" rx="3.0" class="host" fill="#257de0" data-span="navigate"/></g>
+<text x="866.0" y="711.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">20.8 ms</text>
+<text x="16.0" y="733.0" class="ink" fill="#191919" font-size="12" text-anchor="start">first_page_request</text>
+<g><title>first_page_request (standin): 0.000 ms, from 17.0 ms to 17.0 ms</title><circle cx="848.4" cy="729.0" r="4.5" class="standin ring" fill="#00b894" stroke="#ffffff" stroke-width="2" data-span="first_page_request"/></g>
+<text x="857.4" y="733.0" class="ink2" fill="#666666" font-size="11" text-anchor="start">at 17.0 ms</text></svg>

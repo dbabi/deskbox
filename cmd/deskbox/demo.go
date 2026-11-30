@@ -10,6 +10,7 @@ import (
 	"deskbox/internal/client"
 	"deskbox/internal/egress"
 	"deskbox/internal/proto"
+	"deskbox/internal/record"
 	"deskbox/internal/session"
 	"deskbox/internal/standin"
 )
@@ -24,7 +25,8 @@ const (
 // The stand-in page's text box, in screen coordinates at 1280x800.
 var inputBox = []int{400, 314}
 
-func demo(ctx context.Context, c *client.Client, out string) error {
+// demo runs the scripted session. With fps > 0 it also records it at that rate, from just after create to the end.
+func demo(ctx context.Context, c *client.Client, out string, fps int) error {
 	r := &report{Started: time.Now().UTC()}
 	if err := c.WaitWarm(ctx, 1, 90*time.Second); err != nil {
 		return err
@@ -37,6 +39,18 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 	id := cr.Session.ID
 	defer c.Delete(ctx, id)
 	r.add("create session", true, cr)
+	// If the guest's DevTools pipe never worked, navigate would quietly type every URL; this makes that a failure.
+	r.add("create opened the page over DevTools, not the keyboard", cr.Timing.DevTools, cr.Timing)
+	var recording *record.Recorder
+	if fps > 0 {
+		cam := client.New(c.Base) // a client of its own: the recorder's screenshots are not the demo's actions
+		recording = record.Start(ctx, func(ctx context.Context) ([]byte, error) {
+			res, err := cam.Screenshot(ctx, id)
+			return res.Image, err
+		}, fps)
+		c.OnAct = recording.Trace
+		defer recording.Stop(out) // a run that fails part way keeps the recording of how it failed
+	}
 
 	var rec standin.Record
 	loaded := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits >= 1 })
@@ -49,7 +63,7 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 			return false
 		}
 		shot = s
-		return dark(s.Image, 41, inputBox[1])
+		return showsPage(s.Image)
 	})
 	if !painted {
 		save(out, "01-page.png", shot.Image)
@@ -60,9 +74,18 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 		return err
 	}
 
+	// No click first: an agent may type straight away, so after create the page, not the address bar, must have the
+	// keyboard. The stand-in page's text box has autofocus.
+	if _, err := c.Act(ctx, id, proto.Action{Action: "type", Text: "hi"}); err != nil {
+		return err
+	}
+	early := poll(5*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.Typed == "hi" })
+	r.add("typing right after create, with no click, reached the page", early, map[string]any{"page_saw": rec.Typed})
+
 	steps := []proto.Action{
 		{Action: "mouse_move", Coordinate: []int{640, 600}},
 		{Action: "left_click", Coordinate: inputBox},
+		{Action: "key", Text: "ctrl+a"}, // replace the text typed above
 		{Action: "type", Text: typed},
 	}
 	var ms []float64
@@ -115,6 +138,7 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 		return err
 	}
 	r.add("reset", rs.Session.Generation == 2 && rs.Session.Sandbox != cr.Session.Sandbox, rs)
+	r.add("reset opened the page over DevTools, not the keyboard", rs.Timing.DevTools, rs.Timing)
 	fresh := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits > before.FirstVisits })
 	r.add("after reset the page sees a first visit (cookie jar is empty)", fresh, map[string]any{"before": before, "after": rec})
 	time.Sleep(500 * time.Millisecond)
@@ -142,8 +166,32 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 		map[string]bool{"intercepted_connect": tunnel, "credential_inside": injected})
 
 	r.add("egress log", true, ev)
+	if recording != nil {
+		// A failed Stop fails its check instead of returning early, so this run's demo.json is written and an older
+		// run's never stays beside this run's files.
+		st, err := recording.Stop(out)
+		detail := struct {
+			record.Stats
+			Error string `json:"error,omitempty"`
+		}{Stats: st}
+		if err != nil {
+			detail.Error = err.Error()
+		}
+		r.add("session recorded: recording.gif, trace.jsonl", err == nil && st.Frames > 1 && st.Steps > 0 &&
+			!st.Truncated && st.StepsCut == 0, detail)
+		gap := gapIntervals * 1000 / float64(st.FPS)
+		r.add(fmt.Sprintf("recording held its rate: no gap over %.0f ms", gap), st.MaxGapMS <= gap,
+			map[string]float64{"achieved_fps": st.AchievedFPS, "max_gap_ms": st.MaxGapMS})
+	}
 	return r.write(out + "/demo.json")
 }
+
+// gapIntervals is the longest a recording may go without a screenshot, in capture intervals. A screenshot waits
+// behind any action in flight, so an action that holds the sandbox longer than this leaves a gap the GIF skips over.
+const gapIntervals = 4
+
+// showsPage is whether a screenshot shows the stand-in page's text box.
+func showsPage(img []byte) bool { return dark(img, 41, inputBox[1]) }
 
 // dark is whether the pixel at x, y of a PNG is near black: the text box's left border.
 func dark(img []byte, x, y int) bool {

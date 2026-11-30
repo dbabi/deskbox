@@ -9,7 +9,7 @@ root = sys.argv[1] if len(sys.argv) > 1 else "results"
 rows = [("create_to_page_request", "create to first page request"),
         ("reset_to_page_request", "reset to first page request"),
         ("reset_claim", "reset: sandbox swap"),
-        ("reset_navigate", "reset: navigate keystrokes"),
+        ("reset_navigate", "reset: navigate"),
         ("screenshot", "screenshot (1280x800 PNG)")]
 print("| runtime | pool | measurement | n | p50 ms | p95 ms | min | max |")
 print("|---|---|---|---|---|---|---|---|")

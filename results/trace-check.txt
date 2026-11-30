@@ -1,0 +1,157 @@
+# Trace checks (#1, after #14's), commit ab28d80, 2026-11-30T12:32:48Z
+# Run from the Mac at the repo root, on the files N=20 hack/e2e.sh runc crun runsc wrote (e2e.txt). For every
+# results/<runtime>/trace-pool{1,0}.json it checks each run and generation and prints FAIL for any check that does not
+# hold, then p50s of the spans. Offsets are ms from the generation's call; first_page_request is the stand-in's
+# arrival time, on deskboxd's clock, where the bench's own figure is the Mac's, polled every 50 ms. Against #14's
+# version (git show 4061bc9:results/trace-check.txt), it also checks that the bench saw every create and reset navigate
+# over DevTools, and that the guest's devtools_attach span (the attach before its hello) follows browser_window and
+# ends at the hello: 11 spans per generation instead of 10.
+$ python3 -I - results <<'PY'
+import json, statistics, sys
+
+root = sys.argv[1] if len(sys.argv) > 1 else "results"
+EPS = 0.003  # ms: every offset and duration is cut to whole microseconds on its own
+HOST = {"claim", "boot", "prepare", "runtime_start", "guest_hello", "navigate"}
+GUEST = ("x_ready", "browser_window", "devtools_attach")
+BOOT = ("boot", "prepare", "runtime_start", "guest_hello", *GUEST)
+
+
+def end(s):
+    return s["start_ms"] + s["duration_ms"]
+
+
+def q(xs, p):  # the same pick as deskbox bench: with n=20, p95 is the slowest run
+    s = sorted(xs)
+    return s[min(len(s) - 1, int(p * len(s)))]
+
+
+bad = 0
+
+
+def check(ok, what):
+    global bad
+    if not ok:
+        bad += 1
+        print("  FAIL", what)
+
+
+for rt in sys.argv[2:] or ("runc", "crun", "runsc"):
+    for label in ("pool1", "pool0"):
+        tf = json.load(open(f"{root}/{rt}/trace-{label}.json"))
+        bf = json.load(open(f"{root}/{rt}/bench-{label}.json"))
+        runs = tf["runs"]
+        print(f"== {rt} {label}: {len(runs)} runs, label {tf['label']!r}, written {tf['when']}")
+        check(len(runs) == bf["reset_api"]["n"] == 20, "20 runs, as many as the bench")
+        check(bf["devtools_counts"] == {"create_devtools_true": 20, "reset_devtools_true": 20},
+              f"every create and reset navigated over DevTools: {bf['devtools_counts']}")
+        stat = {}
+        for i, r in enumerate(runs):
+            gens = r["generations"]
+            check([(g["generation"], g["op"]) for g in gens] == [(1, "create"), (2, "reset")],
+                  f"run {i}: generation 1 create, 2 reset")
+            for g in gens:
+                tag = f"run {i} gen {g['generation']}"
+                sp = {s["name"]: s for s in g["spans"]}
+                want = {g["op"], *HOST, *GUEST, "first_page_request"}
+                check(len(g["spans"]) == len(sp) == 11 and set(sp) == want, f"{tag}: spans {sorted(sp)}")
+                check("error" not in g, f"{tag}: error {g.get('error')}")
+                check(g["warm"] == (label == "pool1"), f"{tag}: warm {g['warm']}")
+                for n, s in sp.items():
+                    src = "guest" if n in GUEST else "standin" if n == "first_page_request" else "host"
+                    check(s["source"] == src, f"{tag}: {n} source {s['source']}")
+                check(sp["first_page_request"]["duration_ms"] == 0, f"{tag}: first_page_request is a point")
+                b, c = sp["boot"], sp["claim"]
+                # The boot's steps line up end to end, and the guest's three fall between the runtime start and the hello.
+                check(abs(sp["prepare"]["start_ms"] - b["start_ms"]) < EPS, f"{tag}: prepare starts the boot")
+                check(abs(end(sp["prepare"]) - sp["runtime_start"]["start_ms"]) < EPS, f"{tag}: runtime_start follows prepare")
+                check(abs(end(sp["runtime_start"]) - sp["guest_hello"]["start_ms"]) < EPS, f"{tag}: guest_hello follows runtime_start")
+                check(abs(end(sp["guest_hello"]) - end(b)) < EPS, f"{tag}: guest_hello ends the boot")
+                check(sp["x_ready"]["start_ms"] >= sp["runtime_start"]["start_ms"] - EPS, f"{tag}: guest started after the runtime start began")
+                check(abs(end(sp["x_ready"]) - sp["browser_window"]["start_ms"]) < EPS, f"{tag}: browser_window follows x_ready")
+                check(abs(end(sp["browser_window"]) - sp["devtools_attach"]["start_ms"]) < EPS, f"{tag}: devtools_attach follows browser_window")
+                check(abs(end(sp["devtools_attach"]) - end(b)) < EPS, f"{tag}: devtools_attach ends at the hello")
+                op = sp[g["op"]]
+                check(op["start_ms"] == 0, f"{tag}: the call is at 0")
+                check(-EPS < c["start_ms"] and end(c) <= sp["navigate"]["start_ms"] + EPS, f"{tag}: claim, then navigate")
+                check(abs(end(sp["navigate"]) - end(op)) < EPS, f"{tag}: navigate ends with the call")
+                check(sp["first_page_request"]["start_ms"] >= sp["navigate"]["start_ms"], f"{tag}: page request after navigate began")
+                if label == "pool1":
+                    check(all(sp[n]["start_ms"] < 0 and end(sp[n]) < 0 for n in BOOT), f"{tag}: boot spans negative")
+                else:
+                    check(all(s["start_ms"] >= -EPS for s in g["spans"]), f"{tag}: every span at 0 or later")
+                    check(c["start_ms"] <= b["start_ms"] + EPS and end(b) <= end(c) + EPS, f"{tag}: boot inside claim")
+                k = g["op"]
+                for n, s in sp.items():
+                    stat.setdefault((k, n, "start"), []).append(s["start_ms"])
+                    stat.setdefault((k, n, "dur"), []).append(s["duration_ms"])
+                stat.setdefault((k, "page_after_call", "x"), []).append(sp["first_page_request"]["start_ms"] - end(op))
+                stat.setdefault((k, "ready_before_call", "x"), []).append(-end(b))
+            # The API's timings are the spans' durations: the bench's runs_ms come from the same calls, in order.
+            cg, rg = ({s["name"]: s for s in g["spans"]} for g in gens)
+            for key, got in (("create_api", cg["create"]), ("reset_api", rg["reset"]), ("reset_claim", rg["claim"]),
+                             ("reset_navigate", rg["navigate"])):
+                check(abs(bf[key]["runs_ms"][i] - got["duration_ms"]) < 0.0015, f"run {i}: {key} {bf[key]['runs_ms'][i]} = span {got['duration_ms']}")
+        for k in ("create", "reset"):
+            fp = stat[(k, "first_page_request", "start")]
+            print(f"  {k} to first page request (stand-in, deskboxd's clock): p50 {q(fp, .5):.1f} p95 {q(fp, .95):.1f} "
+                  f"min {min(fp):.1f} max {max(fp):.1f} ms; bench (Mac, polled): p50 {bf[k + '_to_page_request']['p50_ms']:.1f}")
+            pa = stat[(k, "page_after_call", "x")]
+            print(f"    page request after the call returned: p50 {q(pa, .5):.1f} min {min(pa):.1f} max {max(pa):.1f} ms")
+            parts = " ".join(f"{n} {q(stat[(k, n, 'dur')], .5):.1f}" for n in ("claim", "navigate", *BOOT))
+            print(f"    span p50 ms: {parts}")
+            if label == "pool1":
+                rb = stat[(k, "ready_before_call", "x")]
+                print(f"    sandbox ready before the call: p50 {q(rb, .5):.0f} min {min(rb):.0f} max {max(rb):.0f} ms")
+print("all checks passed" if bad == 0 else f"{bad} checks failed")
+sys.exit(1 if bad else 0)
+PY
+== runc pool1: 20 runs, label 'pool1', written 2026-11-30T12:25:47.118006Z
+  create to first page request (stand-in, deskboxd's clock): p50 14.2 p95 36.2 min 5.7 max 36.2 ms; bench (Mac, polled): p50 20.1
+    page request after the call returned: p50 -2.8 min -10.4 max -1.2 ms
+    span p50 ms: claim 0.1 navigate 18.1 boot 201.6 prepare 0.6 runtime_start 45.7 guest_hello 158.5 x_ready 14.0 browser_window 125.0 devtools_attach 13.0
+    sandbox ready before the call: p50 31 min 4 max 51 ms
+  reset to first page request (stand-in, deskboxd's clock): p50 17.0 p95 32.4 min 6.8 max 32.4 ms; bench (Mac, polled): p50 22.7
+    page request after the call returned: p50 -3.1 min -12.8 max -1.3 ms
+    span p50 ms: claim 0.1 navigate 20.8 boot 266.2 prepare 0.3 runtime_start 48.1 guest_hello 210.1 x_ready 18.0 browser_window 170.0 devtools_attach 19.0
+    sandbox ready before the call: p50 37 min 2 max 53 ms
+== runc pool0: 20 runs, label 'pool0', written 2026-11-30T12:26:12.175178Z
+  create to first page request (stand-in, deskboxd's clock): p50 188.8 p95 264.3 min 161.3 max 264.3 ms; bench (Mac, polled): p50 195.5
+    page request after the call returned: p50 -4.9 min -12.9 max -1.4 ms
+    span p50 ms: claim 178.8 navigate 18.4 boot 178.8 prepare 0.2 runtime_start 40.2 guest_hello 132.7 x_ready 11.0 browser_window 109.0 devtools_attach 12.0
+  reset to first page request (stand-in, deskboxd's clock): p50 203.3 p95 255.2 min 161.1 max 255.2 ms; bench (Mac, polled): p50 206.6
+    page request after the call returned: p50 -5.6 min -14.2 max -0.8 ms
+    span p50 ms: claim 186.9 navigate 17.8 boot 186.8 prepare 0.6 runtime_start 40.0 guest_hello 148.2 x_ready 12.0 browser_window 124.0 devtools_attach 14.0
+== crun pool1: 20 runs, label 'pool1', written 2026-11-30T12:26:25.442244Z
+  create to first page request (stand-in, deskboxd's clock): p50 12.1 p95 20.6 min 6.8 max 20.6 ms; bench (Mac, polled): p50 17.0
+    page request after the call returned: p50 -3.0 min -8.7 max -1.3 ms
+    span p50 ms: claim 0.1 navigate 15.3 boot 179.9 prepare 0.4 runtime_start 7.4 guest_hello 174.1 x_ready 24.0 browser_window 128.0 devtools_attach 13.0
+    sandbox ready before the call: p50 34 min 13 max 47 ms
+  reset to first page request (stand-in, deskboxd's clock): p50 14.6 p95 28.2 min 5.9 max 28.2 ms; bench (Mac, polled): p50 22.4
+    page request after the call returned: p50 -3.6 min -9.7 max -1.4 ms
+    span p50 ms: claim 0.1 navigate 19.5 boot 203.0 prepare 0.3 runtime_start 7.5 guest_hello 196.6 x_ready 33.0 browser_window 147.0 devtools_attach 17.0
+    sandbox ready before the call: p50 26 min 2 max 51 ms
+== crun pool0: 20 runs, label 'pool0', written 2026-11-30T12:26:53.549157Z
+  create to first page request (stand-in, deskboxd's clock): p50 261.4 p95 660.1 min 175.9 max 660.1 ms; bench (Mac, polled): p50 272.1
+    page request after the call returned: p50 -9.7 min -31.4 max -1.6 ms
+    span p50 ms: claim 235.8 navigate 33.0 boot 235.8 prepare 0.3 runtime_start 8.9 guest_hello 224.4 x_ready 15.0 browser_window 188.0 devtools_attach 21.0
+  reset to first page request (stand-in, deskboxd's clock): p50 285.3 p95 414.7 min 206.1 max 414.7 ms; bench (Mac, polled): p50 299.0
+    page request after the call returned: p50 -11.4 min -21.5 max -2.3 ms
+    span p50 ms: claim 250.8 navigate 41.3 boot 250.8 prepare 0.6 runtime_start 9.7 guest_hello 238.8 x_ready 19.0 browser_window 190.0 devtools_attach 29.0
+== runsc pool1: 20 runs, label 'pool1', written 2026-11-30T12:29:30.988854Z
+  create to first page request (stand-in, deskboxd's clock): p50 124.5 p95 364.8 min 69.1 max 364.8 ms; bench (Mac, polled): p50 206.2
+    page request after the call returned: p50 -76.6 min -228.5 max -23.1 ms
+    span p50 ms: claim 0.1 navigate 201.8 boot 1548.2 prepare 0.5 runtime_start 40.8 guest_hello 1506.9 x_ready 105.0 browser_window 1189.0 devtools_attach 205.0
+    sandbox ready before the call: p50 19 min 4 max 51 ms
+  reset to first page request (stand-in, deskboxd's clock): p50 114.9 p95 337.6 min 61.9 max 337.6 ms; bench (Mac, polled): p50 198.0
+    page request after the call returned: p50 -69.0 min -123.9 max -19.0 ms
+    span p50 ms: claim 0.1 navigate 195.5 boot 1383.7 prepare 0.7 runtime_start 40.1 guest_hello 1347.8 x_ready 84.0 browser_window 1080.0 devtools_attach 183.0
+    sandbox ready before the call: p50 23 min 2 max 51 ms
+== runsc pool0: 20 runs, label 'pool0', written 2026-11-30T12:31:07.582301Z
+  create to first page request (stand-in, deskboxd's clock): p50 1606.9 p95 2623.8 min 1029.5 max 2623.8 ms; bench (Mac, polled): p50 1682.7
+    page request after the call returned: p50 -80.1 min -231.2 max -23.8 ms
+    span p50 ms: claim 1508.6 navigate 237.4 boot 1508.6 prepare 0.4 runtime_start 40.7 guest_hello 1464.3 x_ready 111.0 browser_window 1135.0 devtools_attach 190.0
+  reset to first page request (stand-in, deskboxd's clock): p50 2153.8 p95 3381.3 min 1506.4 max 3381.3 ms; bench (Mac, polled): p50 2249.5
+    page request after the call returned: p50 -77.7 min -291.4 max -39.6 ms
+    span p50 ms: claim 1985.5 navigate 222.0 boot 1985.5 prepare 1.1 runtime_start 57.6 guest_hello 1924.1 x_ready 183.0 browser_window 1498.0 devtools_attach 195.0
+all checks passed
+exit: 0

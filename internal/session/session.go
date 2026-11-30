@@ -2,10 +2,12 @@
 // event log; underneath it is one sandbox (an OCI container with Xvfb, a browser and deskbox-guest). Sandboxes start
 // from one read-only rootfs with fresh tmpfs, so every new sandbox is clean. A warm pool keeps sandboxes booted with
 // no session and a deny-all policy; creating or resetting a session claims one, so neither waits for a browser to
-// start. Reset throws the old sandbox away and revokes the old credential.
+// start. The pool refills behind the sessions: it waits RefillDelay after a claim, and boots at the lowest CPU weight,
+// which the claim raises. Reset throws the old sandbox away and revokes the old credential.
 package session
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/x509"
@@ -17,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,23 +51,29 @@ type Config struct {
 	MaxSessions int
 	MemoryBytes int64
 	Pids        int64
+	CPUs        float64           // CPU time cap per sandbox, in CPUs; 0 is no cap
 	UIDBase     uint32            // first host uid of slot 0's range
 	Static      map[string]string // stand-in hosts: "name" or "name:port" -> loopback addr
 	StaticRoots *x509.CertPool    // the only roots the proxy trusts for TLS to a stand-in
 	AllowExec   bool              // tests only: run commands in a sandbox
 	ReadyWait   time.Duration     // how long a sandbox may take to say hello
-	CgroupRoot  string            // host dir of sandbox cgroups ("" skips removal); runtimes don't all remove them
+	CgroupRoot  string            // host dir of sandbox cgroups, for removal and pool CPU weights ("" skips both)
+	RefillDelay time.Duration     // after a claim, how long the pool waits to boot a replacement (0: no wait)
+	EgressConns int               // requests and tunnels a sandbox may have in flight through its proxy (0: no cap)
+	EgressBytes int64             // bytes a session's egress may carry, both ways, across resets (0: no cap)
 	Logf        func(format string, a ...any)
 }
 
-// Timing is how long a lifecycle step took, in milliseconds. Warm says the sandbox came from the pool.
+// Timing is how long a lifecycle step took, in milliseconds. Warm says the sandbox came from the pool. DevTools says
+// the guest reported opening the session's URL over the browser's DevTools pipe rather than the keyboard.
 type Timing struct {
 	TotalMS    float64 `json:"total_ms"`
 	Warm       bool    `json:"warm"`
 	ClaimMS    float64 `json:"claim_ms"`              // getting a ready sandbox: pool take, or a full boot
 	NavigateMS float64 `json:"navigate_ms,omitempty"` // sending the browser to the session's URL
-	BootMS     float64 `json:"boot_ms,omitempty"`     // sandbox start to guest hello (cold only)
-	BrowserMS  int64   `json:"browser_ms,omitempty"`  // guest's own start to browser window (cold only)
+	DevTools   bool    `json:"devtools,omitempty"`
+	BootMS     float64 `json:"boot_ms,omitempty"`    // sandbox start to guest hello (cold only)
+	BrowserMS  int64   `json:"browser_ms,omitempty"` // guest's own start to browser window (cold only)
 }
 
 // CredSpec asks for a per-session credential added to requests for Host, plain HTTP and HTTPS: the proxy terminates
@@ -92,17 +101,41 @@ type Session struct {
 	gen    int
 	token  string
 	policy atomic.Pointer[egress.Policy]
-	events []Event
-	resets int
+	// Allowed and refused decisions have a cap each: a refusal costs a sandbox nothing, so a flood of them must not
+	// push out the requests that did get through.
+	allowed eventLog
+	refused eventLog
+	seq     uint64 // events logged so far; it puts the two logs back in one order
+	resets  int
+	traces  []Generation
+}
+
+// eventLog is one kind of a session's egress decisions, the newest maxEvents of them.
+type eventLog struct {
+	events  []Event
+	dropped int // events the cap has pushed out, so a reader knows the log is not whole
 }
 
 // Event is one egress decision tagged with the sandbox generation it came from.
 type Event struct {
 	egress.Event
 	Generation int `json:"generation"`
+	seq        uint64
 }
 
-const maxEvents = 1000
+// Dropped is how many of a session's oldest allowed and refused events its caps have dropped.
+type Dropped struct {
+	Allowed int
+	Refused int
+}
+
+// Caps on a session's egress log: events of each kind, and the bytes kept of the two fields a sandbox chooses. 253
+// bytes is the longest DNS name, so only a host that is no real name gets cut.
+const (
+	maxEvents = 1000
+	maxHost   = 253
+	maxMethod = 32
+)
 
 // Info is the session as the API shows it.
 type Info struct {
@@ -128,9 +161,20 @@ type sandbox struct {
 	hello   proto.Hello
 	mu      sync.Mutex // one request at a time
 	next    uint64
-	owner   atomic.Pointer[Session]
+	owner   atomic.Pointer[Session] // whose policy the proxy applies; reset and delete clear it
+	logTo   atomic.Pointer[binding] // whose log the proxy's decisions go to; set once by attach, never cleared
 	dead    atomic.Bool
 	started time.Time
+	lowCPU  bool   // booted at the pool's CPU weight; a claim must raise it
+	marks   []mark // boot and claim steps, for the trace of the session that claims it
+}
+
+// binding is the session and generation a sandbox's egress decisions are logged under. A reset does not clear it: the
+// proxy logs a decision when it ends, after a dial or an upstream's answer, so one still in flight when its sandbox is
+// replaced must still reach the log, with its own sandbox's generation.
+type binding struct {
+	s   *Session
+	gen int
 }
 
 // Manager owns every session and the warm pool.
@@ -139,15 +183,16 @@ type Manager struct {
 	sc   *seccomp.Seccomp
 	deny *egress.Policy
 
-	mu       sync.Mutex
-	sessions map[string]*Session
-	tokens   map[string]string // live credential -> session id
-	slots    []bool
-	pool     chan *sandbox
-	closed   bool
-	wg       sync.WaitGroup
-	stop     chan struct{}
-	refill   chan struct{}
+	mu        sync.Mutex
+	sessions  map[string]*Session
+	tokens    map[string]string // live credential -> session id
+	slots     []bool
+	lastClaim time.Time // when the latest claim began; a refill waits RefillDelay from here
+	pool      chan *sandbox
+	closed    bool
+	wg        sync.WaitGroup
+	stop      chan struct{}
+	refill    chan struct{}
 }
 
 // New starts a manager and begins filling its pool.
@@ -166,6 +211,10 @@ func New(cfg Config) (*Manager, error) {
 	}
 	if cfg.UIDBase == 0 {
 		cfg.UIDBase = 1 << 20
+	}
+	// A bad cap would fail every boot; refuse it before the pool starts booting.
+	if _, err := oci.CPUQuota(cfg.CPUs); err != nil {
+		return nil, err
 	}
 	sc, err := seccomp.Native()
 	if err != nil {
@@ -208,7 +257,10 @@ func (m *Manager) filler() {
 		case <-m.refill:
 		}
 		for len(m.pool) < m.cfg.PoolSize {
-			sb, err := m.boot(context.Background())
+			if !m.pace() {
+				return
+			}
+			sb, err := m.boot(context.Background(), true)
 			if err != nil {
 				m.cfg.Logf("pool: boot: %v", err)
 				select {
@@ -225,6 +277,25 @@ func (m *Manager) filler() {
 				return
 			}
 		}
+	}
+}
+
+// pace holds a refill until RefillDelay has passed since the latest claim began, so a booting browser does not compete
+// with the page a new session is loading (under gVisor that contention made the warm p95 4-7 s). The wait is fixed
+// when it starts: claims that begin during it do not extend it, or claims that keep coming would keep the pool empty.
+// It reports false if the manager is closing.
+func (m *Manager) pace() bool {
+	m.mu.Lock()
+	wait := time.Until(m.lastClaim.Add(m.cfg.RefillDelay))
+	m.mu.Unlock()
+	if wait <= 0 {
+		return true
+	}
+	select {
+	case <-m.stop:
+		return false
+	case <-time.After(wait):
+		return true
 	}
 }
 
@@ -246,13 +317,29 @@ func (m *Manager) freeSlot(i int) {
 	m.mu.Unlock()
 }
 
-// boot starts one sandbox and waits for its guest's hello.
-func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
+// CPU weights. A pool sandbox boots at the lowest weight, so a refill runs on CPU that live sessions leave idle; the
+// claim raises it to the kernel's default. The weight goes in through the spec, so it holds from the moment the
+// runtime makes the cgroup, before the guest runs. The spec takes cgroup v1 shares: runc 1.1, crun 1.21 and runsc
+// convert them as 1 + (shares-2)*9999/262142 and newer runc maps 2 or less to 1, so 2 shares is cpu.weight 1 on all of
+// them (Kubernetes' BestEffort pods use the same 2). A sandbox booted for a waiting session sets no shares and starts
+// at the default; 1024 shares would give it 39 on these runtimes.
+const (
+	poolCPUShares    = 2
+	claimedCPUWeight = 100
+)
+
+// boot starts one sandbox and waits for its guest's hello. A pool sandbox starts at the pool's CPU weight if deskboxd
+// manages the cgroups, since only then can a claim raise it.
+func (m *Manager) boot(ctx context.Context, pool bool) (*sandbox, error) {
 	slot, err := m.slot()
 	if err != nil {
 		return nil, err
 	}
-	sb := &sandbox{id: "dbx-" + randID(6), slot: slot, started: time.Now()}
+	sb := &sandbox{id: "dbx-" + randID(6), slot: slot, started: time.Now(), lowCPU: pool && m.cfg.CgroupRoot != ""}
+	var shares uint64
+	if sb.lowCPU {
+		shares = poolCPUShares
+	}
 	sb.dir = filepath.Join(m.cfg.StateDir, sb.id)
 	fail := func(err error) (*sandbox, error) {
 		m.destroy(sb)
@@ -292,18 +379,20 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 			return m.deny
 		},
 		Log: func(e egress.Event) {
-			if s := sb.owner.Load(); s != nil {
-				s.logEvent(e)
+			if b := sb.logTo.Load(); b != nil {
+				b.s.logEvent(e, b.gen)
 			}
 		},
-		CA: ca,
+		MaxConns: m.cfg.EgressConns,
+		CA:       ca,
 	}
 	go sb.proxy.Serve(sb.egressL)
 	spec, err := oci.Spec(oci.Options{
 		Rootfs: m.cfg.Rootfs, SockDir: sock, GuestBin: m.cfg.GuestBin, HostUID: hostUID,
 		Args: []string{fmt.Sprintf("--width=%d", m.cfg.Width), fmt.Sprintf("--height=%d", m.cfg.Height),
 			"--ca=" + base64.StdEncoding.EncodeToString(ca.Cert.Raw)},
-		CgroupsPath: "/deskbox/" + sb.id, MemoryBytes: m.cfg.MemoryBytes, Pids: m.cfg.Pids, CPUWeight: 1024, Seccomp: m.sc,
+		CgroupsPath: "/deskbox/" + sb.id, MemoryBytes: m.cfg.MemoryBytes, Pids: m.cfg.Pids, CPUShares: shares,
+		CPUs: m.cfg.CPUs, Seccomp: m.sc,
 	})
 	if err != nil {
 		return fail(err)
@@ -323,9 +412,11 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 			accepted <- c
 		}
 	}()
+	rtStart := time.Now()
 	if err := m.cfg.Runtime.Start(ctx, sb.id, bundle, logf); err != nil {
 		return fail(fmt.Errorf("%w: %s", err, tail(filepath.Join(sb.dir, "guest.log"), 600)))
 	}
+	rtEnd := time.Now()
 	select {
 	case sb.conn = <-accepted:
 	case <-time.After(m.cfg.ReadyWait):
@@ -338,10 +429,12 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 	if err := proto.ReadMsg(sb.conn, &sb.hello, 4096); err != nil {
 		return fail(fmt.Errorf("sandbox %s: hello: %w", sb.id, err))
 	}
+	helloAt := time.Now()
 	sb.conn.SetDeadline(time.Time{})
 	if sb.hello.Width != m.cfg.Width || sb.hello.Height != m.cfg.Height {
 		return fail(fmt.Errorf("sandbox %s: guest screen %dx%d", sb.id, sb.hello.Width, sb.hello.Height))
 	}
+	sb.marks = bootMarks(sb.hello, sb.started, rtStart, rtEnd, helloAt)
 	return sb, nil
 }
 
@@ -400,35 +493,54 @@ func (m *Manager) destroy(sb *sandbox) {
 	m.freeSlot(sb.slot)
 }
 
-// claim takes a warm sandbox, or boots one.
+// claim takes a warm sandbox, or boots one. It notes its start before it takes from the pool, so the refill that take
+// wakes waits behind this claim, also when the claim drops the sandbox and boots its own.
 func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 	t0 := time.Now()
+	m.mu.Lock()
+	m.lastClaim = t0
+	m.mu.Unlock()
 	for {
 		select {
 		case sb := <-m.pool:
 			m.kick()
-			if sb.dead.Load() {
+			if err := m.ready(sb); err != nil {
+				m.cfg.Logf("claim %s: %v", sb.id, err)
 				m.destroy(sb)
 				continue
 			}
-			return sb, Timing{Warm: true, ClaimMS: ms(time.Since(t0))}, nil
+			return sb, Timing{Warm: true, ClaimMS: sb.claimed(t0)}, nil
 		default:
 		}
 		break
 	}
-	sb, err := m.boot(ctx)
+	sb, err := m.boot(ctx, false)
 	if err != nil {
 		return nil, Timing{}, err
 	}
 	m.kick()
-	return sb, Timing{ClaimMS: ms(time.Since(t0)), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
+	return sb, Timing{ClaimMS: sb.claimed(t0), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
+}
+
+// ready gets a sandbox from the pool ready for a session: alive, and at a live session's CPU weight. One whose weight
+// can't be raised is not handed out, since it may still run at the pool's. CgroupRoot/<id> is the sandbox's cgroup
+// under runc, crun and runsc alike: runsc runs its Sentry, gofer and systrap stubs there (results/runsc/host-uids.txt),
+// and a weight on that dir also covers anything a runtime nests below it.
+func (m *Manager) ready(sb *sandbox) error {
+	if sb.dead.Load() {
+		return ErrGone
+	}
+	if !sb.lowCPU {
+		return nil
+	}
+	return setCPUWeight(filepath.Join(m.cfg.CgroupRoot, sb.id), claimedCPUWeight)
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 // policy builds a session's egress policy and validates its spec.
-func (m *Manager) policy(spec Spec, token string) (*egress.Policy, error) {
-	p := &egress.Policy{Static: m.cfg.Static, StaticRoots: m.cfg.StaticRoots}
+func (m *Manager) policy(spec Spec, token string, budget *egress.Budget) (*egress.Policy, error) {
+	p := &egress.Policy{Static: m.cfg.Static, StaticRoots: m.cfg.StaticRoots, Budget: budget}
 	if len(spec.Allow) > 64 {
 		return nil, fmt.Errorf("%w: at most 64 allow entries", ErrBadReq)
 	}
@@ -478,7 +590,7 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Session, Timing, erro
 		return nil, Timing{}, fmt.Errorf("%w: url too long", ErrBadReq)
 	}
 	token := "dbx_fake_" + randID(16)
-	pol, err := m.policy(spec, token)
+	pol, err := m.policy(spec, token, &egress.Budget{Max: m.cfg.EgressBytes})
 	if err != nil {
 		return nil, Timing{}, err
 	}
@@ -499,36 +611,41 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Session, Timing, erro
 		m.mu.Unlock()
 		return nil, Timing{}, err
 	}
-	m.attach(s, sb, token)
+	gen := m.attach(s, sb, token)
 	t1 := time.Now()
-	if err := m.open(ctx, s); err != nil {
+	if tm.DevTools, err = m.open(ctx, s); err != nil {
 		m.Delete(s.ID)
 		return nil, Timing{}, err
 	}
-	tm.NavigateMS = ms(time.Since(t1))
-	tm.TotalMS = ms(time.Since(t0))
+	t2 := time.Now()
+	tm.NavigateMS = ms(t2.Sub(t1))
+	tm.TotalMS = ms(t2.Sub(t0))
+	s.record(SpanCreate, gen, sb, tm.Warm, t0, t1, t2, nil)
 	return s, tm, nil
 }
 
-// attach makes sb s's sandbox and registers s's credential.
-func (m *Manager) attach(s *Session, sb *sandbox, token string) {
+// attach makes sb s's sandbox and registers s's credential. It returns the generation sb is.
+func (m *Manager) attach(s *Session, sb *sandbox, token string) int {
 	s.mu.Lock()
 	s.sb, s.token = sb, token
 	s.gen++
+	gen := s.gen
+	sb.logTo.Store(&binding{s, gen}) // before owner, so every decision under s's policy has a log to go to
 	s.mu.Unlock()
 	sb.owner.Store(s)
 	m.mu.Lock()
 	m.tokens[token] = s.ID
 	m.mu.Unlock()
+	return gen
 }
 
-// open sends the browser to the session's start page.
-func (m *Manager) open(ctx context.Context, s *Session) error {
+// open sends the browser to the session's start page, and says whether the guest reported doing it over DevTools.
+func (m *Manager) open(ctx context.Context, s *Session) (devtools bool, err error) {
 	if s.Spec.URL == "" {
-		return nil
+		return false, nil
 	}
-	_, err := m.Act(ctx, s.ID, proto.Action{Action: "navigate", URL: s.Spec.URL})
-	return err
+	resp, err := m.Act(ctx, s.ID, proto.Action{Action: "navigate", URL: s.Spec.URL})
+	return resp.DevTools, err
 }
 
 func (m *Manager) get(id string) (*Session, error) {
@@ -625,7 +742,7 @@ func (m *Manager) Reset(ctx context.Context, id string) (Timing, error) {
 	}
 	t0 := time.Now()
 	token := "dbx_fake_" + randID(16)
-	pol, err := m.policy(s.Spec, token)
+	pol, err := m.policy(s.Spec, token, s.policy.Load().Budget) // a fresh sandbox, not a fresh byte budget
 	if err != nil {
 		return Timing{}, err
 	}
@@ -642,13 +759,17 @@ func (m *Manager) Reset(ctx context.Context, id string) (Timing, error) {
 	delete(m.tokens, oldToken)
 	m.mu.Unlock()
 	s.policy.Store(pol)
-	m.attach(s, sb, token)
+	gen := m.attach(s, sb, token)
 	t1 := time.Now()
-	if err := m.open(ctx, s); err != nil {
+	tm.DevTools, err = m.open(ctx, s)
+	t2 := time.Now()
+	// Recorded even if navigate failed: sb is the session's now, and the trace credits page requests by generation.
+	s.record(SpanReset, gen, sb, tm.Warm, t0, t1, t2, err)
+	if err != nil {
 		return Timing{}, err
 	}
-	tm.NavigateMS = ms(time.Since(t1))
-	tm.TotalMS = ms(time.Since(t0))
+	tm.NavigateMS = ms(t2.Sub(t1))
+	tm.TotalMS = ms(t2.Sub(t0))
 	m.wg.Add(1)
 	go func() { defer m.wg.Done(); m.destroy(old) }()
 	return tm, nil
@@ -676,24 +797,38 @@ func (m *Manager) Delete(id string) error {
 	return nil
 }
 
-// Events is session id's egress log.
-func (m *Manager) Events(id string) ([]Event, error) {
+// Events is session id's egress log, oldest first, and how many older events of each kind the caps have dropped.
+// Both come from one snapshot, so the counts match the events returned.
+func (m *Manager) Events(id string) ([]Event, Dropped, error) {
 	s, err := m.get(id)
 	if err != nil {
-		return nil, err
+		return nil, Dropped{}, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]Event(nil), s.events...), nil
+	ev := slices.Concat(s.allowed.events, s.refused.events)
+	d := Dropped{Allowed: s.allowed.dropped, Refused: s.refused.dropped}
+	s.mu.Unlock()
+	slices.SortFunc(ev, func(a, b Event) int { return cmp.Compare(a.seq, b.seq) })
+	return ev, d, nil
 }
 
-func (s *Session) logEvent(e egress.Event) {
+// logEvent logs one decision of sandbox generation gen. The sandbox picks the host and method, so both are cut and
+// copied: an event stays a few hundred bytes and does not keep its request line alive.
+func (s *Session) logEvent(e egress.Event, gen int) {
+	e.Host = strings.Clone(e.Host[max(0, len(e.Host)-maxHost):]) // the end of a name is its domain
+	e.Method = strings.Clone(e.Method[:min(len(e.Method), maxMethod)])
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.events) >= maxEvents {
-		s.events = s.events[1:]
+	s.seq++
+	l := &s.refused
+	if e.Allowed {
+		l = &s.allowed
 	}
-	s.events = append(s.events, Event{Event: e, Generation: s.gen})
+	if len(l.events) >= maxEvents {
+		l.events = l.events[1:]
+		l.dropped++
+	}
+	l.events = append(l.events, Event{Event: e, Generation: gen, seq: s.seq})
 }
 
 // Whose is the session a live credential belongs to. Stand-in upstreams use it to check what the proxy injected.

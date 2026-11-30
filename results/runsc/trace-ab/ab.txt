@@ -1,0 +1,94 @@
+# runsc, warm pool, N=10 each: deskboxd from origin/main (1460e23, no tracing) and from this branch (52ffb91, tracing),
+# alternated. Same deskbox-guest (its code is the same on both), same bench binary (52ffb91) without --trace.
+# deskboxd-main sha256 7493d7764f20b360, deskboxd-trace sha256 28babd207a95849e
+# 2026-11-30T11:57:55Z; host load before: 15.53 25.66 28.88
+$ cp /tmp/deskbox-ab/deskboxd-main bin/linux/deskboxd
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1
+$ ./bin/deskbox bench --out results/runsc/trace-ab --n 10 --label pool1-main-1   # host load: 15.53 25.66 28.88
+2026/11/30 04:57:59 run 0: create 212.2ms (page 265ms) reset 204.8ms (page 259ms)
+2026/11/30 04:58:06 run 1: create 229.6ms (page 338ms) reset 288.6ms (page 398ms)
+2026/11/30 04:58:13 run 2: create 235.8ms (page 292ms) reset 274.5ms (page 381ms)
+2026/11/30 04:58:20 run 3: create 251.3ms (page 306ms) reset 245.7ms (page 300ms)
+2026/11/30 04:58:27 run 4: create 232.1ms (page 286ms) reset 292.5ms (page 453ms)
+2026/11/30 04:58:34 run 5: create 257.1ms (page 365ms) reset 239.6ms (page 295ms)
+2026/11/30 04:58:41 run 6: create 226.9ms (page 281ms) reset 219.0ms (page 327ms)
+2026/11/30 04:58:47 run 7: create 219.9ms (page 331ms) reset 207.8ms (page 262ms)
+2026/11/30 04:58:54 run 8: create 397.1ms (page 680ms) reset 384.1ms (page 544ms)
+2026/11/30 04:59:02 run 9: create 307.0ms (page 518ms) reset 238.0ms (page 351ms)
+$ cp /tmp/deskbox-ab/deskboxd-trace bin/linux/deskboxd
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1
+$ ./bin/deskbox bench --out results/runsc/trace-ab --n 10 --label pool1-trace-1   # host load: 19.27 24.54 28.20
+2026/11/30 04:59:07 run 0: create 239.3ms (page 294ms) reset 213.2ms (page 321ms)
+2026/11/30 04:59:14 run 1: create 208.1ms (page 262ms) reset 402.5ms (page 718ms)
+2026/11/30 04:59:21 run 2: create 268.2ms (page 323ms) reset 272.1ms (page 450ms)
+2026/11/30 04:59:30 run 3: create 305.2ms (page 520ms) reset 257.1ms (page 319ms)
+2026/11/30 04:59:37 run 4: create 231.5ms (page 289ms) reset 254.6ms (page 366ms)
+2026/11/30 04:59:44 run 5: create 352.7ms (page 460ms) reset 242.6ms (page 350ms)
+2026/11/30 04:59:51 run 6: create 232.5ms (page 340ms) reset 216.3ms (page 322ms)
+2026/11/30 04:59:57 run 7: create 230.7ms (page 285ms) reset 218.8ms (page 325ms)
+2026/11/30 05:00:02 run 8: create 230.4ms (page 283ms) reset 210.6ms (page 265ms)
+2026/11/30 05:00:09 run 9: create 196.9ms (page 250ms) reset 236.0ms (page 342ms)
+$ cp /tmp/deskbox-ab/deskboxd-main bin/linux/deskboxd
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1
+$ ./bin/deskbox bench --out results/runsc/trace-ab --n 10 --label pool1-main-2   # host load: 19.72 23.74 27.62
+2026/11/30 05:00:13 run 0: create 205.9ms (page 259ms) reset 229.5ms (page 283ms)
+2026/11/30 05:00:19 run 1: create 203.9ms (page 257ms) reset 214.2ms (page 267ms)
+2026/11/30 05:00:26 run 2: create 209.7ms (page 263ms) reset 241.8ms (page 402ms)
+2026/11/30 05:00:32 run 3: create 230.1ms (page 283ms) reset 233.1ms (page 339ms)
+2026/11/30 05:00:37 run 4: create 207.8ms (page 261ms) reset 231.9ms (page 288ms)
+2026/11/30 05:00:44 run 5: create 208.9ms (page 317ms) reset 226.8ms (page 334ms)
+2026/11/30 05:00:49 run 6: create 209.9ms (page 263ms) reset 230.9ms (page 284ms)
+2026/11/30 05:00:55 run 7: create 214.5ms (page 374ms) reset 212.7ms (page 266ms)
+2026/11/30 05:01:00 run 8: create 221.0ms (page 274ms) reset 222.3ms (page 275ms)
+2026/11/30 05:01:06 run 9: create 203.5ms (page 257ms) reset 224.1ms (page 332ms)
+$ cp /tmp/deskbox-ab/deskboxd-trace bin/linux/deskboxd
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1
+$ ./bin/deskbox bench --out results/runsc/trace-ab --n 10 --label pool1-trace-2   # host load: 16.45 22.15 26.78
+2026/11/30 05:01:10 run 0: create 237.0ms (page 344ms) reset 208.5ms (page 262ms)
+2026/11/30 05:01:15 run 1: create 238.8ms (page 398ms) reset 223.7ms (page 329ms)
+2026/11/30 05:01:20 run 2: create 219.1ms (page 273ms) reset 199.1ms (page 252ms)
+2026/11/30 05:01:26 run 3: create 210.1ms (page 264ms) reset 215.1ms (page 269ms)
+2026/11/30 05:01:32 run 4: create 227.2ms (page 281ms) reset 276.9ms (page 332ms)
+2026/11/30 05:01:39 run 5: create 224.5ms (page 278ms) reset 239.0ms (page 345ms)
+2026/11/30 05:01:44 run 6: create 216.8ms (page 270ms) reset 222.4ms (page 330ms)
+2026/11/30 05:01:51 run 7: create 225.4ms (page 279ms) reset 241.0ms (page 298ms)
+2026/11/30 05:01:57 run 8: create 237.2ms (page 291ms) reset 228.4ms (page 282ms)
+2026/11/30 05:02:02 run 9: create 233.8ms (page 391ms) reset 226.9ms (page 383ms)
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+sandbox cgroups left after stop: 0
+# host load after: 15.33 20.99 26.07
+exit: 0
+
+# Analysis: the 20 runs per arm (both rounds), mean and median of each arm and a two-sided permutation test (20,000
+# shuffles, seed 1), as in caps-ab/ab.txt. "after" is reset_to_page_request minus reset_api: the bench polls the stand-in
+# every 50 ms plus a round trip, so it moves in steps of about 52 ms.
+$ python3 -I - <<'PY'
+import json, random, statistics as st
+def runs(m, key):
+    xs = []
+    for r in (1, 2):
+        d = json.load(open(f"results/runsc/trace-ab/bench-pool1-{m}-{r}.json"))
+        if key == "after":
+            xs += [a - b for a, b in zip(d["reset_to_page_request"]["runs_ms"], d["reset_api"]["runs_ms"])]
+        else:
+            xs += d[key]["runs_ms"]
+    return xs
+random.seed(1)
+for key in ("reset_to_page_request", "create_to_page_request", "reset_api", "reset_navigate", "after"):
+    a, b = runs("main", key), runs("trace", key)
+    diff = st.mean(b) - st.mean(a)
+    pool, k, N = a + b, 0, 20000
+    for _ in range(N):
+        random.shuffle(pool)
+        if abs(st.mean(pool[20:]) - st.mean(pool[:20])) >= abs(diff):
+            k += 1
+    print(f"{key:24} mean main {st.mean(a):7.1f} trace {st.mean(b):7.1f} diff {diff:+6.1f} ms  permutation p={k/N:.2f}"
+          f"  median main {st.median(a):7.1f} trace {st.median(b):7.1f}  (n=20 each)")
+PY
+reset_to_page_request    mean main   332.0 trace   343.0 diff  +11.0 ms  permutation p=0.72  median main   313.6 trace   327.2  (n=20 each)
+create_to_page_request   mean main   323.5 trace   318.8 diff   -4.7 ms  permutation p=0.87  median main   284.4 trace   287.0  (n=20 each)
+reset_api                mean main   243.1 trace   240.2 diff   -2.9 ms  permutation p=0.83  median main   231.4 trace   227.6  (n=20 each)
+reset_navigate           mean main   243.0 trace   240.1 diff   -2.9 ms  permutation p=0.83  median main   231.3 trace   227.4  (n=20 each)
+after                    mean main    88.9 trace   102.7 diff  +13.8 ms  permutation p=0.43  median main    80.9 trace   105.7  (n=20 each)
+# reset_navigate is the keystrokes, the same code in both arms: its 3 ms is the noise floor here. Every arm started at a
+# 1-minute load of 15-20; the kept e2e runs (e2e.txt) started and ended at 24-34.

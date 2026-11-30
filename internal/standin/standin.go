@@ -10,9 +10,11 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Record is what the stand-in saw for one session.
@@ -30,15 +32,19 @@ type Record struct {
 
 // Server is the stand-in app.
 type Server struct {
-	Whose func(cred string) (string, bool)
-	mu    sync.Mutex
-	recs  map[string]*Record
-	anon  Record
+	Whose  func(cred string) (string, bool)
+	mu     sync.Mutex
+	recs   map[string]*Record
+	anon   Record
+	firsts map[string][]time.Time // session id -> when its first visits arrived, the latest maxFirsts
 }
+
+// maxFirsts is how many first-visit times the stand-in keeps per session: a few per sandbox generation is plenty.
+const maxFirsts = 64
 
 // New returns a stand-in that checks credentials with whose.
 func New(whose func(string) (string, bool)) *Server {
-	return &Server{Whose: whose, recs: map[string]*Record{}}
+	return &Server{Whose: whose, recs: map[string]*Record{}, firsts: map[string][]time.Time{}}
 }
 
 // Get is session id's record.
@@ -49,6 +55,14 @@ func (s *Server) Get(id string) Record {
 		return *r
 	}
 	return Record{}
+}
+
+// FirstVisitTimes is when session id's first visits (requests for / with no visit cookie) arrived, in arrival order.
+// A session's trace takes its first page requests from them.
+func (s *Server) FirstVisitTimes(id string) []time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.firsts[id])
 }
 
 // who is the session behind r's credential, or "".
@@ -77,6 +91,9 @@ func (s *Server) rec(id string) *Record {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Taken before the credential check: if the credential was live at the check, it was live at this time, so the
+	// time falls inside the sandbox generation that held it.
+	now := time.Now()
 	id := s.who(r)
 	visits := 0
 	if c, err := r.Cookie("visits"); err == nil {
@@ -97,6 +114,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec.MaxVisits = max(rec.MaxVisits, visits)
 	if r.URL.Path == "/" && visits == 0 {
 		rec.FirstVisits++
+		if id != "" {
+			f := s.firsts[id]
+			if len(f) >= maxFirsts {
+				f = f[1:]
+			}
+			s.firsts[id] = append(f, now)
+		}
 	}
 	s.mu.Unlock()
 

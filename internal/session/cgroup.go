@@ -5,9 +5,25 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// setCPUWeight writes a sandbox cgroup's cpu.weight. It never creates the file: a missing one means the cgroup or its
+// cpu controller is not there, and the caller must learn that the weight did not change. O_TRUNC does nothing on
+// cgroupfs; on a plain file (tests) it keeps the old value's tail from staying behind.
+func setCPUWeight(dir string, weight int) error {
+	f, err := os.OpenFile(filepath.Join(dir, "cpu.weight"), os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(strconv.Itoa(weight))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
 
 // removeCgroup kills whatever is left in a sandbox's cgroup v2 dir, waits for it to empty, and removes it. A runtime's
 // kill returns before the processes are gone, so an immediate rmdir fails with EBUSY.
