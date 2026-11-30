@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,18 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	r := &report{Started: time.Now().UTC()}
 	if err := c.WaitWarm(ctx, 1, 90*time.Second); err != nil {
 		return err
+	}
+	h, err := c.Health(ctx)
+	if err != nil {
+		return err
+	}
+	// A Firecracker microVM is a VM, not a container: no user namespace, no cgroup inside, and a PID 1 that dropped
+	// from root, which leaves it non-dumpable, so the session user can't read its /proc files. Its environment is the
+	// kernel's, made from the boot command line, and /proc/cmdline shows that whole.
+	fc := h.Runtime == "firecracker"
+	pid1Env := "/proc/1/environ"
+	if fc {
+		pid1Env = "/proc/cmdline"
 	}
 	cr, err := c.Create(ctx, session.Spec{Allow: []string{"app.deskbox.test"}, Credentials: []session.CredSpec{{Host: "app.deskbox.test"}}})
 	if err != nil {
@@ -71,7 +84,7 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	res = sh("getent hosts deskbox-probe.invalid; echo rc=$?")
 	r.add("no DNS from the sandbox", strings.Contains(res.Output, "rc=2"), res)
 	// grep exits 1 only when it read everything and matched nothing; 2 (an unreadable path) fails the check.
-	res = sh("grep -rl dbx_fake_ /home/desk /tmp /run /dev/shm /var/tmp /proc/1/environ; echo found=$?")
+	res = sh("grep -rl dbx_fake_ /home/desk /tmp /run /dev/shm /var/tmp " + pid1Env + "; echo found=$?")
 	r.add("session credential is nowhere in the sandbox's writable state", res.Output == "found=1", res)
 
 	// HTTPS to a credential host. The proxy terminates TLS with a certificate from the sandbox's own CA; the guest
@@ -89,7 +102,7 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	st, _ := c.Standin(ctx, id)
 	r.add("HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential",
 		res.Output == "200" && st.HTTPSAuthorized >= 1, map[string]any{"curl": res, "standin": st})
-	res = sh("certutil -K -d " + nssdb + "; grep -rl 'PRIVATE KEY' /home/desk /tmp /run /dev/shm /var/tmp /proc/1/cmdline /proc/1/environ; echo found=$?")
+	res = sh("certutil -K -d " + nssdb + "; grep -rl 'PRIVATE KEY' /home/desk /tmp /run /dev/shm /var/tmp /proc/1/cmdline " + pid1Env + "; echo found=$?")
 	r.add("no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment",
 		strings.Contains(res.Output, "no keys found") && strings.HasSuffix(res.Output, "found=1"), res)
 
@@ -126,18 +139,48 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	// runc and crun: the map must point at an unprivileged host range. gVisor shows the guest its own identity map;
 	// hack/host-uids.sh checks the host uid of every sandbox process, for all runtimes.
 	f := strings.Fields(res.Output)
-	gvisor := len(f) == 3 && f[0] == "0" && f[1] == "0" && f[2] == "4294967295"
-	r.add("user namespace maps the sandbox to an unprivileged host range (or gVisor's own map)",
-		gvisor || len(f) == 3 && f[0] == "0" && f[1] != "0", map[string]any{"uid_map": res.Output, "gvisor": gvisor})
+	identity := len(f) == 3 && f[0] == "0" && f[1] == "0" && f[2] == "4294967295"
+	if fc {
+		// A microVM's kernel is its own, so the sandbox is in that kernel's first user namespace; on the host its VMM
+		// runs as the sandbox's unprivileged uid (host-uids.txt).
+		boot := sh("cat /proc/cmdline; uname -r")
+		r.add("a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace",
+			identity && strings.Contains(boot.Output, " -- --microvm "), map[string]any{"uid_map": res.Output, "boot": boot})
+	} else {
+		r.add("user namespace maps the sandbox to an unprivileged host range (or gVisor's own map)",
+			identity || len(f) == 3 && f[0] == "0" && f[1] != "0", map[string]any{"uid_map": res.Output, "gvisor": identity})
+	}
 	res = sh("unshare -U true; echo rc=$?")
 	r.add("seccomp: no new user namespace", strings.Contains(res.Output, "rc=1") || strings.Contains(res.Output, "Operation not permitted"), res)
 	res = sh("unshare -n true; echo rc=$?")
 	r.add("seccomp: no new network namespace", !strings.HasSuffix(res.Output, "rc=0"), res)
 	res = sh("awk '$2 == \"/\" {print $4}' /proc/mounts")
-	r.add("shared rootfs is mounted read-only", strings.HasPrefix(res.Output, "ro"), res)
-	// cgroup v2 under runc and crun; gVisor presents v1 controllers.
-	res = sh("cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes")
-	r.add("memory limit is 1 GiB", res.Output == "1073741824", res)
+	if fc {
+		// The drive too: Firecracker opens the image read-only, so not even the guest's root could write it.
+		drive := sh("cat /sys/block/vda/ro")
+		r.add("shared rootfs is mounted read-only, from a read-only drive", strings.HasPrefix(res.Output, "ro") &&
+			drive.Output == "1", map[string]any{"mount": res, "vda_ro": drive})
+		// The VM's memory is the limit: 1 GiB, less what the kernel keeps for itself.
+		res = sh("awk '/^MemTotal:/ {print $2}' /proc/meminfo")
+		kb, _ := strconv.Atoi(res.Output)
+		r.add("memory limit is 1 GiB: the microVM's own memory", kb > 7<<17 && kb <= 1<<20, res)
+	} else {
+		r.add("shared rootfs is mounted read-only", strings.HasPrefix(res.Output, "ro"), res)
+		// cgroup v2 under runc and crun; gVisor presents v1 controllers.
+		res = sh("cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes")
+		r.add("memory limit is 1 GiB", res.Output == "1073741824", res)
+	}
+	if fc {
+		// A container's pids limit is its cgroup's, which the runtime sets. A microVM's cgroup holds only the VMM, so
+		// the guest sets the session user's RLIMIT_NPROC instead: that user owns every task of the sandbox.
+		res = sh("grep '^Max processes' /proc/self/limits")
+		r.add("pids limit is 1024: the session user's RLIMIT_NPROC", strings.Join(strings.Fields(res.Output), " ") ==
+			"Max processes 1024 1024 processes", res)
+	}
+	// Scope 1: the VM's kernel has it for runc and crun (DECISIONS.md 21), gVisor has it of its own, and a microVM's
+	// guest sets it in its kernel.
+	res = sh("cat /proc/sys/kernel/yama/ptrace_scope")
+	r.add("ptrace: Yama scope 1, so a process may trace only its own descendants", res.Output == "1", res)
 
 	if probes {
 		if err := runProbes(ctx, c, id, out, r); err != nil {

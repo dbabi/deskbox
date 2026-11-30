@@ -5,6 +5,9 @@
 // unprivileged session user with no capabilities; the host is its only peer. It opens pages over the browser's
 // DevTools pipe: two anonymous pipes with no network address, which other processes of the session user can still
 // reach through /proc (see internal/cdp).
+//
+// With --microvm it is a Firecracker microVM's init instead: it sets the VM up as root, drops to the session user
+// (microvm.go), and reaches the host over vsock rather than Unix sockets.
 package main
 
 import (
@@ -29,6 +32,7 @@ import (
 	"deskbox/internal/guest"
 	"deskbox/internal/probe"
 	"deskbox/internal/proto"
+	"deskbox/internal/vsock"
 	"deskbox/internal/x11"
 )
 
@@ -45,6 +49,12 @@ const (
 )
 
 var start = time.Now()
+
+// How the guest reaches deskboxd: by default the Unix sockets an OCI runtime bind-mounts in; in a microVM, vsock.
+var (
+	dialCtl    = func() (net.Conn, error) { return net.Dial("unix", ctlSock) }
+	dialEgress = func() (net.Conn, error) { return net.Dial("unix", egressSock) }
+)
 
 func main() {
 	// `deskbox-guest probe` runs the escape-probe suite and prints its JSON report. The host execs it inside a
@@ -71,10 +81,31 @@ func main() {
 	url := flag.String("url", startURL, "page the browser opens")
 	browserBin := flag.String("browser", "/usr/bin/chromium", "browser binary")
 	ca := flag.String("ca", "", "the sandbox CA's certificate, base64 DER: the browser trusts it for TLS")
+	micro := flag.Bool("microvm", false, "run as a Firecracker microVM's init: set it up as root, drop to the session "+
+		"user, reach the host over vsock")
+	allowExec := flag.Bool("allow-exec", false, "microVM: run the host's commands on the exec port (isolation tests only)")
+	pids := flag.Uint64("pids", 0, "microVM: most tasks the session user may have (RLIMIT_NPROC), the container's pids.max")
 	flag.Parse()
 	log.SetPrefix("deskbox-guest: ")
 	log.SetFlags(log.Lmicroseconds)
 
+	if (*allowExec || *pids != 0) && !*micro {
+		log.Fatal("--allow-exec and --pids are for --microvm: in a container the runtime runs commands and its cgroup " +
+			"limits tasks")
+	}
+	if *micro {
+		if err := microVM(*pids); err != nil {
+			log.Fatal(err)
+		}
+		dialCtl, dialEgress = vsockHost()
+		if *allowExec {
+			l, err := vsock.Listen(vsock.Any, proto.ExecPort)
+			if err != nil {
+				log.Fatal(err)
+			}
+			go serveExec(l)
+		}
+	}
 	watch := reaper()
 	if err := forwardProxy(); err != nil {
 		log.Fatal(err)
@@ -312,7 +343,7 @@ func forwardProxy() error {
 
 func pipe(c net.Conn) {
 	defer c.Close()
-	u, err := net.Dial("unix", egressSock)
+	u, err := dialEgress()
 	if err != nil {
 		log.Printf("egress dial: %v", err)
 		return
@@ -320,8 +351,21 @@ func pipe(c net.Conn) {
 	defer u.Close()
 	done := make(chan struct{})
 	go func() {
-		io.Copy(u, c)
-		u.(*net.UnixConn).CloseWrite()
+		w := &hostWriter{Writer: u}
+		io.Copy(w, c)
+		switch hc, ok := u.(interface{ CloseWrite() error }); {
+		case w.failed:
+			// The host stopped taking bytes: it has shut the conn down, as Firecracker does both ways at the proxy's
+			// half-close, and what it sent before is still to be read. Keep taking what the browser sends, so that the
+			// end of c is a FIN after all of that, not a reset over unread bytes that drops what is still on its way.
+			io.Copy(io.Discard, c)
+		case ok:
+			// The browser is done sending, or gone. A Unix socket passes that on as a half-close.
+			hc.CloseWrite()
+		default:
+			// A vsock conn has no half-close that reaches the host, so it ends whole, or the proxy would wait on it.
+			u.Close()
+		}
 		close(done)
 	}()
 	io.Copy(c, u)
@@ -329,9 +373,21 @@ func pipe(c net.Conn) {
 	<-done
 }
 
+// hostWriter tells a copy that ended on a failed write to the host from one that ended on the browser's side.
+type hostWriter struct {
+	io.Writer
+	failed bool
+}
+
+func (w *hostWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	w.failed = w.failed || err != nil
+	return n, err
+}
+
 // serve dials the host and runs its requests in order until the host hangs up.
 func serve(d guest.Desktop, hello proto.Hello) error {
-	c, err := net.Dial("unix", ctlSock)
+	c, err := dialCtl()
 	if err != nil {
 		return err
 	}

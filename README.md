@@ -5,7 +5,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/dbabi/deskbox" alt="License: Apache-2.0"></a>
   <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/dbabi/deskbox" alt="Go version"></a>
   <a href="docs/Roadmap.md"><img src="https://img.shields.io/badge/status-early%20alpha-orange" alt="Status: early alpha"></a>
-  <a href="results/README.md"><img src="https://img.shields.io/badge/runtimes-runc%20%7C%20crun%20%7C%20gVisor-2fbfa8" alt="Runtimes: runc, crun, gVisor"></a>
+  <a href="results/README.md"><img src="https://img.shields.io/badge/runtimes-runc%20%7C%20crun%20%7C%20gVisor%20%7C%20Firecracker-2fbfa8" alt="Runtimes: runc, crun, gVisor, Firecracker"></a>
 </p>
 
 # deskbox
@@ -48,6 +48,10 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
                           └──────────────────────────────────────────────────┘
 ```
 
+With `--runtime firecracker` the sandbox is a Firecracker microVM instead: no network device, the same guest as its
+init, a guest kernel built from pinned sources (`image/build-kernel.sh`), and vsock in place of the two sockets
+(Firecracker maps the guest's vsock ports onto them).
+
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
 - `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, puts the sandbox's CA certificate in
   chromium's NSS store, runs actions on the X display, opens pages over chromium's DevTools pipe (no TCP port),
@@ -57,7 +61,7 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
   `--trace` it also saves every run's timeline, which `hack/trace-svg.py` draws) and a Claude computer-use loop
   (`agent`).
 - `internal/egress`: the proxy. `internal/session`: lifecycle and pool. `internal/oci`, `internal/seccomp`: the
-  container spec. `internal/x11`, `internal/keys`, `internal/guest`: actions. `internal/cdp`: the DevTools pipe.
+  container spec. `internal/firecracker`, `internal/vsock`: microVMs. `internal/x11`, `internal/keys`, `internal/guest`: actions. `internal/cdp`: the DevTools pipe.
   `internal/record`: session recording.
 
 Why each piece is the way it is: [DECISIONS.md](DECISIONS.md). What works and what's next: [STATUS.md](STATUS.md).
@@ -96,8 +100,8 @@ an opaque tunnel.
 ## Run it
 
 ```
-vm/up.sh                    # create and provision the Lima VM (Debian 13, rootfs, runc/crun/gVisor)
-hack/e2e.sh runc crun runsc # build, then demo + verify + bench per runtime; evidence in results/<runtime>/
+vm/up.sh                    # create and provision the Lima VM (Debian 13, rootfs, runc/crun/gVisor/Firecracker)
+hack/e2e.sh runc crun runsc firecracker # build, then demo + verify + bench per runtime; evidence in results/<runtime>/
 hack/density.sh runc        # density sweep: add sessions until one more would take VM memory under 20% (cap 32)
 limactl stop deskbox
 ```

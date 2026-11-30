@@ -1,0 +1,66 @@
+Firecracker's vsock does not pass a guest's half-close on to the host's Unix socket.
+
+Seen in the deskbox VM on 2026-11-30 (Firecracker v1.18.0, guest kernel 6.18.62 from the CI set
+20261125-454a9e84e707-0). A test microVM's init dials host port 1024, sends a line and calls shutdown(SHUT_WR); the host
+side, a Unix socket listening on <uds_path>_1024, reads the line and then waits 3 s for the end of the stream. None
+comes: the guest's half-close never reaches the host. Only the host's close ends the stream for both.
+
+Consequence for deskbox-guest: when the browser has sent its last bytes on a proxy connection, the guest's forwarder
+half-closes the egress Unix socket under runc, crun and gVisor, so the proxy sees the end. Over vsock it closes the
+connection whole instead (cmd/deskbox-guest/main.go, pipe; TestPipeWithoutHalfClose), or the proxy would wait on it
+for as long as the host keeps the connection open. A browser that half-closed a proxy connection and still waited for
+the answer would lose the answer; browsers close proxy connections whole.
+
+The probe, built with GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o bin/linux/deskbox-spike-init (bin/ is not
+committed; the program is below), and run in the VM as root with an initrd of just /init and /dev/console:
+
+  mkdir -p ir/dev; cp /deskbox/bin/linux/deskbox-spike-init ir/init; mknod ir/dev/console c 5 1
+  (cd ir && find . | cpio -o -H newc --quiet) > initrd.cpio
+  vm.json: {"boot-source":{"kernel_image_path":"/var/lib/deskbox/images/vmlinux",
+             "boot_args":"console=ttyS0 reboot=k panic=1 quiet","initrd_path":"<dir>/initrd.cpio"},
+            "drives":[],"machine-config":{"vcpu_count":1,"mem_size_mib":256},
+            "vsock":{"guest_cid":3,"uds_path":"<dir>/v.sock"}}
+  python3 host.py <dir>/v.sock_1024 &     # accept, print the line, recv with a 3 s timeout, close
+  firecracker --no-api --config-file vm.json --level Warning
+
+--- the probe (PID 1 in the microVM)
+// The probe behind results/firecracker/vsock-halfclose.txt: PID 1 of a test microVM. It dials the host's port 1024
+// over vsock, sends a line, half-closes (shutdown SHUT_WR), and waits for the host's close; then powers off.
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+func main() {
+	fd, _ := unix.Socket(unix.AF_VSOCK, unix.SOCK_STREAM, 0)
+	if err := unix.Connect(fd, &unix.SockaddrVM{CID: 2, Port: 1024}); err != nil {
+		fmt.Println("guest: connect:", err)
+	} else {
+		unix.Write(fd, []byte("hello over vsock\n"))
+		t0 := time.Now()
+		unix.Shutdown(fd, unix.SHUT_WR)
+		fmt.Println("guest: shutdown(SHUT_WR) done")
+		buf := make([]byte, 100)
+		n, err := unix.Read(fd, buf)
+		fmt.Printf("guest: read %d bytes (%v) %.1f s after the half-close: the host closed\n", n, err, time.Since(t0).Seconds())
+	}
+	unix.Reboot(unix.LINUX_REBOOT_CMD_POWER_OFF)
+}
+--- host.py
+import socket,sys,time
+s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1)
+c,_=s.accept(); print("host: got", c.recv(100), flush=True)
+c.settimeout(3); t0=time.time()
+try: print("host: read after the guest half-closed:", c.recv(100), flush=True)
+except socket.timeout: print("host: no EOF %.1f s after the guest half-closed; closing" % (time.time()-t0), flush=True)
+c.close()
+--- output
+$ firecracker --no-api --config-file vm.json   # Firecracker v1.18.0, kernel 26e902eac6afa7cc...
+host: got b'hello over vsock\n'
+host: no EOF 3.0 s after the guest half-closed; closing
+guest: shutdown(SHUT_WR) done
+guest: read 0 bytes (<nil>) 3.0 s after the half-close: the host closed

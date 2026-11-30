@@ -35,3 +35,33 @@ if ! [ -x /usr/local/bin/runsc ] || ! [ -d /usr/local/bin/gvisor-bin ]; then
   chmod -R a+rX,go-w /usr/local/bin/gvisor-bin
   rm -rf "$tmp"
 fi
+
+# Firecracker: the release binary, checked against its published sha256, and a guest kernel built here.
+fc_version=v1.18.0
+if [ "$(/usr/local/bin/firecracker --version 2>/dev/null | head -1)" != "Firecracker $fc_version" ]; then
+  fc_url=https://github.com/firecracker-microvm/firecracker/releases/download/$fc_version
+  fc_tgz=firecracker-$fc_version-aarch64.tgz
+  tmp=$(mktemp -d /tmp/deskbox-firecracker.XXXXXX)
+  curl -fsSL -o "$tmp/$fc_tgz" "$fc_url/$fc_tgz"
+  curl -fsSL -o "$tmp/$fc_tgz.sha256.txt" "$fc_url/$fc_tgz.sha256.txt"
+  (cd "$tmp" && sha256sum -c "$fc_tgz.sha256.txt")
+  tar -C "$tmp" -xzf "$tmp/$fc_tgz"
+  install -m 0755 "$tmp/release-$fc_version-aarch64/firecracker-$fc_version-aarch64" /usr/local/bin/firecracker
+  rm -rf "$tmp"
+fi
+# The guest kernel: pinned sources and the config in image/kernel/, built by image/build-kernel.sh (under 8 minutes on
+# the VM's 4 vCPUs, the download included), and again whenever the script or a config changes.
+kernel=/var/lib/deskbox/images/vmlinux
+inputs=$(cat /deskbox/image/build-kernel.sh /deskbox/image/kernel/*.config | sha256sum | cut -d' ' -f1)
+if [ "$(cat "$kernel.inputs" 2>/dev/null)" != "$inputs" ]; then
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends build-essential flex bison bc \
+    libelf-dev libssl-dev xz-utils
+  /deskbox/image/build-kernel.sh "$kernel"
+  echo "$inputs" >"$kernel.inputs"
+fi
+# The microVMs' root image, made again whenever the rootfs is newer.
+rootfs=/var/lib/deskbox/images/base
+if ! [ -f "$rootfs.ext4" ] || [ "$rootfs" -nt "$rootfs.ext4" ]; then
+  /deskbox/image/build-ext4.sh "$rootfs" "$rootfs.ext4"
+fi

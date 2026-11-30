@@ -37,7 +37,7 @@ const (
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]any{"ok": true, "warm": s.M.PoolSize()})
+		reply(w, 200, map[string]any{"ok": true, "warm": s.M.PoolSize(), "runtime": s.M.Runtime()})
 	})
 	mux.HandleFunc("POST /v1/sessions", s.create)
 	mux.HandleFunc("GET /v1/sessions", func(w http.ResponseWriter, r *http.Request) {

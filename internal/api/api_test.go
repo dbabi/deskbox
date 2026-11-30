@@ -51,6 +51,18 @@ func call(t *testing.T, srv *httptest.Server, method, path, body string, out any
 	return resp.StatusCode
 }
 
+// Health names the runtime, so the isolation checks know which boundary they are looking at.
+func TestHealth(t *testing.T) {
+	srv, _ := setup(t, false)
+	var h struct {
+		OK      bool
+		Runtime string
+	}
+	if c := call(t, srv, "GET", "/healthz", "", &h); c != 200 || !h.OK || h.Runtime != "fake" {
+		t.Errorf("%d %+v", c, h)
+	}
+}
+
 func TestFlow(t *testing.T) {
 	srv, _ := setup(t, false)
 	var created struct {

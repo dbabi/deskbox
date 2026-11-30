@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -396,6 +397,57 @@ func TestEventSizeCap(t *testing.T) {
 		len(mt) != maxMethod || !methodCopied {
 		t.Fatalf("host %d bytes ending %q, copied %v; method %d bytes, copied %v",
 			len(h), h[max(0, len(h)-20):], hostCopied, len(mt), methodCopied)
+	}
+}
+
+// namedSockets is the fake runtime with its guest dialing the host's sockets under names of its own, as Firecracker's
+// guest reaches them through <uds_path>_<port>.
+type namedSockets struct{ *fakert.Runtime }
+
+func (namedSockets) SocketNames() (ctl, egress string) { return "v.sock_1024", "v.sock_1025" }
+
+// A runtime that names its sockets gets the manager's listeners there, and only there; the state dir and the sandbox
+// dir let a runtime running as the sandbox's uid pass to them, under a umask that would keep it out.
+func TestSocketNames(t *testing.T) {
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "page") }))
+	defer up.Close()
+	dir, err := os.MkdirTemp("/tmp", "deskbox-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	f := fakert.New()
+	f.CtlSock, f.EgressSock = namedSockets{}.SocketNames()
+	m, err := New(Config{Runtime: namedSockets{f}, Rootfs: "/r", GuestBin: "/g", StateDir: dir, MaxSessions: 1,
+		MemoryBytes: 1 << 30, Pids: 100, ReadyWait: 5 * time.Second,
+		Static: map[string]string{"app.test": strings.TrimPrefix(up.URL, "http://")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	s, _, err := m.Create(context.Background(), Spec{Allow: []string{"app.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	sock := filepath.Join(dir, in.Sandbox, "sock")
+	for name, want := range map[string]bool{"v.sock_1024": true, "v.sock_1025": true, "ctl.sock": false, "egress.sock": false} {
+		if _, err := os.Stat(filepath.Join(sock, name)); (err == nil) != want {
+			t.Errorf("%s: exists %v, want %v", name, err == nil, want)
+		}
+	}
+	if code, body := f.Get(t, in.Sandbox, "http://app.test/"); code != 200 || body != "page" {
+		t.Errorf("egress through v.sock_1025: %d %q", code, body)
+	}
+	for _, d := range []string{dir, filepath.Join(dir, in.Sandbox)} {
+		if fi, err := os.Stat(d); err != nil || fi.Mode().Perm() != 0o711 {
+			t.Errorf("%s: %v %v", d, fi.Mode(), err)
+		}
+	}
+	if m.Runtime() != "fake" {
+		t.Errorf("runtime %q", m.Runtime())
 	}
 }
 

@@ -27,6 +27,7 @@ import (
 
 	"deskbox/internal/api"
 	"deskbox/internal/egress"
+	"deskbox/internal/firecracker"
 	"deskbox/internal/session"
 	"deskbox/internal/standin"
 )
@@ -43,14 +44,19 @@ func main() {
 	flag.Var(&allowGID, "allow-gid", "numeric gid whose members may use --socket; the socket belongs to this group")
 	standinAddr := flag.String("standin", "127.0.0.1:18171", "stand-in upstream address (loopback only)")
 	standinTLSAddr := flag.String("standin-tls", "127.0.0.1:18172", "stand-in HTTPS address (loopback only)")
-	rt := flag.String("runtime", "runc", "OCI runtime: runc, crun or runsc")
+	rt := flag.String("runtime", "runc", "sandbox runtime: runc, crun or runsc (containers), or firecracker (microVMs)")
 	rootfs := flag.String("rootfs", "/var/lib/deskbox/images/base", "shared read-only rootfs")
+	fcBin := flag.String("firecracker", "/usr/local/bin/firecracker", "firecracker: the VMM")
+	kernel := flag.String("kernel", "/var/lib/deskbox/images/vmlinux", "firecracker: the guest kernel")
+	image := flag.String("image", "/var/lib/deskbox/images/base.ext4",
+		"firecracker: the rootfs as a read-only ext4 image (image/build-ext4.sh)")
+	vcpus := flag.Int("vcpus", 2, "firecracker: vCPUs per microVM, 1 or 2")
 	guest := flag.String("guest", "/var/lib/deskbox/bin/deskbox-guest", "deskbox-guest binary")
 	state := flag.String("state", "/run/deskbox", "state directory")
 	pool := flag.Int("pool", 1, "warm sandboxes to keep ready")
 	refillDelay := flag.Duration("refill-delay", 0,
 		"wait this long after a claim before refilling the pool (default 2s with runsc, 0 with runc and crun)")
-	maxS := flag.Int("max", 4, "most live sessions")
+	maxS := flag.Int("max", 4, "most live sessions (default 3 with firecracker)")
 	memMiB := flag.Int64("memory", 1024, "memory limit per sandbox, MiB")
 	pids := flag.Int64("pids", 1024, "process limit per sandbox")
 	cpus := flag.Float64("cpus", 0, "CPU cap per sandbox, in CPUs (1.5 is one and a half); 0 is no cap")
@@ -74,33 +80,62 @@ func main() {
 	if err := cpuCap(*cpus, runtime.NumCPU()); err != nil {
 		log.Fatal(err)
 	}
-	runtimeRoot := filepath.Join(*state, *rt)
-	o := session.OCI{Bin: *rt, Root: runtimeRoot}
-	switch *rt {
-	case "runc", "crun":
-		o.ExecFlags = []string{"--no-new-privs"}
-	case "runsc":
-		// gVisor: its own netstack with loopback only, and leave to the host the Unix sockets we bind-mount in.
-		o.Flags = []string{"--network=none", "--host-uds=open", "--platform=systrap", "--oci-seccomp"}
-	default:
-		log.Fatalf("unknown runtime %q", *rt)
-	}
-	given := false
-	flag.Visit(func(f *flag.Flag) { given = given || f.Name == "refill-delay" })
-	if !given {
+	given := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if !given["refill-delay"] {
 		*refillDelay = defaultRefillDelay(*rt)
 	}
-	if _, err := exec.LookPath(*rt); err != nil {
-		log.Fatal(err)
+	if !given["max"] && *rt == "firecracker" {
+		*maxS = 3
 	}
 	// Before the runtime first runs: runc and crun make their root's missing parents 0700, which would keep the
-	// --allow-gid group from a socket in the state dir.
+	// --allow-gid group from a socket in the state dir, and a VMM from its sandbox's dir. 0711 whatever the umask.
 	if err := os.MkdirAll(*state, 0o711); err != nil {
+		log.Fatal(err)
+	}
+	if err := os.Chmod(*state, 0o711); err != nil {
 		log.Fatal(err)
 	}
 	sandboxes := filepath.Join(*state, "s")
 	const cgroupRoot = "/sys/fs/cgroup/deskbox"
-	cleanup(o, sandboxes, cgroupRoot)
+	var r session.Runtime
+	var leftovers []string
+	switch *rt {
+	case "runc", "crun", "runsc":
+		o := session.OCI{Bin: *rt, Root: filepath.Join(*state, *rt)}
+		if *rt == "runsc" {
+			// gVisor: its own netstack with loopback only, and leave to the host the Unix sockets we bind-mount in.
+			o.Flags = []string{"--network=none", "--host-uds=open", "--platform=systrap", "--oci-seccomp"}
+		} else {
+			o.ExecFlags = []string{"--no-new-privs"}
+		}
+		if _, err := exec.LookPath(*rt); err != nil {
+			log.Fatal(err)
+		}
+		r, leftovers = o, ociSandboxes(o)
+	case "firecracker":
+		total, err := memTotalMiB()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := vmBudget(*maxS, *pool, *memMiB, total); err != nil {
+			log.Fatal(err)
+		}
+		fc, err := firecracker.New(firecracker.Config{Bin: *fcBin, Kernel: *kernel, Image: *image, Guest: *guest,
+			Dir: filepath.Join(*state, "firecracker"), VCPUs: *vcpus, Cgroups: cgroupRoot, AllowExec: *allowExec})
+		if err != nil {
+			log.Fatal(err)
+		}
+		// A microVM is its VMM process, in its sandbox's cgroup: one a previous deskboxd left is in a dbx-* cgroup.
+		old, _ := filepath.Glob(filepath.Join(cgroupRoot, "dbx-*"))
+		for _, d := range old {
+			leftovers = append(leftovers, filepath.Base(d))
+		}
+		r = fc
+	default:
+		log.Fatalf("unknown runtime %q", *rt)
+	}
+	cleanup(r, leftovers, sandboxes, cgroupRoot)
 	// After cleanup, which empties the sandboxes dir, and before any sandbox boots, so a socket deskboxd can't make
 	// stops it with nothing to undo.
 	var sockL net.Listener
@@ -122,7 +157,7 @@ func main() {
 		log.Fatal(err)
 	}
 	m, err := session.New(session.Config{
-		Runtime: o, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
+		Runtime: r, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
 		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, CPUs: *cpus,
 		Static: standinMap(*standinAddr, *standinTLSAddr), StaticRoots: roots(standinCA.Cert),
 		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot, EgressConns: *egressConns, EgressBytes: *egressBytes,
@@ -217,6 +252,44 @@ func defaultRefillDelay(rt string) time.Duration {
 		return 2 * time.Second
 	}
 	return 0
+}
+
+// vmBudget refuses a firecracker setup whose microVMs, every session and the pool each at its full memory plus its
+// VMM's, would not fit in this machine's memory with 1 GiB left for deskboxd, the page cache and the system. A
+// microVM keeps the guest memory it has touched, and a guest's page cache fills it over time. It also refuses what
+// would make the sum wrong, or every boot fail: --max 0, which the session manager takes as 8, a negative pool, and a
+// microVM size the runtime refuses.
+func vmBudget(sessions, pool int, memMiB, totalMiB int64) error {
+	switch {
+	case sessions < 1:
+		return fmt.Errorf("--max %d: a microVM setup needs at least one session, counted in its memory", sessions)
+	case pool < 0:
+		return fmt.Errorf("--pool %d: a pool can't be negative", pool)
+	case memMiB < firecracker.MinMemoryMiB || memMiB > firecracker.MaxMemoryMiB:
+		return fmt.Errorf("--memory %d: a microVM gets %d to %d MiB", memMiB, firecracker.MinMemoryMiB,
+			firecracker.MaxMemoryMiB)
+	}
+	need := int64(sessions+pool) * (memMiB + firecracker.VMMOverheadMiB)
+	if need > totalMiB-1024 {
+		return fmt.Errorf("%d sessions and a pool of %d at %d MiB each need %d MiB of this machine's %d: lower --max, "+
+			"--pool or --memory", sessions, pool, memMiB, need, totalMiB)
+	}
+	return nil
+}
+
+// memTotalMiB is the machine's memory, from /proc/meminfo.
+func memTotalMiB() (int64, error) {
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, err
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) == 3 && f[0] == "MemTotal:" && f[2] == "kB" {
+			kb, err := strconv.ParseInt(f[1], 10, 64)
+			return kb >> 10, err
+		}
+	}
+	return 0, errors.New("/proc/meminfo: no MemTotal")
 }
 
 // loopback refuses any listen address that is not a loopback IP.
@@ -366,13 +439,18 @@ func checkPath(dir string, gid int) error {
 	}
 }
 
-// cleanup removes sandboxes a previous deskboxd left behind. The runtime root is deskboxd's own, so everything in it
+// ociSandboxes are the sandboxes in an OCI runtime's state. The runtime root is deskboxd's own, so everything in it
 // is ours.
-func cleanup(o session.OCI, dir, cgroups string) {
+func ociSandboxes(o session.OCI) []string {
 	out, _ := exec.Command(o.Bin, append(append([]string{"--root", o.Root}, o.Flags...), "list", "-q")...).Output()
-	for _, id := range strings.Fields(string(out)) {
+	return strings.Fields(string(out))
+}
+
+// cleanup removes sandboxes a previous deskboxd left behind: the runtime's, their dirs, and their empty cgroups.
+func cleanup(r session.Runtime, leftovers []string, dir, cgroups string) {
+	for _, id := range leftovers {
 		if strings.HasPrefix(id, "dbx-") {
-			if err := o.Kill(id); err != nil {
+			if err := r.Kill(id); err != nil {
 				log.Printf("cleanup %s: %v", id, err)
 			}
 		}

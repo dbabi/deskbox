@@ -59,6 +59,28 @@ type Hello struct {
 	HelloMS   int64 `json:"hello_ms"`   // guest start to sending this hello
 }
 
+// A Firecracker microVM's guest reaches deskboxd over vsock instead of Unix sockets: these are its ports. Firecracker
+// connects a guest's connection to host port P to the host's Unix socket <uds_path>_P, so deskboxd listens on the host
+// side of CtlPort and EgressPort. The guest listens on ExecPort only when it runs with --allow-exec.
+const (
+	CtlPort    = 1024
+	EgressPort = 1025
+	ExecPort   = 1026
+)
+
+// Exec asks a microVM's guest to run Argv as the session user, for the isolation checks (deskboxd --allow-exec). It
+// is the only message on its own connection to ExecPort; the answer is one ExecResult.
+type Exec struct {
+	Argv []string `json:"argv"`
+}
+
+// ExecResult is the command's combined output and exit code. A command that could not start has exit code 127 and the
+// reason as its output, as a shell reports it.
+type ExecResult struct {
+	Output   []byte `json:"output"`
+	ExitCode int    `json:"exit_code"`
+}
+
 // WriteMsg writes v as one framed message.
 func WriteMsg(w io.Writer, v any) error {
 	b, err := json.Marshal(v)

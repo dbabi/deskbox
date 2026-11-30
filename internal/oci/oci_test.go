@@ -29,7 +29,7 @@ func TestSpec(t *testing.T) {
 			Path     string
 			Readonly bool
 		}
-		Mounts []mount
+		Mounts []Mount
 		Linux  struct {
 			UIDMappings []idMap
 			Namespaces  []map[string]string
@@ -66,7 +66,7 @@ func TestSpec(t *testing.T) {
 			t.Errorf("missing %s namespace", want)
 		}
 	}
-	dst := map[string]mount{}
+	dst := map[string]Mount{}
 	for _, m := range s.Mounts {
 		dst[m.Destination] = m
 	}

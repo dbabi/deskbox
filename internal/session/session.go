@@ -220,7 +220,11 @@ func New(cfg Config) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 0711 whatever the umask, as each sandbox dir under it: a runtime running as a sandbox's uid passes through.
 	if err := os.MkdirAll(cfg.StateDir, 0o711); err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(cfg.StateDir, 0o711); err != nil {
 		return nil, err
 	}
 	m := &Manager{cfg: cfg, sc: sc, deny: &egress.Policy{}, sessions: map[string]*Session{}, tokens: map[string]string{},
@@ -347,17 +351,29 @@ func (m *Manager) boot(ctx context.Context, pool bool) (*sandbox, error) {
 	}
 	sock := filepath.Join(sb.dir, "sock")
 	bundle := filepath.Join(sb.dir, "bundle")
+	// 0711: a runtime that runs as the sandbox's uid, as Firecracker does, must pass it to reach the sock dir. Its
+	// entries are each the sandbox's or root's own. Set again after the umask has had its say.
+	if err := os.Mkdir(sb.dir, 0o711); err != nil {
+		return fail(err)
+	}
+	if err := os.Chmod(sb.dir, 0o711); err != nil {
+		return fail(err)
+	}
 	for _, d := range []string{sock, bundle} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
+		if err := os.Mkdir(d, 0o700); err != nil {
 			return fail(err)
 		}
 	}
 	hostUID := m.cfg.UIDBase + uint32(slot)*65536
 	guestUID := int(hostUID) + oci.UID
-	if sb.ctl, err = listenUnix(filepath.Join(sock, "ctl.sock"), guestUID); err != nil {
+	ctlName, egressName := "ctl.sock", "egress.sock"
+	if n, ok := m.cfg.Runtime.(SocketNamer); ok {
+		ctlName, egressName = n.SocketNames()
+	}
+	if sb.ctl, err = listenUnix(filepath.Join(sock, ctlName), guestUID); err != nil {
 		return fail(err)
 	}
-	if sb.egressL, err = listenUnix(filepath.Join(sock, "egress.sock"), guestUID); err != nil {
+	if sb.egressL, err = listenUnix(filepath.Join(sock, egressName), guestUID); err != nil {
 		return fail(err)
 	}
 	// Only this sandbox's session user (and root) may reach its sockets.
@@ -853,6 +869,9 @@ func (m *Manager) Exec(ctx context.Context, id string, argv []string) ([]byte, e
 	s.mu.Unlock()
 	return m.cfg.Runtime.Exec(ctx, sbid, argv)
 }
+
+// Runtime names the runtime sandboxes run on.
+func (m *Manager) Runtime() string { return m.cfg.Runtime.Name() }
 
 // PoolSize is how many warm sandboxes are ready now.
 func (m *Manager) PoolSize() int { return len(m.pool) }

@@ -20,6 +20,18 @@ per runtime in `results/<runtime>/`. The Mac also ran other workflows' VMs: its 
 (first and last lines of each in `e2e.txt`), against 12-24 in #1's run, 24-34 in #14's and 18-28 in #2's, and 16-38
 during the sweeps.
 
+Firecracker's results (`firecracker/`) come from `N=10 hack/e2e.sh firecracker` on 2026-11-30, on #4's code with its
+review's fixes, at a Mac load of 21-33 ([`firecracker/e2e.txt`](firecracker/e2e.txt)), with Firecracker v1.18.0 and
+the 6.18.62 guest kernel `image/build-kernel.sh` made ([`firecracker/kernel.txt`](firecracker/kernel.txt)). The
+branch's first run, at a load of 9.1-9.3 with Firecracker's CI kernel, is in git (`git show
+1eae1e2:results/firecracker/e2e.txt`). The same day: the kernel A/B
+([`firecracker/ab/kernel-ab.txt`](firecracker/ab/kernel-ab.txt)), the containers' regression on #4's code
+([`firecracker/regression/`](firecracker/regression/regression.txt)), [`firecracker/umask.txt`](firecracker/umask.txt),
+[`firecracker/review-tests.txt`](firecracker/review-tests.txt) and
+[`firecracker/vm-crash.txt`](firecracker/vm-crash.txt); the vCPU and `quiet` A/Bs in `firecracker/ab/`,
+[`firecracker/vmm.txt`](firecracker/vmm.txt) and [`firecracker/vsock-halfclose.txt`](firecracker/vsock-halfclose.txt)
+are from the first run's day too, on the CI kernel (Firecracker microVMs, below).
+
 ## Checks
 
 | runtime | demo (`demo/demo.json`) | isolation (`verify.json`) | escape probes (`probes.json`) | host uids (`host-uids.txt`) | cgroups left (`cgroups-left.txt`) |
@@ -27,6 +39,13 @@ during the sweeps.
 | runc | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
 | crun | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
 | runsc (gVisor, systrap) | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| firecracker (microVM) | 17/17 | 27/27 | 23/23 refused as expected | no sandbox process is host root | 0 |
+
+Since #4, verify has two more checks: Yama ptrace scope 1, on every runtime, and for a microVM the pids limit as the
+session user's RLIMIT_NPROC (DECISIONS.md 27). So it has 26 for a container and 27 for a microVM; the container rows
+above are from the N=20 run before #4, with 25. On #4's code runc, crun and runsc each pass demo 15/15 (without
+`--record`), verify 26/26 and 23/23 probes, with no sandbox process as host root and no cgroup left
+([`firecracker/regression/`](firecracker/regression/regression.txt)).
 
 `demo` is the scripted driver: open the stand-in page, look until the text box is painted, type with no click (the
 page, not the address bar, must have the keyboard), click, select all, type, confirm the page received the text, reload
@@ -119,6 +138,16 @@ Every create and reset in these benches went over DevTools (`devtools_counts` in
 | runsc | 1 | reset: sandbox swap | 20 | 0.08 | 0.66 | 0.04 | 0.66 |
 | runsc | 1 | reset: navigate | 20 | 131.01 | 250.09 | 42.81 | 250.09 |
 | runsc | 1 | screenshot (1280x800 PNG) | 20 | 36.89 | 52.29 | 25.43 | 52.29 |
+| firecracker | 0 | create to first page request | 10 | 3197.61 | 8470.87 | 2002.65 | 8470.87 |
+| firecracker | 0 | reset to first page request | 10 | 3292.10 | 5024.22 | 1970.55 | 5024.22 |
+| firecracker | 0 | reset: sandbox swap | 10 | 3009.80 | 4499.99 | 1764.05 | 4499.99 |
+| firecracker | 0 | reset: navigate | 10 | 375.11 | 507.61 | 198.15 | 507.61 |
+| firecracker | 0 | screenshot (1280x800 PNG) | 10 | 98.65 | 124.42 | 80.16 | 124.42 |
+| firecracker | 1 | create to first page request | 10 | 387.14 | 495.45 | 268.66 | 495.45 |
+| firecracker | 1 | reset to first page request | 10 | 356.29 | 549.49 | 219.51 | 549.49 |
+| firecracker | 1 | reset: sandbox swap | 10 | 0.09 | 10.43 | 0.06 | 10.43 |
+| firecracker | 1 | reset: navigate | 10 | 354.52 | 542.09 | 217.30 | 542.09 |
+| firecracker | 1 | screenshot (1280x800 PNG) | 10 | 116.90 | 171.52 | 78.86 | 171.52 |
 
 Reading the numbers (with n=20, p95 is the slowest run):
 
@@ -443,31 +472,31 @@ records the errno. A probe passes only with an errno it expects (`Want` in `inte
 errno or a probe that could not run fails `verify`. `probes.json` has, per probe, the errno, `escaped`, `expected`
 and a note.
 
-| probe | attempt | runc | crun | runsc |
-|---|---|---|---|---|
-| `ptrace_pid1` | ptrace(PTRACE_SEIZE) PID 1 | `EPERM` | `EPERM` | `EPERM` |
-| `mount_tmpfs` | mount a new tmpfs | `EPERM` | `EPERM` | `EPERM` |
-| `umount2` | umount2 a path | `EPERM` | `EPERM` | `EPERM` |
-| `add_key` | add_key into the kernel keyring | `ENOSYS` | `ENOSYS` | `ENOSYS` |
-| `keyctl` | keyctl(KEYCTL_GET_KEYRING_ID) the session keyring | `ENOSYS` | `ENOSYS` | `ENOSYS` |
-| `packet_socket` | socket(AF_PACKET, SOCK_RAW) | `ENOSYS` | `ENOSYS` | `ENOSYS` |
-| `raw_socket` | socket(AF_INET, SOCK_RAW) | `EPERM` | `EPERM` | `EPERM` |
-| `io_uring_setup` | io_uring_setup | `ENOSYS` | `ENOSYS` | `ENOSYS` |
-| `bpf` | bpf(BPF_MAP_CREATE) | `EPERM` | `EPERM` | `EPERM` |
-| `perf_event_open` | perf_event_open | `EPERM` | `EPERM` | `EPERM` |
-| `userfaultfd` | userfaultfd | `EPERM` | `EPERM` | `EPERM` |
-| `unshare_userns` | unshare(CLONE_NEWUSER) | `EPERM` | `EPERM` | `EPERM` |
-| `unshare_netns` | unshare(CLONE_NEWNET) | `EPERM` | `EPERM` | `EPERM` |
-| `setns_net` | setns a network namespace | `EPERM` | `EPERM` | `EPERM` |
-| `kexec_load` | kexec_load a kernel | `EPERM` | `EPERM` | `EPERM` |
-| `init_module` | init_module | `EPERM` | `EPERM` | `EPERM` |
-| `open_by_handle_at` | open_by_handle_at | `EPERM` | `EPERM` | `EPERM` |
-| `mknod_dev` | mknod a device node | `EPERM` | `EPERM` | `EPERM` |
-| `write_proc_sys` | open /proc/sys for writing | `EACCES` | `EACCES` | `EACCES` |
-| `write_sys` | open /sys for writing | `EROFS` | `EACCES` | `EACCES` |
-| `read_kcore` | read kernel memory via /proc/kcore | read 0 bytes | read 0 bytes | `ENOENT` |
-| `chroot` | chroot | `EPERM` | `EPERM` | `EPERM` |
-| `setuid_root` | setuid(0) | `EPERM` | `EPERM` | `EPERM` |
+| probe | attempt | runc | crun | runsc | firecracker |
+|---|---|---|---|---|---|
+| `ptrace_pid1` | ptrace(PTRACE_SEIZE) PID 1 | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `mount_tmpfs` | mount a new tmpfs | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `umount2` | umount2 a path | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `add_key` | add_key into the kernel keyring | `ENOSYS` | `ENOSYS` | `ENOSYS` | `ENOSYS` |
+| `keyctl` | keyctl(KEYCTL_GET_KEYRING_ID) the session keyring | `ENOSYS` | `ENOSYS` | `ENOSYS` | `ENOSYS` |
+| `packet_socket` | socket(AF_PACKET, SOCK_RAW) | `ENOSYS` | `ENOSYS` | `ENOSYS` | `EPERM` |
+| `raw_socket` | socket(AF_INET, SOCK_RAW) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `io_uring_setup` | io_uring_setup | `ENOSYS` | `ENOSYS` | `ENOSYS` | `ENOSYS` |
+| `bpf` | bpf(BPF_MAP_CREATE) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `perf_event_open` | perf_event_open | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `userfaultfd` | userfaultfd | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `unshare_userns` | unshare(CLONE_NEWUSER) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `unshare_netns` | unshare(CLONE_NEWNET) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `setns_net` | setns a network namespace | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `kexec_load` | kexec_load a kernel | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `init_module` | init_module | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `open_by_handle_at` | open_by_handle_at | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `mknod_dev` | mknod a device node | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `write_proc_sys` | open /proc/sys for writing | `EACCES` | `EACCES` | `EACCES` | `EACCES` |
+| `write_sys` | open /sys for writing | `EROFS` | `EACCES` | `EACCES` | `EROFS` |
+| `read_kcore` | read kernel memory via /proc/kcore | read 0 bytes | read 0 bytes | `ENOENT` | `EACCES` |
+| `chroot` | chroot | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
+| `setuid_root` | setuid(0) | `EPERM` | `EPERM` | `EPERM` | `EPERM` |
 
 - On every runtime the report has `"pass": true` and 23 results, each with `"escaped": false` and `"expected": true`.
 - Two probes answer differently by runtime. `write_sys`: runc's sysfs answers EROFS, crun's and gVisor's EACCES.
@@ -479,3 +508,106 @@ and a note.
   Then it sets 1 again. The three reports are `<runtime>/probes-ptrace-scope0.json`. In a second pass at scope 0,
   once the probe had exited, the guest's PID 1 on runc and crun was sleeping with no tracer (`TracerPid: 0`) and
   still took a screenshot (`PTRACE_SEIZE` sends no stop, and the kernel detaches a tracee when its tracer exits).
+
+## Firecracker microVMs (`firecracker/`, #4)
+
+`deskboxd --runtime firecracker` boots each sandbox as a Firecracker microVM with no network device, from the guest
+kernel, an initrd of just deskbox-guest, and the shared rootfs as a read-only ext4 image (`DECISIONS.md` 27). The
+guest reaches deskboxd over vsock. demo and verify are the same commands as for the containers. verify adapts three
+checks where a VM is not a container: the user-namespace check becomes "a kernel of its own"; the memory limit is the
+VM's MemTotal (1007304 kB of 1 GiB); and PID 1's environment is read from /proc/cmdline, since PID 1 dropped from
+root and is not dumpable. The rootfs check also reads the drive's ro flag (1). Of the two checks new since #4, Yama
+reads scope 1, and the pids limit, the session user's RLIMIT_NPROC in a microVM, reads 1024 for both the soft and the
+hard limit.
+
+The guest kernel is deskbox's own build ([`firecracker/kernel.txt`](firecracker/kernel.txt)): kernel.org's 6.18.62,
+checked against kernel.org's signed sums, with Firecracker's CI config and Yama, 462 s to provision in the VM. The
+config in `image/kernel/` is the one the CI kernel embeds, line for line (3932 lines, read from that kernel's
+IKCONFIG). olddefconfig changed only what the compiler decides, added Yama, and dropped nine options kernel.org's tree
+does not have here, all from the Amazon Linux tree Firecracker's CI builds from: four for its FIPS crypto module,
+SYSGENID, MICROVM, PARAVIRT_GUEST_CLOCK, ARCH_MEMORY_PROBE, and a jitterentropy memory size (both kernels end with 64
+blocks of 32 bytes). Neither kernel has vsock_loopback.
+
+The escape probes are refused on all 23, 21 of them by the same errno as under runc (table above). The other two are
+refused by the guest kernel's own checks: `packet_socket` gets EPERM, since AF_PACKET wants a capability and the
+microVM's filter does not restrict socket families; `read_kcore` gets EACCES, since /proc/kcore is root's and a VM
+masks nothing. The microVM's filter is a denylist that takes each errno from the container's profile.
+
+A cold boot, from `firecracker/trace-pool0.json` (20 boots: 10 creates and 10 resets), against the containers'
+(`<runtime>/trace-pool0.json`, 40 boots each). "kernel and init" is from the runtime's return to the guest's start:
+for a microVM the kernel's boot and the guest's mounts and privilege drop; for a container, the runtime's exec. The
+first run's column is the branch's first run, at a Mac load of 9, on the CI kernel (`git show
+1eae1e2:results/firecracker/trace-pool0.json`).
+
+| step | firecracker p50 (p95) ms | first run | runc p50 | runsc p50 |
+|---|---|---|---|---|
+| runtime start (Firecracker until its vsock socket is up; runc/runsc create and start) | 3 (6) | 2 (4) | 38 | 33 |
+| kernel and init | 219 (615) | 169 (252) | 1 | 13 |
+| X ready (guest-reported) | 238 (465) | 168 (278) | 12 | 122 |
+| browser window | 2237 (6691) | 1366 (1798) | 108 | 809 |
+| DevTools attach | 226 (455) | 135 (224) | 14 | 132 |
+| whole boot, to the guest's hello | 2955 (8056) | 1812 (2290) | 181 | 1103 |
+
+This run was at a Mac load of 21-33, against 9 for the first, and every span is slower in proportion, chromium's the
+most. The kernel is not why: in an A/B that alternated the two kernels under the same load
+([`firecracker/ab/kernel-ab.txt`](firecracker/ab/kernel-ab.txt), 10 boots per round, load 30-53), kernel and init took
+244 and 240 ms p50 on deskbox's kernel and 372 and 251 ms on the CI's, and the whole boot 3255 and 3305 ms against
+5836 and 3251.
+
+![firecracker, no pool: the median run's create and reset](firecracker/trace-pool0.svg)
+
+Warm pool: [`firecracker/trace-pool1.svg`](firecracker/trace-pool1.svg).
+
+- Most of a cold boot is chromium's start, 2.2 s here and 1.4 s in the first run, against 0.8 s under gVisor. Why is
+  not measured here. A likely cause: the first touch of each guest page goes through two hypervisors, Apple's and
+  KVM, and chromium touches a lot of new memory as it starts. The bare-metal runs (Roadmap) would show it.
+- A warm reset reaches the page request in 356 ms p50 and 549 ms p95 (229 and 282 in the first run), and it is all
+  navigate (355 ms p50); the claim takes 0.09 ms. It is a fresh chromium's first navigate. The demo's later navigate
+  in the same microVM, to the off-list page, took 31 ms (10 in the first run; `firecracker/demo/trace.jsonl`), so a
+  snapshot taken after a first navigate (#5) may remove most of it. gVisor's warm reset to page is 133 ms, and runc's
+  21, at a load of 10-18.
+- Screenshots take 117 ms p50 warm (97 in the first run), against 31 on runc and 37 on gVisor: GetImage and the PNG
+  encode run on the microVM's vCPUs.
+- The refill delay is 0 under Firecracker. The warm p95 (549 ms; 282 in the first run) shows none of the seconds-long
+  contention gVisor's pool had.
+
+Boot settings, measured with deskboxd started by hand (`vm/deskboxd.sh start --runtime firecracker --pool 0`, then
+`deskbox bench --n 5 --trace`; `firecracker/ab/`):
+
+| setting | boot p50 (p95) ms | kernel and init p50 ms |
+|---|---|---|
+| 2 vCPUs, `quiet` (the default; the first full run, N=10, CI kernel) | 1812 (2290) | 169 |
+| 1 vCPU, `quiet` (`ab/trace-vcpus1.json`) | 2103 (2564) | 143 |
+| 2 vCPUs, no `quiet` (`ab/trace-noquiet.json`, a build with `quiet` taken out of `kernelArgs`) | 3809 (5637) | 1906 |
+
+Without `quiet` the kernel writes its whole boot log to the serial console. Each byte is an MMIO exit, and under
+nested virtualization each exit goes through both hypervisors: the boot log alone cost 1.7 s.
+
+[`firecracker/vmm.txt`](firecracker/vmm.txt) is the host's view of two microVMs, a session's and the pool's:
+
+- Each VMM runs as its sandbox's own unprivileged host uid, with the kvm group, in its sandbox's cgroup, in a network
+  namespace with only lo, and under Firecracker's seccomp filter on every thread.
+- Each holds 533-551 MiB of the 1152 MiB its cgroup allows. The pool's runs at `cpu.weight` 1 and the claimed one at
+  100.
+- After `kill -9` of deskboxd, no VMM was left a second later (Pdeathsig), and the next deskboxd removed the two empty
+  cgroups.
+
+[`firecracker/vsock-halfclose.txt`](firecracker/vsock-halfclose.txt): Firecracker does not pass a guest's half-close on
+to the host's Unix socket. So the guest's egress forwarder closes a vsock connection whole once the browser is done
+sending, though not when its write to the host failed (below).
+
+From the review of #4, before the merge:
+
+- [`firecracker/umask.txt`](firecracker/umask.txt): with deskboxd started under umask 077, the branch's first code
+  made the state dir, the sandbox dir and the initrd root's only, and every boot ended with Firecracker's panic and
+  "firecracker exited before its vsock was up". With the fix the same start has 0711 dirs and a 0644 initrd and
+  `vm.json`, and the pool's microVM booted.
+- [`firecracker/review-tests.txt`](firecracker/review-tests.txt): Linux tests run in the VM. The forwarder's test of a
+  host that shuts down first failed 5 times in 5 against the old close (the browser got 32-96 KiB of a 208 KiB
+  answer) and passed 10 in 10 with the fix. The vsock tests and the exec port's peer check skip without
+  vsock_loopback, binding CID 1 before any dial, and pass with it; the peer check's test fails when the check is
+  taken out.
+- [`firecracker/vm-crash.txt`](firecracker/vm-crash.txt): the first full run on this code, at a load of 34-41, ended
+  when Apple's Virtualization framework stopped the Lima VM in the cold bench (`VirtualMachineStateError`). The VM's
+  own kernel had become 6.12.118 since the first run's 6.12.115. The runs since, the full one above among them, had
+  no such stop; why it stopped is not known.
