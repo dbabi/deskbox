@@ -112,8 +112,7 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 }
 
 // runProbes execs the escape-probe suite inside the sandbox, writes <out>/probes.json, and adds one summary check
-// to the report. The suite fails if any probe's syscall succeeded (an escape); a probe refused with an unexpected
-// errno is reported but does not fail the run.
+// to the report. The check fails if any probe escaped, could not run, or was refused by an errno outside its Want.
 func runProbes(ctx context.Context, c *client.Client, id, out string, r *report) error {
 	res, err := c.Exec(ctx, id, oci.GuestPath, "probe")
 	if err != nil {

@@ -38,7 +38,7 @@ var start = time.Now()
 func main() {
 	// `deskbox-guest probe` runs the escape-probe suite and prints its JSON report. The host execs it inside a
 	// live sandbox (the guest binary is already mounted there), so the probes run under the sandbox's seccomp
-	// filter, empty capabilities and namespaces. It exits non-zero if any probe escaped.
+	// filter, empty capabilities and namespaces. It exits non-zero unless every probe was refused as expected.
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
 		// The probes assume the sandbox's unprivileged context. Run as root or with capabilities, some would act
 		// for real (kexec unload, module load); refuse rather than run them privileged.

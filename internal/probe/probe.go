@@ -1,6 +1,6 @@
 // Package probe is deskbox's escape-probe suite. Each probe attempts one classic container-escape or
-// host-exposure syscall from inside a sandbox and records what the kernel returned. A probe that is refused (the
-// syscall fails, or exposes nothing) passes; a probe whose syscall succeeds is an escape and fails the run.
+// host-exposure syscall from inside a sandbox and records what the kernel returned. A probe passes only when it is
+// refused by an errno it expects, or exposes nothing; a probe whose syscall succeeds is an escape and fails the run.
 //
 // The syscalls live in probe_linux.go, which is built only for linux and runs inside a sandbox via
 // `deskbox-guest probe`. This file holds the portable table and verdict logic so `deskbox verify` can parse a
