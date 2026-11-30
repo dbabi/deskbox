@@ -1,0 +1,89 @@
+# API on a Unix socket, checked by the kernel's peer credentials (#12), runc, commit 7a1048a (origin/issue-12-api-auth 408d942 merged with origin/main 8c34c31), 2026-11-30T07:29:40Z
+# Run from the Mac at the repo root, right after N=10 hack/e2e.sh runc (runc/e2e.txt) in the same VM boot. uid 4243 and gid 4242 exist only as numbers.
+# Before: no refusal lines in deskboxd's log yet, and /run/deskbox as an older deskboxd (before 408d942) left it in this boot
+$ limactl shell deskbox -- sudo grep -c 'refused unix peer' /var/log/deskboxd.log
+0
+$ limactl shell deskbox -- sudo stat -c '%a %u:%g %F' /run/deskbox
+700 0:0 directory
+# Step 2, first try: refused, because the group can't pass /run/deskbox at 0700 (deskboxd never changes an existing dir's mode)
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 0 --socket /run/deskbox/api.sock --allow-uid 0 --allow-gid 4242
+deskboxd did not come up
+2026/11/29 23:45:56.406584 deskboxd: terminated, shutting down
+2026/11/29 23:45:57.370634 deskboxd: api 127.0.0.1:18170, stand-in 127.0.0.1:18171, runtime runsc, pool 0
+2026/11/29 23:46:54.277762 deskboxd: terminated, shutting down
+2026/11/29 23:49:42.070393 deskboxd: api 127.0.0.1:18170, stand-in 127.0.0.1:18171, runtime runsc, pool 1
+2026/11/29 23:50:16.121449 deskboxd: terminated, shutting down
+2026/11/29 23:50:16.872353 deskboxd: api 127.0.0.1:18170, stand-in 127.0.0.1:18171, runtime runsc, pool 1
+2026/11/29 23:50:52.367512 deskboxd: terminated, shutting down
+2026/11/29 23:50:53.123699 deskboxd: api 127.0.0.1:18170, stand-in 127.0.0.1:18171, runtime runsc, pool 1
+2026/11/29 23:51:31.241827 deskboxd: terminated, shutting down
+2026/11/29 23:51:31.990210 deskboxd: api 127.0.0.1:18170, stand-in 127.0.0.1:18171, runtime runsc, pool 1
+2026/11/29 23:52:09.044668 deskboxd: terminated, shutting down
+2026/11/29 23:56:14.644825 deskboxd: api 127.0.0.1:18170, stand-in 127.0.0.1:18171, runtime runc, pool 1
+2026/11/29 23:56:15.767963 deskboxd: terminated, shutting down
+2026/11/30 00:27:15.463342 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171, runtime runc, pool 1
+2026/11/30 00:27:19.800095 deskboxd: terminated, shutting down
+2026/11/30 00:27:19.930240 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171, runtime runc, pool 1
+2026/11/30 00:27:27.334238 deskboxd: terminated, shutting down
+2026/11/30 00:27:27.568160 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171, runtime runc, pool 0
+2026/11/30 00:27:53.134874 deskboxd: terminated, shutting down
+2026/11/30 00:29:42.260293 /run/deskbox: mode 700 keeps group 4242 out; the group must pass every dir on the socket's path
+$ limactl shell deskbox -- sudo grep -c 'keeps group 4242 out' /var/log/deskboxd.log
+1
+# As the PR says for this case: once, then start again
+$ limactl shell deskbox -- sudo chmod 0711 /run/deskbox
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 0 --socket /run/deskbox/api.sock --allow-uid 0 --allow-gid 4242
+$ limactl shell deskbox -- sh -c 'sudo grep "deskboxd: api" /var/log/deskboxd.log | tail -1'
+2026/11/30 00:29:53.814845 deskboxd: api 127.0.0.1:18170 (no auth) and unix:/run/deskbox/api.sock (uids [0], gid [4242]), stand-in 127.0.0.1:18171, runtime runc, pool 0
+# Step 3: the dir lets the group through; the socket is 0660 root:4242
+$ limactl shell deskbox -- sudo stat -c '%a %u:%g %F' /run/deskbox /run/deskbox/api.sock
+711 0:0 directory
+660 0:4242 socket
+# Step 4: root, a listed uid
+$ limactl shell deskbox -- sudo curl -s --unix-socket /run/deskbox/api.sock http://deskbox/healthz
+{"ok":true,"warm":0}
+# Step 5: uid 4243 with 4242 as a supplementary group only (SO_PEERGROUPS)
+$ limactl shell deskbox -- sudo setpriv --reuid=4243 --regid=4243 --groups=4242 curl -s --unix-socket /run/deskbox/api.sock http://deskbox/healthz
+{"ok":true,"warm":0}
+# Step 6: uid 4243 in no group: the kernel refuses connect(2) (curl exit 7)
+$ limactl shell deskbox -- sh -c 'sudo setpriv --reuid=4243 --regid=4243 --clear-groups curl -s --unix-socket /run/deskbox/api.sock http://deskbox/healthz; echo "curl exit $?"'
+curl exit 7
+# Step 7: widen the socket's mode by hand; the peer check still refuses uid 4243
+$ limactl shell deskbox -- sudo chmod 0666 /run/deskbox/api.sock
+$ limactl shell deskbox -- sh -c 'sudo setpriv --reuid=4243 --regid=4243 --clear-groups curl -s -w "%{http_code}\n" --unix-socket /run/deskbox/api.sock http://deskbox/v1/sessions'
+{"error":"forbidden: uid 4243 gid 4243 may not use this socket"}
+403
+$ limactl shell deskbox -- sh -c 'sudo setpriv --reuid=4243 --regid=4243 --clear-groups curl -s -w "%{http_code}\n" -X OPTIONS --request-target "*" --unix-socket /run/deskbox/api.sock http://deskbox/'
+{"error":"forbidden: uid 4243 gid 4243 may not use this socket"}
+403
+# Step 8: one log line per refusal, with the kernel's uid, gid, groups and pid
+$ limactl shell deskbox -- sudo grep 'refused unix peer uid=4243' /var/log/deskboxd.log
+2026/11/30 00:29:55.298046 api: refused unix peer uid=4243 gid=4243 groups=[] pid=63288: GET "/v1/sessions"
+2026/11/30 00:29:55.504937 api: refused unix peer uid=4243 gid=4243 groups=[] pid=63296: OPTIONS "*"
+# Step 9: stop; closing the listener removes the socket
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+$ limactl shell deskbox -- sh -c 'test ! -e /run/deskbox/api.sock && echo removed'
+removed
+$ limactl shell deskbox -- sh -c 'echo "sandbox cgroups left after stop: $(ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l)"'
+sandbox cgroups left after stop: 0
+
+# 2026-11-30T07:37:33Z, same commit
+# Fresh boot: the same start with no state dir yet (limactl stop deskbox, then vm/up.sh)
+$ limactl shell deskbox -- sh -c 'uptime; test -e /run/deskbox || echo "no /run/deskbox"'
+ 00:37:33 up 0 min,  1 user,  load average: 0.00, 0.00, 0.00
+no /run/deskbox
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 0 --socket /run/deskbox/api.sock --allow-uid 0 --allow-gid 4242
+$ limactl shell deskbox -- sh -c 'sudo grep "deskboxd: api" /var/log/deskboxd.log | tail -1'
+2026/11/30 00:37:34.326416 deskboxd: api 127.0.0.1:18170 (no auth) and unix:/run/deskbox/api.sock (uids [0], gid [4242]), stand-in 127.0.0.1:18171, runtime runc, pool 0
+# deskboxd made the dir 0711 before runc made its root (0700) inside it, so the group gets through at the first start
+$ limactl shell deskbox -- sudo stat -c '%a %u:%g %F %n' /run/deskbox /run/deskbox/runc /run/deskbox/api.sock
+711 0:0 directory /run/deskbox
+700 0:0 directory /run/deskbox/runc
+660 0:4242 socket /run/deskbox/api.sock
+$ limactl shell deskbox -- sudo setpriv --reuid=4243 --regid=4243 --groups=4242 curl -s --unix-socket /run/deskbox/api.sock http://deskbox/healthz
+{"ok":true,"warm":0}
+$ limactl shell deskbox -- sh -c 'sudo setpriv --reuid=4243 --regid=4243 --clear-groups curl -s --unix-socket /run/deskbox/api.sock http://deskbox/healthz; echo "curl exit $?"'
+curl exit 7
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+$ limactl shell deskbox -- sh -c 'test ! -e /run/deskbox/api.sock && echo removed'
+removed

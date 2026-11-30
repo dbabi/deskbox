@@ -47,7 +47,7 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 			return false
 		}
 		shot = s
-		return dark(s.Image, 41, inputBox[1])
+		return showsPage(s.Image)
 	})
 	if !painted {
 		save(out, "01-page.png", shot.Image)
@@ -123,6 +123,9 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 	r.add("egress log", true, ev)
 	return r.write(out + "/demo.json")
 }
+
+// showsPage is whether a screenshot shows the stand-in page's text box.
+func showsPage(img []byte) bool { return dark(img, 41, inputBox[1]) }
 
 // dark is whether the pixel at x, y of a PNG is near black: the text box's left border.
 func dark(img []byte, x, y int) bool {
