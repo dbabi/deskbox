@@ -22,19 +22,42 @@ import (
 
 func newManager(t *testing.T, pool int, static map[string]string) (*Manager, *fakert.Runtime) {
 	t.Helper()
+	return newManagerCfg(t, Config{PoolSize: pool, Static: static})
+}
+
+// newManagerCfg starts a manager on the fake runtime with cfg's pool, stand-in hosts, refill delay and cgroup root;
+// the fake makes its stand-in cgroups under that root.
+func newManagerCfg(t *testing.T, cfg Config) (*Manager, *fakert.Runtime) {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "deskbox-test-") // unix socket paths must stay short
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	f := fakert.New()
-	m, err := New(Config{Runtime: f, Rootfs: "/r", GuestBin: "/g", StateDir: dir, PoolSize: pool, MaxSessions: 3,
-		MemoryBytes: 1 << 30, Pids: 100, Static: static, ReadyWait: 5 * time.Second, AllowExec: true})
+	f.CgroupRoot = cfg.CgroupRoot
+	cfg.Runtime, cfg.Rootfs, cfg.GuestBin, cfg.StateDir = f, "/r", "/g", dir
+	cfg.MaxSessions, cfg.MemoryBytes, cfg.Pids, cfg.ReadyWait, cfg.AllowExec = 3, 1<<30, 100, 5*time.Second, true
+	m, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
 	return m, f
+}
+
+// onlySandbox is the id of the one sandbox the fake runtime runs.
+func onlySandbox(t *testing.T, f *fakert.Runtime) string {
+	t.Helper()
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if len(f.Conns) != 1 {
+		t.Fatalf("%d sandboxes running, want 1", len(f.Conns))
+	}
+	for id := range f.Conns {
+		return id
+	}
+	return ""
 }
 
 func waitPool(t *testing.T, m *Manager, n int) {
@@ -126,6 +149,124 @@ func TestWarmPoolAndReset(t *testing.T) {
 	defer f.Mu.Unlock()
 	if len(f.Killed) != 1 || f.Killed[0] != before.Sandbox {
 		t.Errorf("killed %v, want %s", f.Killed, before.Sandbox)
+	}
+}
+
+func TestRefillWaitsBehindClaims(t *testing.T) {
+	const delay = 300 * time.Millisecond
+	root := t.TempDir()
+	m, f := newManagerCfg(t, Config{PoolSize: 1, CgroupRoot: root, RefillDelay: delay})
+	waitPool(t, m, 1) // the first fill has no claim to wait behind
+	// A warm claim, then one that cannot raise its warm sandbox, drops it and boots its own. The refill waits behind
+	// each from the claim's start: the take that wakes it must not find the claim unrecorded.
+	for _, drop := range []bool{false, true} {
+		if drop {
+			os.Remove(filepath.Join(root, onlySandbox(t, f), "cpu.weight"))
+		}
+		t0 := time.Now()
+		s, tm, err := m.Create(context.Background(), Spec{})
+		if err != nil || tm.Warm == drop {
+			t.Fatalf("create %+v %v, want warm %v", tm, err, !drop)
+		}
+		waitPool(t, m, 1)
+		if d := time.Since(t0); d < delay {
+			t.Fatalf("pool refilled %v after the claim (dropped %v), want at least %v", d, drop, delay)
+		}
+		m.Delete(s.ID)
+	}
+}
+
+// Claims that keep coming faster than RefillDelay do not keep the pool empty: a claim during the wait does not start
+// it over, so the pool is warm again one delay after the claim that emptied it.
+func TestSteadyClaimsDoNotStarveRefill(t *testing.T) {
+	const delay = 300 * time.Millisecond
+	m, _ := newManagerCfg(t, Config{PoolSize: 1, RefillDelay: delay})
+	waitPool(t, m, 1)
+	t0 := time.Now()
+	s, tm, err := m.Create(context.Background(), Spec{})
+	if err != nil || !tm.Warm {
+		t.Fatalf("create %+v %v", tm, err)
+	}
+	for {
+		time.Sleep(delay / 5)
+		tm, err := m.Reset(context.Background(), s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tm.Warm {
+			return
+		}
+		if d := time.Since(t0); d > 4*delay {
+			t.Fatalf("no warm claim %v after the pool emptied, with a claim every %v", d, delay/5)
+		}
+	}
+}
+
+func TestCloseDuringRefillDelay(t *testing.T) {
+	m, _ := newManagerCfg(t, Config{PoolSize: 1, RefillDelay: time.Hour})
+	waitPool(t, m, 1)
+	if _, _, err := m.Create(context.Background(), Spec{}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { m.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close waited out the refill delay")
+	}
+}
+
+func TestPoolCPUWeight(t *testing.T) {
+	root := t.TempDir()
+	m, f := newManagerCfg(t, Config{PoolSize: 1, CgroupRoot: root, RefillDelay: time.Hour})
+	waitPool(t, m, 1)
+	warm := onlySandbox(t, f)
+	if w := f.Weight(warm); w != "1" {
+		t.Fatalf("pool sandbox at cpu.weight %q, want 1", w)
+	}
+	s, tm, err := m.Create(context.Background(), Spec{})
+	if err != nil || !tm.Warm {
+		t.Fatalf("create %+v %v", tm, err)
+	}
+	if in, _ := m.Info(s.ID); in.Sandbox != warm || f.Weight(warm) != "100" {
+		t.Fatalf("session got %s at cpu.weight %q, want %s raised to 100", in.Sandbox, f.Weight(in.Sandbox), warm)
+	}
+	// The refill waits an hour, so this session's sandbox boots for it, and never runs at the pool's weight.
+	s, tm, err = m.Create(context.Background(), Spec{})
+	if err != nil || tm.Warm {
+		t.Fatalf("create %+v %v, want a cold boot", tm, err)
+	}
+	if in, _ := m.Info(s.ID); f.Weight(in.Sandbox) != "100" {
+		t.Fatalf("cold sandbox at cpu.weight %q, want 100", f.Weight(in.Sandbox))
+	}
+}
+
+func TestClaimDropsSandboxItCannotRaise(t *testing.T) {
+	root := t.TempDir()
+	m, f := newManagerCfg(t, Config{PoolSize: 1, CgroupRoot: root, RefillDelay: time.Hour})
+	waitPool(t, m, 1)
+	warm := onlySandbox(t, f)
+	os.Remove(filepath.Join(root, warm, "cpu.weight")) // as if its cgroup had no cpu controller
+	s, tm, err := m.Create(context.Background(), Spec{})
+	if err != nil || tm.Warm {
+		t.Fatalf("create %+v %v, want a cold boot in place of the warm sandbox", tm, err)
+	}
+	in, _ := m.Info(s.ID)
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if in.Sandbox == warm || len(f.Killed) != 1 || f.Killed[0] != warm {
+		t.Fatalf("session got %s, killed %v; want %s dropped", in.Sandbox, f.Killed, warm)
+	}
+}
+
+// Without a cgroup root nothing could raise a pool sandbox's weight, so it boots at the default.
+func TestPoolWeightNeedsCgroupRoot(t *testing.T) {
+	m, f := newManager(t, 1, nil)
+	waitPool(t, m, 1)
+	spec, err := os.ReadFile(filepath.Join(m.cfg.StateDir, onlySandbox(t, f), "bundle", "config.json"))
+	if err != nil || strings.Contains(string(spec), `"shares"`) {
+		t.Fatalf("pool sandbox sets cpu.shares with no cgroup root to raise it (%v)", err)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"deskbox/internal/api"
 )
@@ -17,6 +18,15 @@ func TestLoopback(t *testing.T) {
 		"192.168.1.2:1": false, "localhost:1": false, "[::]:1": false} {
 		if (loopback(a) == nil) != ok {
 			t.Errorf("%s: want ok=%v", a, ok)
+		}
+	}
+}
+
+// Only gVisor measured refill contention, so only it waits by default.
+func TestDefaultRefillDelay(t *testing.T) {
+	for rt, want := range map[string]time.Duration{"runsc": 2 * time.Second, "runc": 0, "crun": 0} {
+		if got := defaultRefillDelay(rt); got != want {
+			t.Errorf("%s: %v, want %v", rt, got, want)
 		}
 	}
 }

@@ -44,6 +44,8 @@ func main() {
 	guest := flag.String("guest", "/var/lib/deskbox/bin/deskbox-guest", "deskbox-guest binary")
 	state := flag.String("state", "/run/deskbox", "state directory")
 	pool := flag.Int("pool", 1, "warm sandboxes to keep ready")
+	refillDelay := flag.Duration("refill-delay", 0,
+		"wait this long after a claim before refilling the pool (default 2s with runsc, 0 with runc and crun)")
 	maxS := flag.Int("max", 4, "most live sessions")
 	memMiB := flag.Int64("memory", 1024, "memory limit per sandbox, MiB")
 	pids := flag.Int64("pids", 1024, "process limit per sandbox")
@@ -76,6 +78,11 @@ func main() {
 		o.Flags = []string{"--network=none", "--host-uds=open", "--platform=systrap", "--oci-seccomp"}
 	default:
 		log.Fatalf("unknown runtime %q", *rt)
+	}
+	given := false
+	flag.Visit(func(f *flag.Flag) { given = given || f.Name == "refill-delay" })
+	if !given {
+		*refillDelay = defaultRefillDelay(*rt)
 	}
 	if _, err := exec.LookPath(*rt); err != nil {
 		log.Fatal(err)
@@ -110,6 +117,7 @@ func main() {
 		Runtime: o, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
 		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, CPUs: *cpus, Static: static,
 		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot, EgressConns: *egressConns, EgressBytes: *egressBytes,
+		RefillDelay: *refillDelay,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -133,8 +141,8 @@ func main() {
 		go func() { errc <- us.Serve(sockL) }()
 		apis = append(apis, fmt.Sprintf("unix:%s (uids %v, gid %v)", *socket, allowUID, allowGID))
 	}
-	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d, cpus %g", strings.Join(apis, " and "),
-		*standinAddr, *rt, *pool, *cpus)
+	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d, refill delay %v, cpus %g",
+		strings.Join(apis, " and "), *standinAddr, *rt, *pool, *refillDelay, *cpus)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -153,6 +161,16 @@ func main() {
 	}
 	sis.Shutdown(ctx)
 	m.Close()
+}
+
+// defaultRefillDelay is how long the pool waits after a claim on runtime rt. A chromium booting under gVisor's systrap
+// slowed the page a new session was loading (warm reset p95 7.3 s, results/runsc/bench-pool1.json). runc and crun
+// showed no such contention (p95 347 and 264 ms), so there a refill starts at once, at the pool's low CPU weight.
+func defaultRefillDelay(rt string) time.Duration {
+	if rt == "runsc" {
+		return 2 * time.Second
+	}
+	return 0
 }
 
 // loopback refuses any listen address that is not a loopback IP.

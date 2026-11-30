@@ -18,12 +18,12 @@ what is true when it is done and which test proves it. Measured results go in [r
 ## 1. Faster, steadier reset
 
 Most of a warm reset is the keyboard: ctrl+L, a 100 ms pause, typed URL. And gVisor's warm p95 reached 4-7 s in v0's
-run, which looks like the pool refilling while a session loads.
+run, with the pool refilling while a session loaded; paced refills (#2) brought it under 0.5 s.
 
 | Task | Done when |
 |---|---|
 | Navigate without the keyboard | The guest drives the browser over a channel inside the sandbox (no network); warm reset to page p50 under 100 ms on runc, measured. |
-| Pace pool refills | Refills wait behind active page loads; gVisor warm p95 under 1 s, measured. |
+| Pace pool refills: **built** (#2) | Refills wait behind active page loads; gVisor warm p95 under 1 s, measured. Built: a refill boots `--refill-delay` after the latest claim began (2 s under runsc, 0 under runc and crun) at `cpu.weight` 1, and the claim raises the sandbox to 100; a sandbox booted for a waiting session keeps the default of 100 instead of the 39 that 1024 shares gave (`DECISIONS.md` 23). In the VM with N=20, gVisor's warm reset to page is 350 ms p50 and 468 ms p95 (v0: 477 and 7318), and no create, reset or screenshot took over 0.53 s; runc's and crun's warm reset p50s are 234 and 235 ms (v0: 241 and 236). The live cgroups showed weight 1 for the warm sandbox and 100 once claimed on all three runtimes, and demo passes 12/12 and verify 19/19 on runc, crun and gVisor (`results/`). |
 | Fuzz the trust boundary: **built** (#3) | Go fuzz targets for the host-guest framing, the proxy's request parsing and allow rules; run in CI for a fixed time. Built: four targets, 30 s each on every pull request and weekly. They found two bugs, both fixed with regression tests (`DECISIONS.md` 15); after the fixes demo passes 10/10 and verify 18/18 on runc, crun and gVisor (`results/`). |
 
 ## 2. Firecracker backend

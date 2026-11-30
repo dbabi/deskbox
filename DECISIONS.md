@@ -376,3 +376,47 @@ mp4 would be smaller for long sessions but needs ffmpeg. Revisit when sessions g
 In the VM the demo's recording held 4.06, 4.07 and 3.95 fps on runc, crun and gVisor, and its longest gap was 414, 425
 and 463 ms, under the 1000 ms bound. No screenshot was dropped and no step was cut, and each `recording.gif` is 33-36 KB
 (`results/<runtime>/demo/demo.json`).
+
+## 23. Pool refills wait behind claims and boot at the lowest CPU weight
+
+deskboxd paces the warm pool behind the sessions. Before each refill boot it waits until `--refill-delay` has passed
+since the latest claim began, warm or cold. A claim that begins during the wait does not extend it. A pool sandbox
+boots at `cpu.weight` 1, and the claim raises it to 100. The delay defaults to 2 s under runsc and 0 under runc and
+crun.
+
+- **Why both.** The delay keeps a refill's browser start out of the window in which a new session's page loads. That
+  overlap is where gVisor's warm p95 of 4-7 s came from: a chromium booting under systrap is CPU-heavy and shares the
+  same 4 vCPUs. The weight covers what the delay cannot: a refill that overlaps later activity, or several sessions,
+  gets only the CPU they leave idle.
+- **A bounded wait.** A wait that started over on every claim kept the pool empty for as long as claims came faster
+  than the delay. With a pool of 1, a claim every 60 ms and a 300 ms delay, no claim was warm again. A wait fixed
+  when it starts puts the refill at most one delay after the claim that emptied the pool. A claim counts from its
+  start, so the refill also waits behind a claim that drops its warm sandbox and boots its own.
+- **Delay per runtime.** Only gVisor showed the contention (warm reset p95 7.3 s). runc and crun did not (p95 347 and
+  264 ms), and their refill takes about 0.2 s. A 2 s wait there would leave a pool of 1 empty for about 2.2 s after
+  each claim. With the default `--max 4` and each session resetting every 6 s, a claim comes every 1.5 s, and half of
+  those resets would boot cold (pool 0 p50 445 and 430 ms, against about 240 ms warm). So under runc and crun a
+  refill starts at once, and the low weight alone keeps it off the sessions' CPU.
+- **How the low weight gets in.** It goes through the spec as `cpu.shares` 2. runc 1.1.15, crun 1.21 and runsc
+  convert shares with `1 + (shares-2)*9999/262142`, and newer runc maps 2 or less to 1. So it is weight 1 on every
+  runtime here, the same value Kubernetes gives BestEffort pods. The runtime applies it when it creates the cgroup,
+  before the guest runs. A write after Start would leave runsc's Sentry boot and the first chromium start at normal
+  weight. Pre-creating the cgroup and writing the weight first is ruled out: runsc applies no resources (memory, pids)
+  to a cgroup it did not create.
+- **Raising it.** The claim writes `cpu.weight` 100 to `CgroupRoot/<id>`. Under runsc it is the same dir: a root
+  container without gVisor's pod annotation gets no sub-cgroup, and the Sentry, gofer and systrap stubs all run there
+  (`results/runsc/host-uids.txt`). A weight on that dir would also cover anything a runtime nested below it. A sandbox
+  whose weight cannot be raised is dropped, never handed to a session.
+- **Cold boots.** A sandbox booted for a waiting session sets no `cpu.shares` and keeps the kernel default of 100,
+  the same weight as a claimed one. The spec used to set 1024 shares, which these runtimes turn into 39, not 100.
+- **Only with managed cgroups.** The pool boots low only when deskboxd manages the cgroups (`CgroupRoot`), because
+  only then can a claim raise the weight.
+
+With `--cpus` (20), the spec's cpu section also carries the quota, for a pool sandbox and a cold one alike. With
+neither shares nor a cap, the spec has no cpu section.
+
+In the VM, with N=20 per runtime, gVisor's warm reset to page was 350 ms p50 and 468 ms p95, against 477 and 7318 ms
+in v0's run, and no create, reset or screenshot took over 0.53 s (v0: 3 resets, 3 creates and 1 screenshot over 1 s).
+runc's and crun's warm resets were 234 and 235 ms p50 (v0: 241 and 236), and every create and reset was warm on all
+three runtimes. A live look at the cgroups found the warm sandbox at weight 1 and the claimed one at 100 under all
+three, and under runsc the refill appeared 2.16 s after the claim began (`results/pool-weights.txt`).

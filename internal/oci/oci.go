@@ -22,9 +22,11 @@ type Options struct {
 	CgroupsPath string
 	MemoryBytes int64
 	Pids        int64
-	CPUWeight   uint64
-	CPUs        float64 // CPU time cap in CPUs (1.5 is one and a half); 0 is no cap
-	Seccomp     *seccomp.Seccomp
+	// CPUShares is the spec's cpu.shares, in cgroup v1 units: on v2 the runtime converts it to cpu.weight. 0 sets
+	// none, and the cgroup keeps the kernel's default weight.
+	CPUShares uint64
+	CPUs      float64 // CPU time cap in CPUs (1.5 is one and a half); 0 is no cap
+	Seccomp   *seccomp.Seccomp
 }
 
 // CPUPeriod is the window a CPU cap is enforced over, in microseconds: the kernel's default CFS period, the one
@@ -86,7 +88,10 @@ func Spec(o Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cpu := map[string]any{"shares": o.CPUWeight}
+	cpu := map[string]any{}
+	if o.CPUShares > 0 {
+		cpu["shares"] = o.CPUShares
+	}
 	if quota > 0 {
 		// The runtime writes these to the sandbox cgroup's cpu.max; no quota there means no cap.
 		cpu["quota"], cpu["period"] = quota, uint64(CPUPeriod)
@@ -106,6 +111,13 @@ func Spec(o Options) ([]byte, error) {
 		{"/home/desk", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=700", "uid=" + strconv.Itoa(UID), "gid=" + strconv.Itoa(UID), "size=536870912"}},
 		{SockMount, "none", o.SockDir, []string{"bind", "nosuid", "nodev", "noexec"}},
 		{GuestPath, "none", o.GuestBin, []string{"bind", "ro", "nosuid", "nodev"}},
+	}
+	resources := map[string]any{
+		"memory": map[string]any{"limit": o.MemoryBytes, "swap": o.MemoryBytes},
+		"pids":   map[string]any{"limit": o.Pids},
+	}
+	if len(cpu) > 0 {
+		resources["cpu"] = cpu
 	}
 	spec := map[string]any{
 		"ociVersion": "1.0.2",
@@ -129,12 +141,8 @@ func Spec(o Options) ([]byte, error) {
 				{"type": "mount"}, {"type": "user"}, {"type": "cgroup"},
 			},
 			"cgroupsPath": o.CgroupsPath,
-			"resources": map[string]any{
-				"memory": map[string]any{"limit": o.MemoryBytes, "swap": o.MemoryBytes},
-				"pids":   map[string]any{"limit": o.Pids},
-				"cpu":    cpu,
-			},
-			"seccomp": o.Seccomp,
+			"resources":   resources,
+			"seccomp":     o.Seccomp,
 			"maskedPaths": []string{"/proc/acpi", "/proc/asound", "/proc/kcore", "/proc/keys", "/proc/latency_stats",
 				"/proc/timer_list", "/proc/timer_stats", "/proc/sched_debug", "/sys/firmware", "/proc/scsi", "/sys/kernel"},
 			"readonlyPaths": []string{"/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"},
