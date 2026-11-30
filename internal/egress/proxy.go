@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ const (
 	DialFailed    = "dial_failed"
 	BadRequest    = "bad_request"
 	HTTPSAbsolute = "https_needs_connect"
+	BadResponse   = "bad_response"
 	ConnLimit     = "conn_limit" // MaxConns requests and tunnels already in flight
 	ByteLimit     = "byte_limit" // the Budget is spent: new requests are refused, live ones cut at their next byte
 )
@@ -309,7 +311,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer p.conns.Add(-1)
-	out := r.Clone(r.Context())
+	// From GotConn on, the upstream may have the request, credential and all. GotConn runs in RoundTrip's goroutine.
+	sent := false
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { sent = true }}
+	out := r.Clone(httptrace.WithClientTrace(r.Context(), trace))
 	out.RequestURI = ""
 	for _, h := range []string{"Proxy-Connection", "Proxy-Authorization", "Connection", "Keep-Alive", "Te", "Trailer", "Upgrade"} {
 		out.Header.Del(h)
@@ -328,15 +333,26 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer t.CloseIdleConnections()
 	resp, err := t.RoundTrip(out)
 	if err != nil {
-		e.Reason, e.Injected = reason(err), ""
+		e.Reason = reason(err)
+		if !sent {
+			e.Injected = "" // refused or failed at the dial: nothing went out
+		} else if e.Reason != ByteLimit {
+			e.Reason = BadResponse // the request went out and no usable answer came back
+		}
 		code := http.StatusForbidden // refused by policy or cap, as on CONNECT
-		if e.Reason == DialFailed {
+		if e.Reason == DialFailed || e.Reason == BadResponse {
 			code = http.StatusBadGateway
 		}
 		p.deny(w, e, code)
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 100 {
+		// net/http reads any three digits as a status, and WriteHeader panics on one under 100.
+		e.Reason = BadResponse
+		p.deny(w, e, http.StatusBadGateway)
+		return
+	}
 	e.Allowed, e.Reason = true, OK
 	p.Log(e)
 	for k, vs := range resp.Header {

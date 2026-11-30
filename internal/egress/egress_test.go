@@ -35,7 +35,9 @@ func TestParseRule(t *testing.T) {
 			t.Errorf("%q: got %+v %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "*", "1.2.3.4", "a..b", "-a.b", "a.b:0", "a.b:99999", "a.b:x", "a_b.c", "*.1.2.3.4"} {
+	// "0", "a.123" and "*.3.4" end in an all-digit label, which no host name does; found by FuzzParseRule.
+	for _, bad := range []string{"", "*", "1.2.3.4", "a..b", "-a.b", "a.b:0", "a.b:99999", "a.b:x", "a_b.c", "*.1.2.3.4",
+		"0", "a.123", "*.4", "*.3.4", "[::1]:443"} {
 		if _, err := ParseRule(bad); err == nil {
 			t.Errorf("%q: want error", bad)
 		}
@@ -55,6 +57,90 @@ func TestMatch(t *testing.T) {
 	p := Rule{"api.test", 8080}
 	if !p.Match("api.test", 8080) || p.Match("api.test", 80) {
 		t.Error("explicit port")
+	}
+	// Names that are no subdomain of example.com, though they end in ".example.com"; found by FuzzParseRule and
+	// FuzzProxy. 1.2.3.4.example.com is a name, and stays one.
+	for h, want := range map[string]bool{".example.com": false, "a..example.com": false, "a_b.example.com": false,
+		"a b.example.com": false, "A.example.com": false, "1.2.3.4.example.com": true} {
+		if r.Match(h, 443) != want {
+			t.Errorf("%q: want %v", h, want)
+		}
+	}
+	// A rule ParseRule now refuses must still not match an address.
+	if (Rule{"*.4", 0}).Match("1.2.3.4", 443) {
+		t.Error("*.4 matched 1.2.3.4")
+	}
+}
+
+func TestMalformedHostRefusedBeforeLookup(t *testing.T) {
+	h := newHarness(t, &Policy{Allow: []Rule{{"*.test", 0}}}, func(_ context.Context, host string) ([]netip.Addr, error) {
+		t.Errorf("looked up %q", host)
+		return nil, nil
+	})
+	for _, target := range []string{".test:443", "a..test:443", "a_b.test:443"} {
+		code, c := connect(t, h, target)
+		c.Close()
+		if code != 403 || h.last(t).Reason != NotAllowed {
+			t.Errorf("CONNECT %s: %d %+v", target, code, h.last(t))
+		}
+	}
+	resp, err := h.client().Get("http://a_b.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 || h.last(t).Reason != NotAllowed {
+		t.Errorf("GET http://a_b.test/: %d %+v", resp.StatusCode, h.last(t))
+	}
+}
+
+func TestBadResponse(t *testing.T) {
+	// The upstream answers status 000, which net/http reads as 0 and the proxy used to pass to WriteHeader, which
+	// panics (found by FuzzProxy), or nothing at all. Either way it got the credential first, and the log says so.
+	creds := []Cred{{Host: "app.test", Header: "Authorization", Value: "Bearer dbx_fake_test"}}
+	for _, answer := range []string{"HTTP/1.1 000 Zero\r\nContent-Length: 0\r\n\r\n", ""} {
+		up, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { up.Close() })
+		got := make(chan string, 1)
+		go func() {
+			defer close(got)
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			if r, err := http.ReadRequest(bufio.NewReader(c)); err == nil {
+				got <- r.Header.Get("Authorization")
+			}
+			io.WriteString(c, answer)
+		}()
+		h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Addr().String()}, Creds: creds}, nil)
+		resp, err := h.client().Get("http://app.test/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if e := h.last(t); resp.StatusCode != 502 || e.Allowed || e.Reason != BadResponse || e.Injected != "Authorization" {
+			t.Fatalf("answer %q: %d %+v", answer, resp.StatusCode, e)
+		}
+		if auth := <-got; auth != creds[0].Value {
+			t.Errorf("answer %q: upstream got Authorization %q", answer, auth)
+		}
+	}
+	// A request that never reached an upstream took no credential anywhere. A refusal at the dial is 403, as on CONNECT.
+	h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Creds: creds}, func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+	})
+	resp, err := h.client().Get("http://app.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if e := h.last(t); resp.StatusCode != 403 || e.Allowed || e.Reason != NonPublic || e.Injected != "" {
+		t.Errorf("non-public answer: %d %+v", resp.StatusCode, e)
 	}
 }
 
@@ -597,15 +683,16 @@ func TestByteLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			resp.Body.Close()
-			if resp.StatusCode != 403 {
-				t.Errorf("upload %d", resp.StatusCode)
+			// The cap cut the request on its way out, so the upstream may have the credential, and the event says so.
+			if e := h.last(t); resp.StatusCode != 403 || e.Reason != ByteLimit || e.Injected != "Authorization" {
+				t.Errorf("upload %d %+v", resp.StatusCode, e)
 			}
 			return 0 // the 403 is the proxy's own page
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Listener.Addr().String()},
-				Budget: &Budget{Max: limit}}, nil)
+				Creds: []Cred{{Host: "app.test", Header: "Authorization", Value: "Bearer dbx_fake_test"}}, Budget: &Budget{Max: limit}}, nil)
 			got := use(t, h)
 			waitFor(t, "a byte_limit event", func() bool { return h.logged(ByteLimit) })
 			if sent := h.sent.Load(); sent+got > limit || got == 0 && sent == 0 {
