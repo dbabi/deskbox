@@ -14,9 +14,11 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -110,14 +112,14 @@ func FuzzParseRule(f *testing.F) {
 	})
 }
 
-const fuzzCred = "dbx_fake_fuzzcredential"
+const fuzzAuth = "Bearer dbx_fake_fuzzcredential" // app.test's Authorization
 
 // fuzzStatic are FuzzProxy's stand-ins. off.test has an address but no allow rule, so a dial to it is a bypass.
 var fuzzStatic = map[string]string{"app.test": "app.static.invalid:80", "off.test": "off.static.invalid:80"}
 
 // fuzzPolicy is a narrow policy: a stand-in that gets a credential, a wildcard, and a host on one port.
 func fuzzPolicy(t *testing.T) *Policy {
-	pol := &Policy{Static: fuzzStatic, Creds: []Cred{{Host: "app.test", Header: "Authorization", Value: "Bearer " + fuzzCred}}}
+	pol := &Policy{Static: fuzzStatic, Creds: []Cred{{Host: "app.test", Header: "Authorization", Value: fuzzAuth}}}
 	for _, s := range []string{"app.test", "*.wild.test", "pinned.test:8080"} {
 		r, err := ParseRule(s)
 		if err != nil {
@@ -160,6 +162,7 @@ type proxyCase struct {
 	reporting bool                  // false once the case is over: t must not be used after it returns
 	answers   map[netip.Addr]string // a lookup's answer -> the name it answered
 	upstreams sync.WaitGroup
+	forged    atomic.Bool // some request the proxy got carried fuzzAuth itself
 }
 
 func (pc *proxyCase) errorf(format string, a ...any) {
@@ -232,7 +235,10 @@ func (pc *proxyCase) log(e Event) {
 	default:
 		pc.t.Errorf("event %+v: unknown reason", e)
 	}
-	if e.Allowed != (e.Reason == OK) || e.Injected != "" && (!e.Allowed || e.Host != "app.test") {
+	// The proxy adds the credential to each request it sends app.test, and to nothing else. bad_response comes after
+	// the request went out, so it names the header too.
+	sent := e.Method != http.MethodConnect && (e.Reason == OK || e.Reason == BadResponse)
+	if e.Allowed != (e.Reason == OK) || (e.Injected != "") != (sent && e.Host == "app.test") {
 		pc.t.Errorf("event %+v", e)
 	}
 }
@@ -255,7 +261,14 @@ func (pc *proxyCase) upstream(host string) net.Conn {
 		far.Write(pc.reply)
 		far.CloseWrite()
 		<-drained
-		if host != "app.test" && bytes.Contains(got.Bytes(), []byte(fuzzCred)) && !bytes.Contains(pc.req, []byte(fuzzCred)) {
+		// Not a byte search: net/http rewrites header names and chunks, which can spell the credential out of bytes
+		// that never held it. A sandbox may send fuzzAuth itself, in a request or inside a tunnel, where the
+		// upstream gets the sandbox's own bytes.
+		if host == "app.test" || bytes.Contains(pc.req, got.Bytes()) || pc.forged.Load() {
+			return
+		}
+		r, err := http.ReadRequest(bufio.NewReader(bytes.NewReader(got.Bytes())))
+		if err == nil && slices.Contains(r.Header.Values("Authorization"), fuzzAuth) {
 			pc.errorf("%s got app.test's credential: %q", host, got.Bytes())
 		}
 	}()
@@ -272,6 +285,10 @@ func (pc *proxyCase) run() {
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			handlers.Add(1)
 			defer handlers.Done()
+			// Per case, not per request: a leak this hides in a mixed case still shows when its request comes alone.
+			if slices.Contains(r.Header.Values("Authorization"), fuzzAuth) {
+				pc.forged.Store(true)
+			}
 			// net/http recovers a handler's panic and only logs it; here it fails the case.
 			defer func() {
 				if v := recover(); v != nil {

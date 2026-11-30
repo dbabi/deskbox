@@ -88,30 +88,53 @@ func TestMalformedHostRefusedBeforeLookup(t *testing.T) {
 	}
 }
 
-func TestUpstreamStatusUnder100(t *testing.T) {
-	// net/http reads "000" as status 0, and the proxy used to pass it to WriteHeader, which panics. Found by FuzzProxy.
-	up, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer up.Close()
-	go func() {
-		c, err := up.Accept()
+func TestBadResponse(t *testing.T) {
+	// The upstream answers status 000, which net/http reads as 0 and the proxy used to pass to WriteHeader, which
+	// panics (found by FuzzProxy), or nothing at all. Either way it got the credential first, and the log says so.
+	creds := []Cred{{Host: "app.test", Header: "Authorization", Value: "Bearer dbx_fake_test"}}
+	for _, answer := range []string{"HTTP/1.1 000 Zero\r\nContent-Length: 0\r\n\r\n", ""} {
+		up, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
-			return
+			t.Fatal(err)
 		}
-		defer c.Close()
-		http.ReadRequest(bufio.NewReader(c))
-		io.WriteString(c, "HTTP/1.1 000 Zero\r\nContent-Length: 0\r\n\r\n")
-	}()
-	h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Addr().String()}}, nil)
+		t.Cleanup(func() { up.Close() })
+		got := make(chan string, 1)
+		go func() {
+			defer close(got)
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			if r, err := http.ReadRequest(bufio.NewReader(c)); err == nil {
+				got <- r.Header.Get("Authorization")
+			}
+			io.WriteString(c, answer)
+		}()
+		h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Addr().String()}, Creds: creds}, nil)
+		resp, err := h.client().Get("http://app.test/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if e := h.last(t); resp.StatusCode != 502 || e.Allowed || e.Reason != BadResponse || e.Injected != "Authorization" {
+			t.Fatalf("answer %q: %d %+v", answer, resp.StatusCode, e)
+		}
+		if auth := <-got; auth != creds[0].Value {
+			t.Errorf("answer %q: upstream got Authorization %q", answer, auth)
+		}
+	}
+	// A request that never reached an upstream took no credential anywhere.
+	h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Creds: creds}, func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("10.0.0.5")}, nil
+	})
 	resp, err := h.client().Get("http://app.test/")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if e := h.last(t); resp.StatusCode != 502 || e.Allowed || e.Reason != BadResponse {
-		t.Fatalf("%d %+v", resp.StatusCode, e)
+	if e := h.last(t); resp.StatusCode != 502 || e.Allowed || e.Reason != NonPublic || e.Injected != "" {
+		t.Errorf("non-public answer: %d %+v", resp.StatusCode, e)
 	}
 }
 
