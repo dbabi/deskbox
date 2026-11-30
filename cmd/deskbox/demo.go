@@ -1,0 +1,113 @@
+package main
+
+import (
+	"context"
+	"time"
+
+	"deskbox/internal/client"
+	"deskbox/internal/proto"
+	"deskbox/internal/session"
+	"deskbox/internal/standin"
+)
+
+const (
+	appURL   = "http://app.deskbox.test/"
+	otherURL = "http://other.deskbox.test/"
+	typed    = "hello from deskbox"
+)
+
+// The stand-in page's text box, in screen coordinates at 1280x800.
+var inputBox = []int{400, 314}
+
+func demo(ctx context.Context, c *client.Client, out string) error {
+	r := &report{Started: time.Now().UTC()}
+	if err := c.WaitWarm(ctx, 1, 90*time.Second); err != nil {
+		return err
+	}
+	cr, err := c.Create(ctx, session.Spec{Allow: []string{"app.deskbox.test"},
+		Credentials: []session.CredSpec{{Host: "app.deskbox.test"}}, URL: appURL})
+	if err != nil {
+		return err
+	}
+	id := cr.Session.ID
+	defer c.Delete(ctx, id)
+	r.add("create session", true, cr)
+
+	var rec standin.Record
+	loaded := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits >= 1 })
+	r.add("browser loaded the page through the proxy with the session credential", loaded && rec.Authorized >= 1, rec)
+	time.Sleep(500 * time.Millisecond) // let it paint
+	shot, err := c.Screenshot(ctx, id)
+	if err != nil {
+		return err
+	}
+	r.add("screenshot", len(shot.Image) > 0, map[string]any{"bytes": len(shot.Image), "ms": shot.MS})
+	if err := save(out, "01-page.png", shot.Image); err != nil {
+		return err
+	}
+
+	steps := []proto.Action{
+		{Action: "mouse_move", Coordinate: []int{640, 600}},
+		{Action: "left_click", Coordinate: inputBox},
+		{Action: "type", Text: typed},
+	}
+	var ms []float64
+	for _, a := range steps {
+		res, err := c.Act(ctx, id, a)
+		if err != nil {
+			return err
+		}
+		ms = append(ms, res.MS)
+	}
+	got := poll(5*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.Typed == typed })
+	r.add("typed text reached the page", got, map[string]any{"page_saw": rec.Typed, "action_ms": ms})
+	cur, err := c.Act(ctx, id, proto.Action{Action: "cursor_position"})
+	r.add("cursor_position after click", err == nil && len(cur.Cursor) == 2 && cur.Cursor[0] == inputBox[0], cur.Cursor)
+	shot, _ = c.Screenshot(ctx, id)
+	save(out, "02-typed.png", shot.Image)
+
+	// Reload: the cookie the page set comes back, so the browser has state worth resetting.
+	c.Act(ctx, id, proto.Action{Action: "key", Text: "F5"})
+	poll(5*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.MaxVisits >= 1 })
+	r.add("browser kept a cookie before reset", rec.MaxVisits >= 1, rec)
+	time.Sleep(300 * time.Millisecond)
+	shot, _ = c.Screenshot(ctx, id)
+	save(out, "03-reloaded.png", shot.Image)
+
+	// A host off the allowlist.
+	c.Act(ctx, id, proto.Action{Action: "navigate", URL: otherURL})
+	var denied bool
+	poll(5*time.Second, func() bool {
+		ev, _ := c.Egress(ctx, id)
+		for _, e := range ev {
+			if e.Host == "other.deskbox.test" && !e.Allowed {
+				denied = true
+			}
+		}
+		return denied
+	})
+	r.add("egress to a host off the allowlist was refused", denied, otherURL)
+	time.Sleep(300 * time.Millisecond)
+	shot, _ = c.Screenshot(ctx, id)
+	save(out, "04-blocked.png", shot.Image)
+
+	// Reset: a fresh sandbox, no cookie, no typed text, a new credential.
+	if err := c.WaitWarm(ctx, 1, 60*time.Second); err != nil {
+		return err
+	}
+	before := rec
+	rs, err := c.Reset(ctx, id)
+	if err != nil {
+		return err
+	}
+	r.add("reset", rs.Session.Generation == 2 && rs.Session.Sandbox != cr.Session.Sandbox, rs)
+	fresh := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits > before.FirstVisits })
+	r.add("after reset the page sees a first visit (cookie jar is empty)", fresh, map[string]any{"before": before, "after": rec})
+	time.Sleep(500 * time.Millisecond)
+	shot, _ = c.Screenshot(ctx, id)
+	save(out, "05-after-reset.png", shot.Image)
+
+	ev, _ := c.Egress(ctx, id)
+	r.add("egress log", true, ev)
+	return r.write(out + "/demo.json")
+}

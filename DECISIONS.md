@@ -1,0 +1,99 @@
+# Decisions
+
+Each entry: what was decided, and why. Newest last.
+
+## 1. Host: one Lima VM (vz, nested virtualization), Debian 13
+
+The Mac has no /dev/kvm and sandboxes need Linux. One Lima VM named `deskbox` (`vm/deskbox.yaml`): vz, nested
+virtualization on, 4 vCPUs, 6 GiB, 20 GiB sparse disk, inside the caps in BRIEF.md rule 3. Its ssh port is pinned to
+18179 and it forwards only 18170 (the API) to the Mac's 127.0.0.1; every other guest port is ignored, so it can never
+take ports other workflows use. Debian 13 because chromium is a real .deb there (Ubuntu ships it as a snap, which does
+not run in a container), and the VM and the sandbox image can share one distro. `/dev/kvm` exists in the VM; whether
+Firecracker runs on it is tracked in STATUS.md.
+
+## 2. A session is an OCI container from one shared read-only rootfs
+
+The rootfs (`image/build-rootfs.sh`: debootstrap trixie minbase + chromium, Xvfb, fonts, curl) is built once and every
+sandbox mounts it read-only. All writable state is tmpfs: `/home/desk`, `/tmp`, `/var/tmp`, `/run`, `/dev/shm`. So a
+new sandbox is clean by construction, and "reset" is "throw the sandbox away and take a new one". No copy per session
+and no overlay upper dir to scrub, which keeps density up and reset cheap. A memory snapshot (Firecracker) is the
+later step; this is the filesystem half of "starts from a clean snapshot".
+
+Runtimes: runc, crun and gVisor's runsc all take the same bundle, so `--runtime` picks one and the benchmarks compare
+them.
+
+## 3. Isolation in the container spec
+
+Every sandbox gets new user, network, pid, ipc, uts, mount and cgroup namespaces. The user namespace maps sandbox uid
+0-65535 onto a host range of its own (slot N gets 2^20 + N*65536), so two sandboxes never share a host uid. The guest
+runs as uid 1000 with empty capability sets and no_new_privs. Seccomp is podman's default profile (copied, pinned by
+sha256, via agentbox) tightened as agentbox does it: socket families allowlisted, no `CLONE_NEW*` flags to clone or
+unshare, clone3 answers ENOSYS. A fresh sysfs, not a bind of the VM's (found by `verify`: the bind showed the VM's
+eth0). cgroup limits: 1 GiB memory (no swap), 1024 pids.
+
+Chromium runs with `--no-sandbox`. Its own sandbox needs user namespaces, which the seccomp profile denies on purpose:
+a sandbox that can make user namespaces exposes far more kernel to the guest. The container is the boundary. Later:
+measure whether allowing chromium's sandbox under gVisor is worth it.
+
+## 4. No network in the sandbox; one proxy socket is the only way out
+
+The sandbox's netns has loopback only. No veth, no NAT, no DNS. `deskbox-guest` listens on 127.0.0.1:3128 inside the
+sandbox and pipes each connection to `/run/deskbox/egress.sock`, a Unix socket deskboxd owns. Chromium uses it as its
+HTTP proxy. deskboxd's proxy (`internal/egress`) checks host:port against the session's allowlist before any lookup,
+resolves the name itself, refuses the name if any answer is non-public (agentbox's ranges), and dials exactly the
+addresses it checked. So an off-list name costs zero packets, and there is no route around the proxy to try.
+
+This follows agentbox's "Network=none plus brokers on Unix sockets" model rather than nftables-per-uid, because the
+sandbox has nothing to filter: it has no interface. The per-sandbox socket is also the identity: the proxy knows which
+session a connection is from without any secret in the sandbox.
+
+## 5. Per-session credentials: minted by deskboxd, injected by the proxy, never in the sandbox
+
+A session lists hosts that get a credential (`credentials: [{host, header}]`, the host must be an exact allow entry).
+deskboxd mints a fresh fake token per sandbox generation (`dbx_fake_...`), and the proxy sets the header on plain-HTTP
+requests to that host, overwriting whatever the sandbox sent. Reset and delete revoke the token. The stand-in upstream
+checks tokens against the manager (`Manager.Whose`). `verify` greps the sandbox's writable state for the token prefix.
+
+Limit: HTTPS goes through CONNECT, which the proxy can't see inside, so injection is plain-HTTP only in v0. The
+upgrade is TLS interception with a per-session CA installed in the sandbox's NSS store, scoped to credential hosts.
+
+## 6. Guest agent inside the sandbox, framed JSON over one Unix socket
+
+deskbox-guest is PID 1: it starts Xvfb and chromium, reaps children, forwards the proxy port, and runs actions. It
+dials the host's per-session `ctl.sock` and the host sends requests over that connection: 4-byte length plus JSON,
+every message size-capped, one request in flight. The host treats the guest as untrusted: a malformed, oversize or
+out-of-step answer marks the sandbox dead. The same design moves to Firecracker unchanged with vsock instead of a Unix
+socket, which is why the guest dials out instead of the host reaching in.
+
+Actions are X11 through `github.com/jezek/xgb` (BSD-3): GetImage for screenshots, XTEST for input, keysyms bound to a
+spare keycode when the keymap lacks them. No xdotool, no shelling out per action.
+
+## 7. API shaped like Anthropic's computer-use tool
+
+`POST /v1/sessions/{id}/actions` takes the tool's own input: `action` (screenshot, left_click, type, key, scroll,
+left_click_drag, mouse_move, double/triple/right/middle click, left_mouse_down/up, hold_key, cursor_position, wait),
+`coordinate`, `start_coordinate`, `text`, `scroll_direction`, `scroll_amount`, `duration`. An agent loop can pass the
+model's tool_use input straight through. `navigate` is a deskbox extra (ctrl+L, type, Return). Screen is 1280x800, the
+size the computer-use docs recommend.
+
+## 8. Warm pool; reset claims a warm sandbox
+
+deskboxd keeps `--pool N` sandboxes booted with chromium up, owned by no session and under a deny-all policy. Create
+and reset claim one, so neither waits for a browser to start. The egress policy is looked up per request, so a warm
+sandbox takes its session's policy at claim time. The old sandbox is torn down after the new one is live. Benchmarks
+report pool and no-pool numbers, and "until the page's first request reaches the stand-in", not just the API call.
+
+## 9. Stand-in upstream; tests touch only this machine
+
+deskboxd serves a stand-in web app on the VM's 127.0.0.1:18171, reachable from sandboxes as `app.deskbox.test` and
+`other.deskbox.test` (a static map the session spec can't change). It shows whether the request's credential is live,
+counts a cookie (so reset visibly clears browser state), and records what the page's text box got, so the driver
+checks that typing reached the page instead of eyeballing a screenshot. Refusal checks use names the proxy refuses
+before any lookup.
+
+## 10. The API has no authentication; loopback only
+
+deskboxd refuses to listen on anything but a loopback IP, and Lima forwards the port only to the Mac's 127.0.0.1. There
+is no token: a home-made bearer secret would be invented auth, and the sandboxes hold only fake credentials. Anyone
+with a shell on the Mac can drive the sandboxes; that is the stated trust boundary for v0. `POST /exec` (used by the
+isolation checks) is off unless deskboxd runs with `--allow-exec`.

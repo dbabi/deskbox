@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Builds deskbox, runs it in the deskbox VM, and runs the scripted driver, the isolation checks and the timings.
+# Evidence goes to results/<runtime>/. Runs on the Mac.
+#   hack/e2e.sh [runtime...]     default: runc
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/sdk/go1.26.11/bin:$PATH" GOPROXY=direct
+runtimes=("${@:-runc}")
+n=${N:-10}
+
+for c in deskboxd deskbox-guest; do
+  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o "bin/linux/$c" "./cmd/$c"
+done
+go build -o bin/deskbox ./cmd/deskbox
+vm() { limactl shell deskbox -- "$@"; }
+# An address on the VM the sandbox must not reach directly: the VM's own sshd on its primary interface.
+direct="$(vm sh -c "ip -4 -o addr show scope global | awk '{print \$4}' | cut -d/ -f1 | head -1"):22"
+
+for rt in "${runtimes[@]}"; do
+  out="results/$rt"
+  mkdir -p "$out"
+  echo "== $rt: demo and isolation checks"
+  vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1 --allow-exec
+  ./bin/deskbox demo --out "$out/demo"
+  ./bin/deskbox verify --out "$out" --direct "$direct"
+  echo "== $rt: timings, warm pool"
+  vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1
+  ./bin/deskbox bench --out "$out" --n "$n" --label pool1
+  echo "== $rt: timings, no pool (cold)"
+  vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 0
+  ./bin/deskbox bench --out "$out" --n "$n" --label pool0
+  vm sudo /deskbox/vm/deskboxd.sh stop
+  vm sh -c 'uname -r; nproc; free -m | sed -n 2p' >"$out/vm.txt"
+  vm "$rt" --version >>"$out/vm.txt" 2>&1 || true
+done

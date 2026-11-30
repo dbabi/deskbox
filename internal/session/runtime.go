@@ -1,0 +1,75 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+)
+
+// Runtime starts and stops sandboxes from OCI bundles.
+type Runtime interface {
+	Name() string
+	// Start creates and starts sandbox id from bundle; the sandbox's stdout and stderr go to log.
+	Start(ctx context.Context, id, bundle string, log io.Writer) error
+	// Kill stops sandbox id and removes its state. It succeeds if the sandbox is already gone.
+	Kill(id string) error
+	// Exec runs argv in sandbox id as the session user and returns its combined output.
+	Exec(ctx context.Context, id string, argv []string) ([]byte, error)
+}
+
+// OCI drives an OCI runtime CLI: runc, crun, or runsc (gVisor) with its global flags in Flags.
+type OCI struct {
+	Bin   string
+	Root  string   // --root state dir
+	Flags []string // extra global flags, e.g. runsc's --network=none
+}
+
+func (o OCI) Name() string { return o.Bin }
+
+func (o OCI) cmd(ctx context.Context, args ...string) *exec.Cmd {
+	a := append([]string{"--root", o.Root}, o.Flags...)
+	return exec.CommandContext(ctx, o.Bin, append(a, args...)...)
+}
+
+func (o OCI) run(ctx context.Context, args ...string) error {
+	var out bytes.Buffer
+	c := o.cmd(ctx, args...)
+	c.Stdout, c.Stderr = &out, &out
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("%s %s: %v: %s", o.Bin, args[0], err, strings.TrimSpace(out.String()))
+	}
+	return nil
+}
+
+// Start runs create then start, so a failed create never leaves a half-started sandbox.
+func (o OCI) Start(ctx context.Context, id, bundle string, log io.Writer) error {
+	c := o.cmd(ctx, "create", "--bundle", bundle, id)
+	c.Stdout, c.Stderr = log, log
+	if err := c.Run(); err != nil {
+		o.Kill(id)
+		return fmt.Errorf("%s create: %v", o.Bin, err)
+	}
+	if err := o.run(ctx, "start", id); err != nil {
+		o.Kill(id)
+		return err
+	}
+	return nil
+}
+
+func (o OCI) Kill(id string) error {
+	ctx := context.Background()
+	o.run(ctx, "kill", id, "KILL") // already stopped is fine; delete --force reports real failures
+	err := o.run(ctx, "delete", "--force", id)
+	if err != nil && (strings.Contains(err.Error(), "does not exist") || strings.Contains(err.Error(), "not found")) {
+		return nil
+	}
+	return err
+}
+
+func (o OCI) Exec(ctx context.Context, id string, argv []string) ([]byte, error) {
+	c := o.cmd(ctx, append([]string{"exec", "--user", "1000:1000", id}, argv...)...)
+	return c.CombinedOutput()
+}

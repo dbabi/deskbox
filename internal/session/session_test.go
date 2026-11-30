@@ -1,0 +1,248 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"deskbox/internal/fakert"
+	"deskbox/internal/proto"
+)
+
+func newManager(t *testing.T, pool int, static map[string]string) (*Manager, *fakert.Runtime) {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "deskbox-test-") // unix socket paths must stay short
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	f := fakert.New()
+	m, err := New(Config{Runtime: f, Rootfs: "/r", GuestBin: "/g", StateDir: dir, PoolSize: pool, MaxSessions: 3,
+		MemoryBytes: 1 << 30, Pids: 100, Static: static, ReadyWait: 5 * time.Second, AllowExec: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Close)
+	return m, f
+}
+
+func waitPool(t *testing.T, m *Manager, n int) {
+	t.Helper()
+	for i := 0; i < 200 && m.PoolSize() < n; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if m.PoolSize() < n {
+		t.Fatalf("pool %d, want %d", m.PoolSize(), n)
+	}
+}
+
+func TestColdCreateActDelete(t *testing.T) {
+	m, f := newManager(t, 0, nil)
+	s, tm, err := m.Create(context.Background(), Spec{URL: "http://app.test/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tm.Warm || tm.TotalMS <= 0 {
+		t.Errorf("timing %+v", tm)
+	}
+	in, _ := m.Info(s.ID)
+	f.Mu.Lock()
+	if navs := f.Navs[in.Sandbox]; len(navs) != 1 || navs[0] != "http://app.test/" {
+		t.Errorf("navs %v", f.Navs)
+	}
+	f.Mu.Unlock()
+	r, err := m.Act(context.Background(), s.ID, proto.Action{Action: "screenshot"})
+	if err != nil || string(r.Image) != "png:"+in.Sandbox {
+		t.Fatalf("screenshot %q %v", r.Image, err)
+	}
+	if _, err := m.Act(context.Background(), s.ID, proto.Action{Action: "bad"}); !errors.Is(err, ErrBadReq) {
+		t.Errorf("bad action: %v", err)
+	}
+	if out, err := m.Exec(context.Background(), s.ID, []string{"id"}); err != nil || string(out) != in.Sandbox+":id" {
+		t.Errorf("exec %q %v", out, err)
+	}
+	if err := m.Delete(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Info(s.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("after delete: %v", err)
+	}
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if len(f.Killed) != 1 || f.Killed[0] != in.Sandbox {
+		t.Errorf("killed %v", f.Killed)
+	}
+}
+
+func TestWarmPoolAndReset(t *testing.T) {
+	m, f := newManager(t, 1, nil)
+	waitPool(t, m, 1)
+	s, tm, err := m.Create(context.Background(), Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tm.Warm {
+		t.Errorf("create not warm: %+v", tm)
+	}
+	before, _ := m.Info(s.ID)
+	waitPool(t, m, 1)
+	rt, err := m.Reset(context.Background(), s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rt.Warm {
+		t.Errorf("reset not warm: %+v", rt)
+	}
+	after, _ := m.Info(s.ID)
+	if after.Sandbox == before.Sandbox || after.Generation != before.Generation+1 || after.Resets != 1 {
+		t.Errorf("before %+v after %+v", before, after)
+	}
+	r, err := m.Act(context.Background(), s.ID, proto.Action{Action: "screenshot"})
+	if err != nil || string(r.Image) != "png:"+after.Sandbox {
+		t.Fatalf("screenshot after reset %q %v", r.Image, err)
+	}
+	// The old sandbox is torn down in the background.
+	for i := 0; i < 100; i++ {
+		f.Mu.Lock()
+		n := len(f.Killed)
+		f.Mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if len(f.Killed) != 1 || f.Killed[0] != before.Sandbox {
+		t.Errorf("killed %v, want %s", f.Killed, before.Sandbox)
+	}
+}
+
+func TestPolicyAndCredentials(t *testing.T) {
+	var seen []string
+	var mu sync.Mutex
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Authorization"))
+		mu.Unlock()
+		fmt.Fprint(w, "ok")
+	}))
+	defer up.Close()
+	static := map[string]string{"app.test": up.Listener.Addr().String(), "other.test": up.Listener.Addr().String()}
+	m, f := newManager(t, 1, static)
+	waitPool(t, m, 1)
+	// A warm sandbox nobody has claimed gets nothing out.
+	var warm string
+	f.Mu.Lock()
+	for id := range f.Conns {
+		warm = id
+	}
+	f.Mu.Unlock()
+	if code, _ := f.Get(t, warm, "http://app.test/"); code != 403 {
+		t.Fatalf("unclaimed sandbox egress %d", code)
+	}
+	s, _, err := m.Create(context.Background(), Spec{Allow: []string{"app.test"},
+		Credentials: []CredSpec{{Host: "app.test"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	if code, body := f.Get(t, in.Sandbox, "http://app.test/"); code != 200 || body != "ok" {
+		t.Fatalf("allowed %d %q", code, body)
+	}
+	if code, _ := f.Get(t, in.Sandbox, "http://other.test/"); code != 403 {
+		t.Fatalf("other.test %d", code)
+	}
+	mu.Lock()
+	tok := strings.TrimPrefix(seen[0], "Bearer ")
+	mu.Unlock()
+	if id, ok := m.Whose(tok); !ok || id != s.ID {
+		t.Fatalf("token %q -> %q %v", tok, id, ok)
+	}
+	ev, _ := m.Events(s.ID)
+	if len(ev) != 2 || !ev[0].Allowed || ev[0].Injected != "Authorization" || ev[1].Allowed || ev[1].Host != "other.test" {
+		t.Fatalf("events %+v", ev)
+	}
+	waitPool(t, m, 1)
+	if _, err := m.Reset(context.Background(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Whose(tok); ok {
+		t.Fatal("old credential still live after reset")
+	}
+	in2, _ := m.Info(s.ID)
+	f.Get(t, in2.Sandbox, "http://app.test/")
+	mu.Lock()
+	tok2 := strings.TrimPrefix(seen[len(seen)-1], "Bearer ")
+	mu.Unlock()
+	if tok2 == tok {
+		t.Fatal("credential not rotated")
+	}
+	if id, ok := m.Whose(tok2); !ok || id != s.ID {
+		t.Fatal("new credential not live")
+	}
+	m.Delete(s.ID)
+	if _, ok := m.Whose(tok2); ok {
+		t.Fatal("credential live after delete")
+	}
+}
+
+func TestBadSpecs(t *testing.T) {
+	m, _ := newManager(t, 0, nil)
+	for _, sp := range []Spec{
+		{Allow: []string{"1.2.3.4"}},
+		{Allow: []string{"a.test"}, Credentials: []CredSpec{{Host: "b.test"}}},
+		{Allow: []string{"*.a.test"}, Credentials: []CredSpec{{Host: "x.a.test"}}},
+		{Allow: []string{"a.test"}, Credentials: []CredSpec{{Host: "a.test", Header: "X Bad"}}},
+		{URL: strings.Repeat("x", 3000)},
+	} {
+		if _, _, err := m.Create(context.Background(), sp); !errors.Is(err, ErrBadReq) {
+			t.Errorf("%+v: %v", sp, err)
+		}
+	}
+}
+
+func TestLimitAndBootFailure(t *testing.T) {
+	m, f := newManager(t, 0, nil)
+	f.FailNext = true
+	if _, _, err := m.Create(context.Background(), Spec{}); err == nil {
+		t.Fatal("want boot error")
+	}
+	if len(m.List()) != 0 {
+		t.Fatal("failed create left a session")
+	}
+	for i := 0; i < 3; i++ {
+		if _, _, err := m.Create(context.Background(), Spec{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := m.Create(context.Background(), Spec{}); !errors.Is(err, ErrFull) {
+		t.Fatalf("4th session: %v", err)
+	}
+}
+
+func TestDeadSandbox(t *testing.T) {
+	m, f := newManager(t, 0, nil)
+	s, _, err := m.Create(context.Background(), Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	f.Kill(in.Sandbox) // the guest goes away under the session
+	if _, err := m.Act(context.Background(), s.ID, proto.Action{Action: "screenshot"}); !errors.Is(err, ErrGone) {
+		t.Fatalf("want ErrGone, got %v", err)
+	}
+	if _, err := m.Reset(context.Background(), s.ID); err != nil {
+		t.Fatalf("reset recovers a dead session: %v", err)
+	}
+	if _, err := m.Act(context.Background(), s.ID, proto.Action{Action: "screenshot"}); err != nil {
+		t.Fatal(err)
+	}
+}

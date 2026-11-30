@@ -64,7 +64,9 @@ func Spec(o Options) ([]byte, error) {
 		{"/dev/pts", "devpts", "devpts", []string{"nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"}},
 		{"/dev/shm", "tmpfs", "shm", []string{"nosuid", "noexec", "nodev", "mode=1777", "size=268435456"}},
 		{"/dev/mqueue", "mqueue", "mqueue", []string{"nosuid", "noexec", "nodev"}},
-		{"/sys", "none", "/sys", []string{"rbind", "nosuid", "noexec", "nodev", "ro"}},
+		// A fresh sysfs, not a bind of the host's: sysfs shows the network devices of the netns that mounted it.
+		{"/sys", "sysfs", "sysfs", []string{"nosuid", "noexec", "nodev", "ro"}},
+		{"/sys/fs/cgroup", "cgroup", "cgroup", []string{"nosuid", "noexec", "nodev", "relatime", "ro"}},
 		{"/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=268435456"}},
 		{"/var/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=67108864"}},
 		{"/run", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=755", "size=16777216"}},

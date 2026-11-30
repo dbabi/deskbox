@@ -68,6 +68,9 @@ func TestSpec(t *testing.T) {
 	for _, m := range s.Mounts {
 		dst[m.Destination] = m
 	}
+	if dst["/sys"].Type != "sysfs" {
+		t.Errorf("/sys is %+v, want a fresh sysfs", dst["/sys"])
+	}
 	if dst[SockMount].Source != "/s" || dst[GuestPath].Source != "/g" || dst["/home/desk"].Type != "tmpfs" {
 		t.Errorf("mounts %+v", dst)
 	}
