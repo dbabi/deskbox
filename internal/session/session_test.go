@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"deskbox/internal/egress"
 	"deskbox/internal/fakert"
 	"deskbox/internal/proto"
 )
@@ -167,7 +168,7 @@ func TestPolicyAndCredentials(t *testing.T) {
 	if id, ok := m.Whose(tok); !ok || id != s.ID {
 		t.Fatalf("token %q -> %q %v", tok, id, ok)
 	}
-	ev, _ := m.Events(s.ID)
+	ev, _, _ := m.Events(s.ID)
 	if len(ev) != 2 || !ev[0].Allowed || ev[0].Injected != "Authorization" || ev[1].Allowed || ev[1].Host != "other.test" {
 		t.Fatalf("events %+v", ev)
 	}
@@ -192,6 +193,34 @@ func TestPolicyAndCredentials(t *testing.T) {
 	m.Delete(s.ID)
 	if _, ok := m.Whose(tok2); ok {
 		t.Fatal("credential live after delete")
+	}
+}
+
+func TestEventCap(t *testing.T) {
+	m, _ := newManager(t, 0, nil)
+	s, _, err := m.Create(context.Background(), Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logPorts := func(from, to int) {
+		for i := from; i < to; i++ {
+			s.logEvent(egress.Event{Port: uint16(i)})
+		}
+	}
+	logPorts(0, maxEvents)
+	if ev, dropped, _ := m.Events(s.ID); len(ev) != maxEvents || dropped != 0 {
+		t.Fatalf("at the cap: %d events, %d dropped", len(ev), dropped)
+	}
+	logPorts(maxEvents, maxEvents+5)
+	ev, dropped, err := m.Events(s.ID)
+	if err != nil || len(ev) != maxEvents || dropped != 5 {
+		t.Fatalf("past the cap: %d events, %d dropped, %v", len(ev), dropped, err)
+	}
+	if ev[0].Port != 5 || ev[len(ev)-1].Port != maxEvents+4 || ev[0].Generation != 1 { // the oldest go first
+		t.Fatalf("kept %+v .. %+v", ev[0], ev[len(ev)-1])
+	}
+	if _, _, err := m.Events("s-nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown session: %v", err)
 	}
 }
 

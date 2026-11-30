@@ -3,25 +3,30 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"deskbox/internal/egress"
 	"deskbox/internal/fakert"
 	"deskbox/internal/session"
 	"deskbox/internal/standin"
 )
 
-func setup(t *testing.T, allowExec bool) *httptest.Server {
+func setup(t *testing.T, allowExec bool) (*httptest.Server, *fakert.Runtime) {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "deskbox-api-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	m, err := session.New(session.Config{Runtime: fakert.New(), Rootfs: "/r", GuestBin: "/g", StateDir: dir,
+	f := fakert.New()
+	m, err := session.New(session.Config{Runtime: f, Rootfs: "/r", GuestBin: "/g", StateDir: dir,
 		MaxSessions: 2, ReadyWait: 5 * time.Second, AllowExec: allowExec})
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +34,7 @@ func setup(t *testing.T, allowExec bool) *httptest.Server {
 	t.Cleanup(m.Close)
 	srv := httptest.NewServer((&Server{M: m, S: standin.New(m.Whose)}).Handler())
 	t.Cleanup(srv.Close)
-	return srv
+	return srv, f
 }
 
 func call(t *testing.T, srv *httptest.Server, method, path, body string, out any) int {
@@ -47,7 +52,7 @@ func call(t *testing.T, srv *httptest.Server, method, path, body string, out any
 }
 
 func TestFlow(t *testing.T) {
-	srv := setup(t, false)
+	srv, _ := setup(t, false)
 	var created struct {
 		Session session.Info
 		Timing  session.Timing
@@ -99,7 +104,7 @@ func TestFlow(t *testing.T) {
 }
 
 func TestLimitAndExec(t *testing.T) {
-	srv := setup(t, true)
+	srv, _ := setup(t, true)
 	var created struct{ Session session.Info }
 	call(t, srv, "POST", "/v1/sessions", `{}`, &created)
 	call(t, srv, "POST", "/v1/sessions", `{}`, nil)
@@ -112,5 +117,86 @@ func TestLimitAndExec(t *testing.T) {
 	}
 	if c := call(t, srv, "POST", "/v1/sessions/"+created.Session.ID+"/exec", `{"argv":["echo","hi"]}`, &out); c != 200 || out.Output == "" {
 		t.Fatalf("exec %d %+v", c, out)
+	}
+}
+
+func TestEgressExport(t *testing.T) {
+	srv, f := setup(t, false)
+	var cr struct{ Session session.Info }
+	if c := call(t, srv, "POST", "/v1/sessions", `{"allow":["app.test"]}`, &cr); c != 201 {
+		t.Fatalf("create %d", c)
+	}
+	id := cr.Session.ID
+	// One event from each sandbox generation. Off-list names: the proxy refuses them before any lookup.
+	f.Get(t, cr.Session.Sandbox, "http://other.test/")
+	if c := call(t, srv, "POST", "/v1/sessions/"+id+"/reset", "", &cr); c != 200 {
+		t.Fatalf("reset %d", c)
+	}
+	f.Get(t, cr.Session.Sandbox, "http://other.test:8080/")
+
+	get := func(query string) (*http.Response, []byte) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/v1/sessions/" + id + "/egress" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp, b
+	}
+	resp, body := get("?format=jsonl")
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/x-ndjson" || resp.Header.Get(DroppedHeader) != "0" {
+		t.Fatalf("jsonl %d %v", resp.StatusCode, resp.Header)
+	}
+	lines := strings.Split(string(body), "\n")
+	if len(lines) != 3 || lines[2] != "" {
+		t.Fatalf("want 2 lines, each ending in a newline: %q", body)
+	}
+	var got []session.Event
+	for _, l := range lines[:2] {
+		var e session.Event
+		if err := json.Unmarshal([]byte(l), &e); err != nil { // exactly one JSON value per line
+			t.Fatalf("line %q: %v", l, err)
+		}
+		if !strings.Contains(l, `"generation":`) {
+			t.Fatalf("line %q has no generation", l)
+		}
+		got = append(got, e)
+	}
+	if got[0].Generation != 1 || got[0].Port != 80 || got[1].Generation != 2 || got[1].Port != 8080 ||
+		got[1].Host != "other.test" || got[1].Allowed || got[1].Reason != egress.NotAllowed {
+		t.Fatalf("events %+v", got)
+	}
+
+	// The default stays one JSON object, with the same events and the same header.
+	for _, q := range []string{"", "?format=json"} {
+		resp, body := get(q)
+		var j struct{ Events []session.Event }
+		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/json" || resp.Header.Get(DroppedHeader) != "0" ||
+			json.Unmarshal(body, &j) != nil || !reflect.DeepEqual(j.Events, got) {
+			t.Fatalf("%q: %d %v %s", q, resp.StatusCode, resp.Header, body)
+		}
+	}
+	if resp, _ := get("?format=xml"); resp.StatusCode != 400 {
+		t.Fatalf("unknown format %d", resp.StatusCode)
+	}
+	if c := call(t, srv, "GET", "/v1/sessions/s-nope/egress?format=jsonl", "", nil); c != 404 {
+		t.Fatalf("unknown session %d", c)
+	}
+
+	// Past the 1000-event cap the log keeps the newest events, and the header says how many it dropped.
+	for i := 0; i < 1000; i++ {
+		f.Get(t, cr.Session.Sandbox, "http://other.test/")
+	}
+	for _, q := range []string{"?format=jsonl", ""} {
+		if resp, _ := get(q); resp.Header.Get(DroppedHeader) != "2" {
+			t.Fatalf("%q: dropped %q, want 2", q, resp.Header.Get(DroppedHeader))
+		}
+	}
+	if _, body := get("?format=jsonl"); bytes.Count(body, []byte("\n")) != 1000 {
+		t.Fatalf("past the cap: %d lines", bytes.Count(body, []byte("\n")))
 	}
 }

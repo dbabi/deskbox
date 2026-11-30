@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"deskbox/internal/proto"
@@ -22,6 +23,10 @@ type Server struct {
 }
 
 const maxBody = 1 << 20
+
+// DroppedHeader is on both formats of a session's egress log: how many of its oldest events the per-session cap
+// (1000) has dropped. A header, because a JSON Lines body has no place for anything but events.
+const DroppedHeader = "Deskbox-Egress-Dropped"
 
 // Handler is the API's routes.
 func (s *Server) Handler() http.Handler {
@@ -51,14 +56,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sessions/{id}/actions", s.act)
 	mux.HandleFunc("GET /v1/sessions/{id}/screenshot", s.screenshot)
 	mux.HandleFunc("POST /v1/sessions/{id}/reset", s.reset)
-	mux.HandleFunc("GET /v1/sessions/{id}/egress", func(w http.ResponseWriter, r *http.Request) {
-		ev, err := s.M.Events(r.PathValue("id"))
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		reply(w, 200, map[string]any{"events": ev})
-	})
+	mux.HandleFunc("GET /v1/sessions/{id}/egress", s.egress)
 	mux.HandleFunc("GET /v1/sessions/{id}/standin", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.M.Info(id); err != nil {
@@ -159,6 +157,33 @@ func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
 	}
 	in, _ := s.M.Info(r.PathValue("id"))
 	reply(w, 200, map[string]any{"session": in, "timing": tm})
+}
+
+// egress is a session's egress log: one JSON object by default, or with ?format=jsonl JSON Lines, one event per line,
+// which an audit file can append and a reader can stream.
+func (s *Server) egress(w http.ResponseWriter, r *http.Request) {
+	format := r.URL.Query().Get("format")
+	if format != "" && format != "json" && format != "jsonl" {
+		reply(w, http.StatusBadRequest, map[string]string{"error": "format must be json or jsonl"})
+		return
+	}
+	ev, dropped, err := s.M.Events(r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set(DroppedHeader, strconv.Itoa(dropped))
+	if format != "jsonl" {
+		reply(w, 200, map[string]any{"events": ev})
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	enc := json.NewEncoder(w) // Encode ends each event with a newline and escapes any inside it
+	for _, e := range ev {
+		if enc.Encode(e) != nil {
+			return // the client went away
+		}
+	}
 }
 
 func (s *Server) exec(w http.ResponseWriter, r *http.Request) {

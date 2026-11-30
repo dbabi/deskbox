@@ -1,8 +1,12 @@
 package client
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
@@ -21,7 +25,8 @@ func TestClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	m, err := session.New(session.Config{Runtime: fakert.New(), Rootfs: "/r", GuestBin: "/g", StateDir: dir,
+	f := fakert.New()
+	m, err := session.New(session.Config{Runtime: f, Rootfs: "/r", GuestBin: "/g", StateDir: dir,
 		PoolSize: 1, MaxSessions: 2, ReadyWait: 5 * time.Second, AllowExec: true})
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +64,17 @@ func TestClient(t *testing.T) {
 	if _, err := c.Egress(ctx, cr.Session.ID); err != nil {
 		t.Fatal(err)
 	}
+	f.Get(t, rs.Session.Sandbox, "http://other.test/") // off the (empty) allowlist: refused before any lookup
+	lines, dropped, err := c.EgressJSONL(ctx, cr.Session.ID)
+	var e session.Event
+	if err != nil || dropped != 0 || json.Unmarshal(bytes.TrimSuffix(lines, []byte("\n")), &e) != nil ||
+		e.Host != "other.test" || e.Allowed || e.Generation != 2 {
+		t.Fatalf("jsonl %q dropped %d %v", lines, dropped, err)
+	}
+	var nf *Error
+	if _, _, err := c.EgressJSONL(ctx, "s-nope"); !errors.As(err, &nf) || nf.Code != 404 {
+		t.Fatalf("jsonl of an unknown session: %v", err)
+	}
 	if _, err := c.Standin(ctx, cr.Session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -70,5 +86,15 @@ func TestClient(t *testing.T) {
 	}
 	if err := New(srv.URL).WaitWarm(ctx, 99, 100*time.Millisecond); err == nil {
 		t.Fatal("WaitWarm: want timeout")
+	}
+}
+
+func TestEgressJSONLNeedsDroppedCount(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, `{"host":"a.test","generation":1}`) // a log that does not say whether it is whole
+	}))
+	defer srv.Close()
+	if _, _, err := New(srv.URL).EgressJSONL(context.Background(), "s-1"); err == nil {
+		t.Fatal("want an error without the dropped header")
 	}
 }

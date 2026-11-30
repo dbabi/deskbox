@@ -60,9 +60,14 @@ POST   /v1/sessions                 {"allow":["app.deskbox.test"], "credentials"
 POST   /v1/sessions/{id}/actions    {"action":"left_click","coordinate":[400,314]}   {"action":"type","text":"hi"}   {"action":"screenshot"}
 GET    /v1/sessions/{id}/screenshot image/png
 POST   /v1/sessions/{id}/reset      fresh sandbox, fresh credential, same session id
-GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header
+GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header, generation
+                                    ?format=jsonl: the same as JSON Lines (application/x-ndjson), one event per line
 DELETE /v1/sessions/{id}
 ```
+
+The egress log keeps a session's last 1000 decisions, across resets, each tagged with the sandbox generation it came
+from. Both formats carry a `Deskbox-Egress-Dropped` header: how many older decisions the cap has dropped, so `0`
+means the log is whole.
 
 Allow entries are `host`, `*.suffix` or either with `:port` (no port means 80 and 443). The proxy checks the entry
 before it looks anything up, refuses a name whose answers include a non-public address, and dials only the addresses

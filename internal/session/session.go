@@ -83,13 +83,14 @@ type Session struct {
 	Spec    Spec
 	Created time.Time
 
-	mu     sync.Mutex
-	sb     *sandbox
-	gen    int
-	token  string
-	policy atomic.Pointer[egress.Policy]
-	events []Event
-	resets int
+	mu      sync.Mutex
+	sb      *sandbox
+	gen     int
+	token   string
+	policy  atomic.Pointer[egress.Policy]
+	events  []Event
+	dropped int // events the cap has pushed out of events, so a reader knows the log is not whole
+	resets  int
 }
 
 // Event is one egress decision tagged with the sandbox generation it came from.
@@ -662,15 +663,16 @@ func (m *Manager) Delete(id string) error {
 	return nil
 }
 
-// Events is session id's egress log.
-func (m *Manager) Events(id string) ([]Event, error) {
+// Events is session id's egress log, oldest first, and how many older events the cap has dropped. Both come from
+// one snapshot, so the count matches the events returned.
+func (m *Manager) Events(id string) ([]Event, int, error) {
 	s, err := m.get(id)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]Event(nil), s.events...), nil
+	return append([]Event(nil), s.events...), s.dropped, nil
 }
 
 func (s *Session) logEvent(e egress.Event) {
@@ -678,6 +680,7 @@ func (s *Session) logEvent(e egress.Event) {
 	defer s.mu.Unlock()
 	if len(s.events) >= maxEvents {
 		s.events = s.events[1:]
+		s.dropped++
 	}
 	s.events = append(s.events, Event{Event: e, Generation: s.gen})
 }
