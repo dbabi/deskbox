@@ -3,7 +3,8 @@
 // Command deskbox-guest is PID 1 inside a deskbox sandbox. It starts Xvfb and the browser, forwards the browser's
 // proxy port to the host's egress socket, and runs the host's computer-use actions on the X display. It runs as the
 // unprivileged session user with no capabilities; the host is its only peer. It opens pages over the browser's
-// DevTools pipe, a pair of anonymous pipes only it and the browser hold.
+// DevTools pipe: two anonymous pipes with no network address, which other processes of the session user can still
+// reach through /proc (see internal/cdp).
 package main
 
 import (
@@ -32,6 +33,10 @@ const (
 	egressSock = "/run/deskbox/egress.sock"
 	proxyAddr  = "127.0.0.1:3128"
 	display    = ":0"
+	// startURL is not about:blank: chromium focuses the address bar when it starts there, and a DevTools navigation
+	// leaves focus where it is, so an agent's first keys would land in the address bar. From data:, the page has focus
+	// and keeps it across DevTools navigations.
+	startURL = "data:,"
 )
 
 var start = time.Now()
@@ -39,7 +44,7 @@ var start = time.Now()
 func main() {
 	w := flag.Int("width", 1280, "screen width")
 	h := flag.Int("height", 800, "screen height")
-	url := flag.String("url", "about:blank", "page the browser opens")
+	url := flag.String("url", startURL, "page the browser opens")
 	browserBin := flag.String("browser", "/usr/bin/chromium", "browser binary")
 	flag.Parse()
 	log.SetPrefix("deskbox-guest: ")

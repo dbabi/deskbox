@@ -35,6 +35,8 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 	id := cr.Session.ID
 	defer c.Delete(ctx, id)
 	r.add("create session", true, cr)
+	// If the guest's DevTools pipe never worked, navigate would quietly type every URL; this makes that a failure.
+	r.add("create opened the page over DevTools, not the keyboard", cr.Timing.DevTools, cr.Timing)
 
 	var rec standin.Record
 	loaded := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits >= 1 })
@@ -58,9 +60,18 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 		return err
 	}
 
+	// No click first: an agent may type straight away, so after create the page, not the address bar, must have the
+	// keyboard. The stand-in page's text box has autofocus.
+	if _, err := c.Act(ctx, id, proto.Action{Action: "type", Text: "hi"}); err != nil {
+		return err
+	}
+	early := poll(5*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.Typed == "hi" })
+	r.add("typing right after create, with no click, reached the page", early, map[string]any{"page_saw": rec.Typed})
+
 	steps := []proto.Action{
 		{Action: "mouse_move", Coordinate: []int{640, 600}},
 		{Action: "left_click", Coordinate: inputBox},
+		{Action: "key", Text: "ctrl+a"}, // replace the text typed above
 		{Action: "type", Text: typed},
 	}
 	var ms []float64
@@ -113,6 +124,7 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 		return err
 	}
 	r.add("reset", rs.Session.Generation == 2 && rs.Session.Sandbox != cr.Session.Sandbox, rs)
+	r.add("reset opened the page over DevTools, not the keyboard", rs.Timing.DevTools, rs.Timing)
 	fresh := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits > before.FirstVisits })
 	r.add("after reset the page sees a first visit (cookie jar is empty)", fresh, map[string]any{"before": before, "after": rec})
 	time.Sleep(500 * time.Millisecond)

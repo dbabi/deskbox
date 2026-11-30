@@ -39,12 +39,14 @@ type Request struct {
 	Action Action `json:"action"`
 }
 
-// Response is the guest's answer to the Request with the same ID. Image is a PNG for screenshot.
+// Response is the guest's answer to the Request with the same ID. Image is a PNG for screenshot. DevTools says a
+// navigate went over the browser's DevTools pipe, not the keyboard: evidence for tests, not something to trust.
 type Response struct {
-	ID     uint64 `json:"id"`
-	Error  string `json:"error,omitempty"`
-	Image  []byte `json:"image,omitempty"`
-	Cursor []int  `json:"cursor,omitempty"`
+	ID       uint64 `json:"id"`
+	Error    string `json:"error,omitempty"`
+	Image    []byte `json:"image,omitempty"`
+	Cursor   []int  `json:"cursor,omitempty"`
+	DevTools bool   `json:"devtools,omitempty"`
 }
 
 // Hello is the guest's first message, sent once the browser window is mapped.

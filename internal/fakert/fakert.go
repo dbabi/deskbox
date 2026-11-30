@@ -72,6 +72,7 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 				f.Mu.Lock()
 				f.Navs[id] = append(f.Navs[id], req.Action.URL)
 				f.Mu.Unlock()
+				resp.DevTools = true // as deskbox-guest answers when the browser took the URL over DevTools
 			case "bad":
 				resp.Error = "unknown action"
 			}

@@ -50,7 +50,7 @@ func TestColdCreateActDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tm.Warm || tm.TotalMS <= 0 {
+	if tm.Warm || tm.TotalMS <= 0 || !tm.DevTools {
 		t.Errorf("timing %+v", tm)
 	}
 	in, _ := m.Info(s.ID)
@@ -85,12 +85,13 @@ func TestColdCreateActDelete(t *testing.T) {
 func TestWarmPoolAndReset(t *testing.T) {
 	m, f := newManager(t, 1, nil)
 	waitPool(t, m, 1)
-	s, tm, err := m.Create(context.Background(), Spec{})
+	s, tm, err := m.Create(context.Background(), Spec{URL: "http://app.test/"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !tm.Warm {
-		t.Errorf("create not warm: %+v", tm)
+	// DevTools passes on what the guest said about the navigate that opened the URL.
+	if !tm.Warm || !tm.DevTools {
+		t.Errorf("create not warm, or not over devtools: %+v", tm)
 	}
 	before, _ := m.Info(s.ID)
 	waitPool(t, m, 1)
@@ -98,8 +99,8 @@ func TestWarmPoolAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rt.Warm {
-		t.Errorf("reset not warm: %+v", rt)
+	if !rt.Warm || !rt.DevTools {
+		t.Errorf("reset not warm, or not over devtools: %+v", rt)
 	}
 	after, _ := m.Info(s.ID)
 	if after.Sandbox == before.Sandbox || after.Generation != before.Generation+1 || after.Resets != 1 {

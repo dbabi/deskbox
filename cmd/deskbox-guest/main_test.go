@@ -15,7 +15,7 @@ import (
 )
 
 func TestBrowserArgs(t *testing.T) {
-	args := browserArgs(1280, 800, "about:blank")
+	args := browserArgs(1280, 800, startURL)
 	pipe := false
 	for _, a := range args {
 		if a == "--remote-debugging-pipe" {
@@ -29,7 +29,7 @@ func TestBrowserArgs(t *testing.T) {
 	if !pipe {
 		t.Error("browser gets no --remote-debugging-pipe")
 	}
-	if args[len(args)-1] != "about:blank" {
+	if args[len(args)-1] != startURL {
 		t.Errorf("the url is not the last argument: %v", args)
 	}
 }

@@ -90,7 +90,7 @@ func Run(d Desktop, a proto.Action, sleep func(time.Duration)) (resp proto.Respo
 	case "wait":
 		sleep(duration(a.Duration))
 	case "navigate":
-		err = navigate(d, a.URL, sleep)
+		resp.DevTools, err = navigate(d, a.URL, sleep)
 	default:
 		err = fmt.Errorf("unknown action %q", a.Action)
 	}
@@ -251,23 +251,23 @@ func scroll(d Desktop, a proto.Action) error {
 	return withMods(d, a.Text, func() error { return d.Click(b, n) })
 }
 
-// navigate opens u in the browser. A web URL goes over the Browser channel when the Desktop has one; anything else,
-// and a web URL the browser did not take, is typed into the address bar.
-func navigate(d Desktop, u string, sleep func(time.Duration)) error {
+// navigate opens u in the browser and says whether it went over the Browser channel. A web URL goes over it when the
+// Desktop has one; anything else, and a web URL the browser did not take, is typed into the address bar.
+func navigate(d Desktop, u string, sleep func(time.Duration)) (devtools bool, err error) {
 	if u == "" || strings.ContainsAny(u, "\n\r") {
-		return fmt.Errorf("navigate needs a one-line url")
+		return false, fmt.Errorf("navigate needs a one-line url")
 	}
 	if b, ok := d.(Browser); ok && webURL(u) && b.Navigate(u) == nil {
-		return nil
+		return true, nil
 	}
 	if err := d.Chord([]uint32{keys.ControlL, 'l'}); err != nil {
-		return err
+		return false, err
 	}
 	sleep(NavigateFocus) // let the omnibox take focus
 	if err := d.Type(u, TypeDelay); err != nil {
-		return err
+		return false, err
 	}
-	return d.Chord([]uint32{keys.Return})
+	return false, d.Chord([]uint32{keys.Return})
 }
 
 // webURL is whether s is an absolute http or https URL. Only those skip the address bar: what anything else means (a

@@ -1,13 +1,15 @@
 // Package cdp is a minimal Chrome DevTools Protocol client for the pipe chromium opens with --remote-debugging-pipe:
 // the browser reads commands on its fd 3 and writes answers and events on its fd 4, each message one JSON object and
 // a NUL byte. deskbox-guest uses it to open pages without typing into the address bar. A pipe, unlike
-// --remote-debugging-port, has no address: only the process holding the other end can speak to the browser.
+// --remote-debugging-port, has no network address, so no page can connect to it. It is not private inside the
+// sandbox: any process of the session user can open both pipes through /proc/<pid>/fd, send the browser any command
+// and forge answers to the guest. That user already controls the browser and the guest, and the host trusts neither.
 //
-// The browser renders untrusted pages without its own sandbox, so the client treats everything on the pipe as
-// untrusted. A message over MaxMsg is read to its end and dropped, anything that is not an answer to an open call is
-// dropped, an answer must come from the session it was asked on, every call has a deadline, and the client enables
-// no domains, so the browser has no event stream to send. Only a read or write error ends the client: callers then
-// drive the browser another way.
+// The browser renders untrusted pages without its own sandbox, and other processes can write to the pipe, so the
+// client treats everything on it as untrusted. A message over MaxMsg is read to its end and dropped, anything that is
+// not an answer to an open call is dropped, an answer must come from the session it was asked on, every call has a
+// deadline, and the client enables no domains, so the browser has no event stream to send. Only a read or write error
+// ends the client: callers then drive the browser another way.
 package cdp
 
 import (

@@ -61,13 +61,16 @@ func TestActions(t *testing.T) {
 		{proto.Action{Action: "navigate", URL: "http://a.test/"}, `chord [0xffe3 0x6c]|type "http://a.test/"|chord [0xff0d]|slept 100ms`},
 	}
 	for _, c := range cases {
-		f, _, err := run(t, c.a)
+		f, r, err := run(t, c.a)
 		if err != nil {
 			t.Errorf("%s: %v", c.a.Action, err)
 			continue
 		}
 		if got := strings.Join(f.log, "|"); got != c.want {
 			t.Errorf("%+v:\n got %s\nwant %s", c.a, got, c.want)
+		}
+		if r.DevTools {
+			t.Errorf("%+v: answer says devtools on a desktop without a browser channel", c.a)
 		}
 	}
 }
@@ -105,7 +108,7 @@ func TestNavigateDevTools(t *testing.T) {
 	for _, c := range cases {
 		f := &fake{}
 		var slept time.Duration
-		_, err := Run(browser{f, c.err}, proto.Action{Action: "navigate", URL: c.url}, func(d time.Duration) { slept += d })
+		resp, err := Run(browser{f, c.err}, proto.Action{Action: "navigate", URL: c.url}, func(d time.Duration) { slept += d })
 		if err != nil {
 			t.Errorf("%q: %v", c.url, err)
 			continue
@@ -115,6 +118,10 @@ func TestNavigateDevTools(t *testing.T) {
 		}
 		if got := strings.Join(f.log, "|"); got != c.want {
 			t.Errorf("%q:\n got %s\nwant %s", c.url, got, c.want)
+		}
+		// The answer says DevTools exactly when nothing was typed: the host's evidence of which path ran.
+		if typed := strings.Contains(c.want, "type "); resp.DevTools == typed {
+			t.Errorf("%q: answer says devtools %v", c.url, resp.DevTools)
 		}
 	}
 	// A URL the action refuses never reaches the browser.
