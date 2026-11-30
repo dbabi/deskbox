@@ -256,3 +256,27 @@ deskboxd can't map show up as it), and a path holding anything but a dead socket
 Loopback TCP stays the default and unauthenticated for local use, and non-loopback TCP stays refused (10);
 `--listen=` turns TCP off when only authenticated callers should reach the API. All allowed callers are equally
 trusted: there is no per-session owner.
+
+## 19. `deskbox agent` runs the computer-use loop on the host, over plain HTTP
+
+`deskbox agent` runs Anthropic's computer-use loop from the Mac, so neither deskboxd nor the sandbox ever sees the model
+or its key. The key comes only from `ANTHROPIC_API_KEY` and goes only in the `X-Api-Key` header of Messages API
+requests, with redirects off. Without the key, the agent refuses before it creates a session. The loop uses plain
+`net/http` rather than the Go SDK, so it adds no dependency to the module. It retries the way the SDKs do.
+
+Claude Opus 5.5 takes computer use only as the `computer_toolset_20260801` toolset. There, the action is the tool_use
+block's name and the input carries the rest of the fields under the names `proto.Action` already uses. So the agent sets
+`action` from the name and passes the input through, and decision 7 still holds. `key`'s `repeat` becomes repeated
+chords. Zoom is withheld because the guest can't produce zoomed images. A call the guest wouldn't run as asked gets
+`is_error`, not `OK`: a wait over the guest's 10 s, or a drag with modifier keys.
+
+Screenshots go at the screen's own 1280x800, which is inside the model's image limits, so coordinates need no scaling.
+Every screenshot is checked against those limits, and a bigger screen is refused rather than scaled. A batch that
+doesn't end with a screenshot gets one on its last result, which saves a round trip per step. Claude's replies go back
+unchanged and the history is never pruned, because Opus 5.5's thinking blocks are only valid in the unedited
+conversation.
+
+A run's result is measured, not claimed. `agent.json` keeps what the stand-in page received, read before the session is
+deleted, because `end_turn` only says that Claude stopped. A session the agent creates is not shown to Claude until the
+stand-in has served the page and the text box is painted (`demo`'s check). Each run needs an empty `--out`, so its
+evidence is never mixed with another run's.

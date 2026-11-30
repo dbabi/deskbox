@@ -41,6 +41,11 @@ gVisor with the caps off and on shows no measurable cost from them, so its slowe
   group only as a supplementary one were served; a uid outside the group failed at connect(2), and with the socket
   chmod 0666 by hand it got 403 and one log line per request, `OPTIONS *` included (`results/api-socket.txt`).
 - Reset swaps in a warm sandbox and revokes the old credential.
+- `deskbox agent --task ...` runs Claude's computer-use loop from the Mac (Claude Opus 5.5, the
+  `computer_toolset_20260801` toolset) against a new session on the stand-in app, or `--session <id>`: screenshot,
+  model, actions, repeat. The key comes from `ANTHROPIC_API_KEY` and goes only to Anthropic's API, never to deskboxd.
+  `agent.json` in `--out` keeps each step, its screenshots and what the stand-in page received. Tested against a fake
+  Messages API and the real API handler on a fake runtime; it has not run against the real API yet.
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
   runs each for 30 s on every pull request and weekly (`.github/workflows/fuzz.yml`).
@@ -55,7 +60,8 @@ gVisor with the caps off and on shows no measurable cost from them, so its slowe
    on), boot once, snapshot after the browser is up, restore per session. Expected win: reset as a memory-snapshot
    restore, and clones sharing the snapshot's pages copy-on-write.
 2. HTTPS credential injection: per-session CA in the sandbox's NSS store, TLS interception only for credential hosts.
-3. A real Claude computer-use loop against the API (owner's step: needs a real key).
+3. Run `deskbox agent` with a real key (owner's step, #10). The loop is built (`DECISIONS.md` 19); the run's
+   `agent.json` and screenshots go in `results/agent/`, with the steps in #21.
 4. Video capture (ffmpeg x11grab in the guest, or frames from GetImage).
 5. Density beyond 6 sessions; per-session CPU caps.
 6. Keep the fuzz corpus between the weekly runs, so the search goes deeper over time; today each run starts from the

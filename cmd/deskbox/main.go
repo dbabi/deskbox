@@ -1,6 +1,8 @@
 // Command deskbox drives a deskboxd from outside the VM. "demo" is the scripted computer-use driver (no model): it
 // opens a page, clicks, types, takes screenshots, hits the egress policy and resets. "verify" runs the isolation
-// checks (deskboxd needs --allow-exec). "bench" times session start and reset. Each writes its evidence to --out.
+// checks (deskboxd needs --allow-exec). "bench" times session start and reset. "agent" runs Claude's computer use
+// loop on a session; the key comes from ANTHROPIC_API_KEY on this host and goes only to Anthropic's API, never to
+// deskboxd or the sandbox. Each writes its evidence to --out.
 package main
 
 import (
@@ -10,7 +12,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"deskbox/internal/client"
@@ -18,7 +22,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: deskbox demo|verify|bench [flags]")
+		fmt.Fprintln(os.Stderr, "usage: deskbox demo|verify|bench|agent [flags]")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
@@ -27,6 +31,9 @@ func main() {
 	n := fs.Int("n", 10, "bench: runs per measurement")
 	direct := fs.String("direct", "", "verify: an IP:port on the VM the sandbox must not reach directly")
 	label := fs.String("label", "", "bench: label for this configuration")
+	task := fs.String("task", "", "agent: what Claude should do in the session")
+	sess := fs.String("session", "", "agent: drive this session instead of creating one")
+	maxSteps := fs.Int("max-steps", 30, "agent: most model calls before it stops")
 	fs.Parse(os.Args[2:])
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
@@ -41,6 +48,12 @@ func main() {
 		err = verify(ctx, c, *out, *direct)
 	case "bench":
 		err = bench(ctx, c, *out, *n, *label)
+	case "agent":
+		// A run lasts minutes. Ctrl-C ends it but lets it delete the session it created; a second one exits at once.
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		context.AfterFunc(ctx, stop)
+		err = agent(ctx, c, *out, agentRun{Task: *task, Session: *sess, MaxSteps: *maxSteps,
+			Model: os.Getenv("DESKBOX_MODEL"), Key: os.Getenv("ANTHROPIC_API_KEY")})
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
