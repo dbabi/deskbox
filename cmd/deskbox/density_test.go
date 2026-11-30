@@ -96,7 +96,8 @@ func (f *fakeDeskboxd) probe(context.Context) (vmProbe, error) {
 	fmt.Fprintf(&b, "daemon - cmdline deskboxd --runtime fake --pool 0\nmem - MemTotal %d\nmem - MemAvailable %d\n",
 		1000<<10, (900-f.perSandbox*n)<<10)
 	for _, sb := range f.live {
-		fmt.Fprintf(&b, "cg %s memory.current %d\ncg %s cpu.max max 100000\nproc %s pid 1\n", sb, 100<<20, sb, sb)
+		fmt.Fprintf(&b, "cg %s memory.current %d\ncg %s cpu.max max 100000\nproc %s pid 1\nmm %s pid 1\n", sb, 100<<20, sb,
+			sb, sb)
 		fmt.Fprintf(&b, "smaps %s Rss %d\nsmaps %s Pss %d\nsmaps %s Pss_File %d\n", sb, 200<<10, sb, (40+120/n)<<10, sb, (120/n)<<10)
 	}
 	return parseProbe([]byte(b.String()))
@@ -163,7 +164,8 @@ func TestDensityStopsAtMemoryFloor(t *testing.T) {
 			t.Errorf("step %d: %+v %+v", n, st, st.New)
 		}
 		if len(st.Sandboxes) != n || st.Sandboxes[0].Session != "s-1" || st.Sandboxes[n-1].Sandbox != fmt.Sprintf("dbx-%d", n) ||
-			st.Sandboxes[0].MemoryCurrent != 100<<20 || st.Sandboxes[0].CPUMax != "max 100000" || st.Sandboxes[0].Procs != 1 {
+			st.Sandboxes[0].MemoryCurrent != 100<<20 || st.Sandboxes[0].CPUMax != "max 100000" || st.Sandboxes[0].Procs != 1 ||
+			st.Sandboxes[0].AddressSpaces != 1 {
 			t.Errorf("step %d sandboxes %+v", n, st.Sandboxes)
 		}
 	}
@@ -317,9 +319,12 @@ cg dbx-1 memory.stat.kernel 123
 cg dbx-1 cpu.max 100000 100000
 cg dbx-1 cpu.stat.nr_throttled 3
 proc dbx-1 pid 7
+mm dbx-1 pid 7
 smaps dbx-1 Rss 10
 smaps dbx-1 Pss 4
+proc dbx-1 pid 9
 proc dbx-1 pid 8
+mm dbx-1 pid 8
 smaps dbx-1 Rss 20
 smaps dbx-1 Pss 6
 smaps dbx-1 Pss_Shmem 6
@@ -334,7 +339,7 @@ short line
 		t.Fatalf("%+v", p)
 	}
 	want := sandboxMem{Sandbox: "dbx-1", MemoryCurrent: 8192, Anon: 4096, CPUMax: "100000 100000", NrThrottled: 3,
-		Procs: 2, Rss: 30 << 10, Pss: 10 << 10, PssShmem: 6 << 10}
+		Procs: 3, AddressSpaces: 2, Rss: 30 << 10, Pss: 10 << 10, PssShmem: 6 << 10}
 	if got := *p.Sandboxes["dbx-1"]; got != want {
 		t.Errorf("sandbox\n got %+v\nwant %+v", got, want)
 	}
@@ -410,6 +415,10 @@ func TestProbeScript(t *testing.T) {
 	write("proc/100/smaps_rollup", smaps(1000, 600))
 	write("proc/101/smaps_rollup", smaps(2000, 800))
 	write("proc/102/smaps_rollup", smaps(3000, 1000))
+	// 101 is on 100's address space, as a gVisor stub thread is, so only 100's numbers count for it; 102 has its own.
+	write("proc/100/mm", "space-1\n")
+	write("proc/101/mm", "space-1\n")
+	write("proc/102/mm", "space-2\n")
 	write(cg+"dbx-b/memory.current", "4096\n")
 	write(cg+"dbx-b/cpu.max", "max 100000\n")
 	write(cg+"dbx-b/memory.stat", "anon 4096\n")
@@ -434,7 +443,7 @@ func TestProbeScript(t *testing.T) {
 	}
 	a := sandboxMem{Sandbox: "dbx-a", MemoryCurrent: 212602880, MemoryPeak: 300003328, Anon: 150000000, File: 50000000,
 		Shmem: 40000000, CPUMax: "150000 100000", CPUUsageUsec: 2500000, NrThrottled: 12, ThrottledUsec: 380000,
-		Procs: 3, Rss: 6000 << 10, Pss: 2400 << 10, PssAnon: 1200 << 10, PssFile: 1200 << 10}
+		Procs: 3, AddressSpaces: 2, Rss: 4000 << 10, Pss: 1600 << 10, PssAnon: 800 << 10, PssFile: 800 << 10}
 	b := sandboxMem{Sandbox: "dbx-b", MemoryCurrent: 4096, Anon: 4096, CPUMax: "max 100000"}
 	if *p.Sandboxes["dbx-a"] != a || *p.Sandboxes["dbx-b"] != b {
 		t.Errorf("sandboxes\n got %+v\n     %+v\nwant %+v\n     %+v\n%s", *p.Sandboxes["dbx-a"], *p.Sandboxes["dbx-b"], a, b, out)

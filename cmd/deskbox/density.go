@@ -77,10 +77,11 @@ type vmMem struct {
 	AvailablePct float64 `json:"available_pct"`
 }
 
-// sandboxMem is one sandbox: its cgroup's memory and CPU files, and the smaps_rollup totals of its processes; memory
-// in bytes. Rss counts a page once for every process that maps it; Pss divides it between them. So a sandbox's Pss
-// falling as more sandboxes start is pages shared between sandboxes, such as the read-only rootfs's binaries and
-// libraries in the page cache. memory.current can't show that: the kernel charges a shared page to one cgroup only.
+// sandboxMem is one sandbox: its cgroup's memory and CPU files, and the smaps_rollup totals of its processes' address
+// spaces, each counted once; memory in bytes. Rss counts a page once for every address space that maps it; Pss divides
+// it between them. So a sandbox's Pss falling as more sandboxes start is pages shared between sandboxes, such as the
+// read-only rootfs's binaries and libraries in the page cache. memory.current can't show that: the kernel charges a
+// shared page to one cgroup only.
 type sandboxMem struct {
 	Sandbox       string `json:"sandbox"`
 	Session       string `json:"session,omitempty"`
@@ -94,6 +95,7 @@ type sandboxMem struct {
 	NrThrottled   int64  `json:"cpu_nr_throttled"` // periods the cap held the sandbox back
 	ThrottledUsec int64  `json:"cpu_throttled_usec"`
 	Procs         int    `json:"procs"`
+	AddressSpaces int    `json:"address_spaces"` // fewer than procs where processes share one, as gVisor's stubs do
 	Rss           int64  `json:"rss_bytes"`
 	Pss           int64  `json:"pss_bytes"`
 	PssAnon       int64  `json:"pss_anon_bytes"`
@@ -283,6 +285,9 @@ func parseProbe(b []byte) (vmProbe, error) {
 			continue
 		case kind == "proc":
 			p.sandbox(id).Procs++
+			continue
+		case kind == "mm":
+			p.sandbox(id).AddressSpaces++
 			continue
 		case kind == "cg" && key == "cpu.max":
 			p.sandbox(id).CPUMax = val
