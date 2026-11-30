@@ -313,6 +313,44 @@ func TestEventsAcrossReset(t *testing.T) {
 	}
 }
 
+// The manager's egress caps reach each sandbox's proxy, and its refusals reach the session's log. The byte budget is
+// the session's: a reset brings a fresh sandbox, not a fresh budget.
+func TestEgressCaps(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ok") }))
+	defer up.Close()
+	m, f := newManager(t, 0, map[string]string{"app.test": up.Listener.Addr().String()})
+	// Room for one small request with its connection's charge, and not for a second connection's charge.
+	m.cfg.EgressConns, m.cfg.EgressBytes = 2, 1000
+	s, _, err := m.Create(context.Background(), Spec{Allow: []string{"app.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	for i, want := range []int{200, 403} {
+		if code, _ := f.Get(t, in.Sandbox, "http://app.test/"); code != want {
+			t.Fatalf("request %d: %d, want %d", i+1, code, want)
+		}
+	}
+	if _, err := m.Reset(context.Background(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	in, _ = m.Info(s.ID)
+	if code, _ := f.Get(t, in.Sandbox, "http://app.test/"); code != 403 {
+		t.Fatalf("after a reset: %d, want the spent budget to hold", code)
+	}
+	ev, _, _ := m.Events(s.ID)
+	if len(ev) != 3 || !ev[0].Allowed || ev[1].Reason != egress.ByteLimit || ev[1].Generation != 1 ||
+		ev[2].Reason != egress.ByteLimit || ev[2].Generation != 2 {
+		t.Fatalf("events %+v", ev)
+	}
+	s.mu.Lock()
+	p := s.sb.proxy
+	s.mu.Unlock()
+	if p.MaxConns != 2 {
+		t.Fatalf("proxy conn cap %d", p.MaxConns)
+	}
+}
+
 func TestBadSpecs(t *testing.T) {
 	m, _ := newManager(t, 0, nil)
 	for _, sp := range []Spec{

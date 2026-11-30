@@ -1,0 +1,86 @@
+# runsc, warm pool, N=10 each: the same deskboxd (commit a6525bb) with the egress caps off and on, alternated
+# host load before: load averages: 18.26 21.01 22.01
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1 --egress-bytes 0 --egress-conns 0
+$ ./bin/deskbox bench --out results/runsc/caps-ab --n 10 --label pool1-caps-off-1
+2026/11/29 23:49:46 run 0: create 294.7ms (page 453ms) reset 307.9ms (page 570ms)
+2026/11/29 23:49:49 run 1: create 267.9ms (page 373ms) reset 369.7ms (page 581ms)
+2026/11/29 23:49:52 run 2: create 278.6ms (page 333ms) reset 355.4ms (page 566ms)
+2026/11/29 23:49:56 run 3: create 305.0ms (page 408ms) reset 365.5ms (page 573ms)
+2026/11/29 23:49:59 run 4: create 286.3ms (page 338ms) reset 384.9ms (page 541ms)
+2026/11/29 23:50:02 run 5: create 268.4ms (page 373ms) reset 359.7ms (page 568ms)
+2026/11/29 23:50:05 run 6: create 267.0ms (page 371ms) reset 329.7ms (page 539ms)
+2026/11/29 23:50:09 run 7: create 279.8ms (page 386ms) reset 386.1ms (page 649ms)
+2026/11/29 23:50:12 run 8: create 286.8ms (page 392ms) reset 383.9ms (page 648ms)
+2026/11/29 23:50:15 run 9: create 281.3ms (page 384ms) reset 377.5ms (page 636ms)
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1
+$ ./bin/deskbox bench --out results/runsc/caps-ab --n 10 --label pool1-caps-on-1
+2026/11/29 23:50:20 run 0: create 292.6ms (page 398ms) reset 365.3ms (page 626ms)
+2026/11/29 23:50:24 run 1: create 294.6ms (page 400ms) reset 373.8ms (page 691ms)
+2026/11/29 23:50:27 run 2: create 277.8ms (page 436ms) reset 361.3ms (page 571ms)
+2026/11/29 23:50:30 run 3: create 273.5ms (page 432ms) reset 345.9ms (page 557ms)
+2026/11/29 23:50:34 run 4: create 274.7ms (page 380ms) reset 331.0ms (page 593ms)
+2026/11/29 23:50:37 run 5: create 264.2ms (page 321ms) reset 352.3ms (page 563ms)
+2026/11/29 23:50:40 run 6: create 264.3ms (page 423ms) reset 338.6ms (page 604ms)
+2026/11/29 23:50:44 run 7: create 297.2ms (page 456ms) reset 365.8ms (page 576ms)
+2026/11/29 23:50:48 run 8: create 337.0ms (page 444ms) reset 378.8ms (page 646ms)
+2026/11/29 23:50:52 run 9: create 262.5ms (page 368ms) reset 341.5ms (page 552ms)
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1 --egress-bytes 0 --egress-conns 0
+$ ./bin/deskbox bench --out results/runsc/caps-ab --n 10 --label pool1-caps-off-2
+2026/11/29 23:50:57 run 0: create 350.4ms (page 511ms) reset 321.2ms (page 586ms)
+2026/11/29 23:51:01 run 1: create 282.3ms (page 443ms) reset 381.3ms (page 539ms)
+2026/11/29 23:51:04 run 2: create 287.3ms (page 395ms) reset 372.0ms (page 689ms)
+2026/11/29 23:51:08 run 3: create 283.6ms (page 441ms) reset 354.1ms (page 509ms)
+2026/11/29 23:51:12 run 4: create 249.2ms (page 302ms) reset 427.6ms (page 692ms)
+2026/11/29 23:51:16 run 5: create 274.1ms (page 432ms) reset 377.1ms (page 588ms)
+2026/11/29 23:51:19 run 6: create 268.4ms (page 426ms) reset 363.1ms (page 574ms)
+2026/11/29 23:51:23 run 7: create 260.4ms (page 471ms) reset 384.9ms (page 782ms)
+2026/11/29 23:51:27 run 8: create 255.1ms (page 310ms) reset 353.7ms (page 564ms)
+2026/11/29 23:51:30 run 9: create 292.9ms (page 400ms) reset 378.5ms (page 589ms)
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1
+$ ./bin/deskbox bench --out results/runsc/caps-ab --n 10 --label pool1-caps-on-2
+2026/11/29 23:51:35 run 0: create 266.4ms (page 375ms) reset 367.0ms (page 576ms)
+2026/11/29 23:51:39 run 1: create 240.8ms (page 297ms) reset 393.5ms (page 553ms)
+2026/11/29 23:51:42 run 2: create 284.9ms (page 394ms) reset 331.5ms (page 595ms)
+2026/11/29 23:51:46 run 3: create 287.2ms (page 393ms) reset 365.0ms (page 575ms)
+2026/11/29 23:51:49 run 4: create 265.5ms (page 372ms) reset 364.3ms (page 575ms)
+2026/11/29 23:51:52 run 5: create 255.8ms (page 415ms) reset 352.8ms (page 616ms)
+2026/11/29 23:51:57 run 6: create 281.9ms (page 388ms) reset 500.4ms (page 826ms)
+2026/11/29 23:52:00 run 7: create 296.1ms (page 458ms) reset 366.2ms (page 575ms)
+2026/11/29 23:52:05 run 8: create 337.5ms (page 550ms) reset 468.1ms (page 849ms)
+2026/11/29 23:52:08 run 9: create 275.5ms (page 432ms) reset 378.0ms (page 642ms)
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+sandbox cgroups left after stop: 0
+# host load after: load averages: 22.51 21.09 21.83
+exit: 0
+
+# Analysis: the 20 runs per arm (both rounds), mean of each arm and a two-sided permutation test (20,000 shuffles,
+# seed 1). "page after API" is reset_to_page_request minus reset_api: the bench polls the stand-in every 50 ms plus a
+# round trip, so it moves in steps of about 52 ms (155, 210, 262, 317 ms), and a p50 moves a whole step when one run
+# in ten lands a step later.
+$ python3 -I - <<'PY'
+import json, random, statistics as st
+def runs(m, key):
+    xs = []
+    for r in (1, 2):
+        d = json.load(open(f"results/runsc/caps-ab/bench-pool1-caps-{m}-{r}.json"))
+        if key == "after":
+            xs += [a - b for a, b in zip(d["reset_to_page_request"]["runs_ms"], d["reset_api"]["runs_ms"])]
+        else:
+            xs += d[key]["runs_ms"]
+    return xs
+random.seed(1)
+for key in ("after", "reset_to_page_request", "create_to_page_request", "reset_navigate"):
+    off, on = runs("off", key), runs("on", key)
+    diff = st.mean(on) - st.mean(off)
+    pool, k, N = off + on, 0, 20000
+    for _ in range(N):
+        random.shuffle(pool)
+        if abs(st.mean(pool[20:]) - st.mean(pool[:20])) >= abs(diff):
+            k += 1
+    print(f"{key:24} mean off {st.mean(off):7.1f} on {st.mean(on):7.1f} diff {diff:+6.1f} ms  permutation p={k/N:.2f}  (n=20 each)")
+PY
+after                    mean off   232.5 on   246.1 diff  +13.6 ms  permutation p=0.46  (n=20 each)
+reset_to_page_request    mean off   599.1 on   618.1 diff  +19.0 ms  permutation p=0.44  (n=20 each)
+create_to_page_request   mean off   397.2 on   406.5 diff   +9.3 ms  permutation p=0.59  (n=20 each)
+reset_navigate           mean off   366.7 on   372.0 diff   +5.4 ms  permutation p=0.64  (n=20 each)
+# reset_navigate is the keystrokes, which never touch the proxy: its 5 ms is the noise floor here.

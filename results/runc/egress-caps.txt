@@ -1,0 +1,33 @@
+# Byte cap probe on runc: a 4096-byte session budget, commit a6525bb, 2026-11-30T06:56:14Z
+# Six plain-HTTP GETs, then two CONNECTs (curl -p), from inside the sandbox through its proxy port
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1 --allow-exec --egress-bytes 4096
+$ id=$(curl -s -X POST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"]}' | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["session"]["id"])')
+id=s-48c18fc3c60437d8
+$ curl -s -X POST "127.0.0.1:18170/v1/sessions/$id/exec" -d '{"argv":["sh","-c","for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w \"%{http_code} \" -x http://127.0.0.1:3128 http://app.deskbox.test/; done; for i in 1 2; do curl -s -p -o /dev/null -w \"%{http_code} \" -x http://127.0.0.1:3128 http://app.deskbox.test/; done"]}'
+{"exit_code":56,"output":"200 200 000 403 403 403 000 000 "}
+
+$ curl -s "127.0.0.1:18170/v1/sessions/$id/egress" > results/runc/egress-caps-events.json
+$ python3 -I -c 'import json,sys; print([(e["method"], e["reason"]) for e in json.load(sys.stdin)["events"]])' < results/runc/egress-caps-events.json
+[('GET', 'not_allowlisted'), ('CONNECT', 'not_allowlisted'), ('POST', 'not_allowlisted'), ('GET', 'ok'), ('GET', 'ok'), ('GET', 'ok'), ('GET', 'byte_limit'), ('GET', 'byte_limit'), ('GET', 'byte_limit'), ('GET', 'byte_limit'), ('CONNECT', 'byte_limit'), ('CONNECT', 'byte_limit')]
+$ curl -s -X DELETE "127.0.0.1:18170/v1/sessions/$id"
+204
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+sandbox cgroups left after stop: 0
+$ python3 -I -c 'import json,sys; [print(e["time"][11:23], e["method"], e["host"], e["port"], e["allowed"], e["reason"], e.get("injected",""), "gen", e.get("generation")) for e in json.load(sys.stdin)["events"]]' < results/runc/egress-caps-events.json
+06:56:15.118 GET clients2.google.com 80 False not_allowlisted  gen 1
+06:56:15.211 CONNECT update.googleapis.com 443 False not_allowlisted  gen 1
+06:56:15.223 POST update.googleapis.com 80 False not_allowlisted  gen 1
+06:56:15.223 GET app.deskbox.test 80 True ok  gen 1
+06:56:15.244 GET app.deskbox.test 80 True ok  gen 1
+06:56:15.252 GET app.deskbox.test 80 True ok  gen 1
+06:56:15.252 GET app.deskbox.test 80 False byte_limit  gen 1
+06:56:15.258 GET app.deskbox.test 80 False byte_limit  gen 1
+06:56:15.265 GET app.deskbox.test 80 False byte_limit  gen 1
+06:56:15.271 GET app.deskbox.test 80 False byte_limit  gen 1
+06:56:15.278 CONNECT app.deskbox.test 80 False byte_limit  gen 1
+06:56:15.287 CONNECT app.deskbox.test 80 False byte_limit  gen 1
+# Reading: the first three events are chromium's own background requests, refused by the allowlist before any
+# lookup, so they cost the budget nothing. 4096 bytes carried two whole GETs (200 200). The third was cut in its
+# body: an ok event, then a byte_limit event at the same millisecond, and curl got no response (000), because a body
+# cut short drops the connection instead of ending cleanly. The next three GETs (403) and both CONNECTs (curl -p
+# prints 000 and exits 56, "CONNECT tunnel failed, response 403") were refused byte_limit before any dial.

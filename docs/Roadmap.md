@@ -17,14 +17,14 @@ what is true when it is done and which test proves it. Measured results go in [r
 
 ## 1. Faster, steadier reset
 
-Most of a warm reset is the keyboard: ctrl+L, a 100 ms pause, typed URL. And gVisor's warm p95 is 4-7 s, which looks
-like the pool refilling while a session loads.
+Most of a warm reset is the keyboard: ctrl+L, a 100 ms pause, typed URL. And gVisor's warm p95 reached 4-7 s in v0's
+run, which looks like the pool refilling while a session loads.
 
 | Task | Done when |
 |---|---|
 | Navigate without the keyboard | The guest drives the browser over a channel inside the sandbox (no network); warm reset to page p50 under 100 ms on runc, measured. |
 | Pace pool refills | Refills wait behind active page loads; gVisor warm p95 under 1 s, measured. |
-| Fuzz the trust boundary | Go fuzz targets for the host-guest framing, the proxy's request parsing and allow rules; run in CI for a fixed time. |
+| Fuzz the trust boundary: **built** (#3) | Go fuzz targets for the host-guest framing, the proxy's request parsing and allow rules; run in CI for a fixed time. Built: four targets, 30 s each on every pull request and weekly. They found two bugs, both fixed with regression tests (`DECISIONS.md` 15); after the fixes demo passes 10/10 and verify 18/18 on runc, crun and gVisor (`results/`). |
 
 ## 2. Firecracker backend
 
@@ -41,7 +41,7 @@ Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed).
 | Task | Done when |
 |---|---|
 | HTTPS credential injection | A per-session CA in the sandbox's NSS store; TLS is intercepted only for credential hosts; the key never enters the sandbox. |
-| Egress abuse tests | DNS rebinding, redirects to off-list hosts, and capped byte and connection rates per session, each with a test. |
+| Egress abuse tests: **built** (#8) | DNS rebinding, redirects to off-list hosts, and capped byte and connection rates per session, each with a test. Built: tests for rebinding and redirects (neither needed new code), a byte budget per session that lasts across resets (1 GiB, plus 512 bytes and the name per connection) and 64 requests in flight per sandbox. They are totals and a concurrency limit, not per-second rates (`DECISIONS.md` 16). In the VM, a 4096-byte budget let two GETs of the stand-in page through, cut the third and refused the rest. With the default caps, demo passes 10/10 and verify 18/18 on runc, crun and gVisor, and an A/B with the caps off and on shows no measurable cost (`results/`). |
 | Egress audit export | Every decision as JSON Lines per session, with the sandbox generation. |
 
 ## 4. Agents and evidence
