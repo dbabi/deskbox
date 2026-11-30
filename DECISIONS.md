@@ -96,7 +96,8 @@ before any lookup.
 deskboxd refuses to listen on anything but a loopback IP, and Lima forwards the port only to the Mac's 127.0.0.1. There
 is no token: a home-made bearer secret would be invented auth, and the sandboxes hold only fake credentials. Anyone
 with a shell on the Mac can drive the sandboxes; that is the stated trust boundary for v0. `POST /exec` (used by the
-isolation checks) is off unless deskboxd runs with `--allow-exec`.
+isolation checks) is off unless deskboxd runs with `--allow-exec`. With `--socket`, the same API is also served on a
+Unix socket to the callers the kernel names as allowed (18).
 
 ## 11. Navigation waits 100 ms after ctrl+L and types 2 ms per key
 
@@ -225,3 +226,33 @@ and `Deskbox-Egress-Dropped-Refused` headers. They are headers and not fields be
 a line that is not an event, and a header works the same way for both formats. The client fails closed: an answer over
 its 64 MiB read cap, a JSON Lines body whose last line has no newline, or missing counts are errors, never a shorter
 log.
+
+## 18. API authentication: the kernel's peer credentials on a Unix socket
+
+`deskboxd --socket PATH` also serves the API on a Unix socket, and authorizes each connection by who the kernel
+says is on the other end: SO_PEERCRED's uid and gid and SO_PEERGROUPS's supplementary groups, as recorded at
+connect(2), against `--allow-uid` (repeatable) and `--allow-gid`. Anyone else gets 403 and a log line with uid, gid,
+groups and pid, and the connection closes; that includes `OPTIONS *`, which net/http would otherwise answer itself.
+Nothing the caller sends is part of the decision, and there is no secret to mint, store or rotate: this is the OS's
+own authentication (PostgreSQL's peer auth and containerd's socket work the same way), not an invented one. A remote
+caller comes in over SSH (`ssh -L local.sock:/run/deskbox/api.sock`): sshd connects as the user SSH logged in, so
+the uid deskboxd checks is the one SSH authenticated. mTLS was the other option; it needs a CA, keys and rotation for
+a local testbed, so not now.
+
+The socket is mode 0660, owned by root and the `--allow-gid` group, so the kernel refuses anyone else at connect(2);
+the peer check is the second gate, logged, and holds if the mode is ever wrong. bind makes it 0660 under a umask, so
+root never chmods the path. A supplementary group counts like the effective one, so a member need not run `sg`. No
+one is allowed by default, root included (`--allow-uid 0`); any other uid can open the socket only through the
+group, so a non-root `--allow-uid` needs `--allow-gid`. Every dir from the socket's own up to / must be a real dir,
+not a symlink, that only root or deskboxd's user can change (a sticky one like /tmp may sit above the socket's dir):
+anyone else could swap in a dir of their own between the check and bind and take the socket's place. With a group,
+each dir must also let the group through. deskboxd makes its state dir 0711 before the runtime first runs, because
+runc and crun create their root's missing parents 0700. It never changes the mode of a dir that already exists, so a
+state dir an older deskboxd left at 0700 earlier in the same boot is refused with a message that names it, until it
+is made 0711 (seen in the VM: `results/api-socket.txt`). deskboxd also refuses `--socket` with no allow entry, allow
+flags without `--socket` (they would protect nothing on TCP), the overflow id 65534 (callers from user namespaces
+deskboxd can't map show up as it), and a path holding anything but a dead socket.
+
+Loopback TCP stays the default and unauthenticated for local use, and non-loopback TCP stays refused (10);
+`--listen=` turns TCP off when only authenticated callers should reach the API. All allowed callers are equally
+trusted: there is no per-session owner.

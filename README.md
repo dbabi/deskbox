@@ -11,8 +11,9 @@
 # deskbox
 
 > [!WARNING]
-> **Early alpha.** Tested only in a Lima VM on one Mac, with fake credentials and a local stand-in web app. The API
-> has no authentication and listens on loopback only. Do not point it at anything that matters.
+> **Early alpha.** Tested only in a Lima VM on one Mac, with fake credentials and a local stand-in web app. The TCP
+> API has no authentication and listens on loopback only; `--socket` serves it on a Unix socket to the callers you
+> allow. Do not point it at anything that matters.
 
 [Results](results/README.md) · [Decisions](DECISIONS.md) · [Roadmap](docs/Roadmap.md) · [Security](SECURITY.md) · [Mascot](mascot/README.md)
 

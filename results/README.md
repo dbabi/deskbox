@@ -1,10 +1,13 @@
 # Results
 
-The checks and timings were produced by `N=10 hack/e2e.sh runc crun runsc` on 2026-11-29, after the egress caps in
-#8 (a byte budget per session and a cap on requests in flight, both on at their defaults in every run), merged with
-the fuzzing fixes in #26; its log is [`e2e.txt`](e2e.txt). Density was produced by `hack/density.sh <runtime> 6` at
-v0, the same day. All of it ran in the deskbox Lima VM: vz with nested virtualization on an Apple M5 Pro, 4 vCPUs,
-6 GiB, Debian 13, kernel 6.12.115. Raw data per runtime in `results/<runtime>/`.
+The crun and runsc checks and timings were produced by `N=10 hack/e2e.sh runc crun runsc` on 2026-11-29, after the
+egress caps in #8 (a byte budget per session and a cap on requests in flight, both on at their defaults in every run),
+merged with the fuzzing fixes in #26; its log is [`e2e.txt`](e2e.txt). The runc ones were produced again by
+`N=10 hack/e2e.sh runc` on 2026-11-30, after the API socket in #12 (runc only: the change does not depend on the
+runtime); its log is [`runc/e2e.txt`](runc/e2e.txt), and the runc part of `e2e.txt` is the earlier run. Density was
+produced by `hack/density.sh <runtime> 6` at v0, on 2026-11-29. All of it ran in the deskbox Lima VM: vz with nested
+virtualization on an Apple M5 Pro, 4 vCPUs, 6 GiB, Debian 13, kernel 6.12.115. Raw data per runtime in
+`results/<runtime>/`.
 
 ## Checks
 
@@ -27,7 +30,7 @@ with no capabilities and no_new_privs. Seccomp blocks new user and network names
 the memory limit is 1 GiB. Reset removes files written before it, and the new sandbox gets a live credential.
 
 The default egress caps (64 requests and tunnels in flight per sandbox, 1 GiB per session) never refused anything in
-this run: every egress event in each runtime's `demo/demo.json` and `verify.json` is `ok` or `not_allowlisted`, with
+these runs: every egress event in each runtime's `demo/demo.json` and `verify.json` is `ok` or `not_allowlisted`, with
 no `conn_limit` or `byte_limit`.
 
 ## Timings
@@ -50,16 +53,16 @@ every sandbox on demand.
 | crun | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
 | crun | 1 | reset: navigate keystrokes | 10 | 189.39 | 211.82 | 181.91 | 211.82 |
 | crun | 1 | screenshot (1280x800 PNG) | 10 | 35.57 | 50.32 | 21.87 | 50.32 |
-| runc | 0 | create to first page request | 10 | 473.71 | 492.50 | 450.25 | 492.50 |
-| runc | 0 | reset to first page request | 10 | 470.53 | 503.69 | 456.27 | 503.69 |
-| runc | 0 | reset: sandbox swap | 10 | 242.50 | 282.63 | 227.43 | 282.63 |
-| runc | 0 | reset: navigate keystrokes | 10 | 173.72 | 175.54 | 167.98 | 175.54 |
-| runc | 0 | screenshot (1280x800 PNG) | 10 | 17.92 | 22.24 | 15.91 | 22.24 |
-| runc | 1 | create to first page request | 10 | 236.09 | 245.61 | 227.59 | 245.61 |
-| runc | 1 | reset to first page request | 10 | 238.23 | 255.52 | 229.04 | 255.52 |
+| runc | 0 | create to first page request | 10 | 487.33 | 490.08 | 450.43 | 490.08 |
+| runc | 0 | reset to first page request | 10 | 468.12 | 495.47 | 461.16 | 495.47 |
+| runc | 0 | reset: sandbox swap | 10 | 246.39 | 269.82 | 236.34 | 269.82 |
+| runc | 0 | reset: navigate keystrokes | 10 | 171.29 | 174.47 | 165.14 | 174.47 |
+| runc | 0 | screenshot (1280x800 PNG) | 10 | 19.65 | 29.56 | 15.21 | 29.56 |
+| runc | 1 | create to first page request | 10 | 241.40 | 274.81 | 230.58 | 274.81 |
+| runc | 1 | reset to first page request | 10 | 254.34 | 270.73 | 240.99 | 270.73 |
 | runc | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
-| runc | 1 | reset: navigate keystrokes | 10 | 182.94 | 200.41 | 174.67 | 200.41 |
-| runc | 1 | screenshot (1280x800 PNG) | 10 | 34.22 | 52.83 | 23.05 | 52.83 |
+| runc | 1 | reset: navigate keystrokes | 10 | 194.14 | 211.86 | 174.24 | 211.86 |
+| runc | 1 | screenshot (1280x800 PNG) | 10 | 33.65 | 62.40 | 19.37 | 62.40 |
 | runsc | 0 | create to first page request | 10 | 1640.91 | 2409.47 | 1463.13 | 2409.47 |
 | runsc | 0 | reset to first page request | 10 | 2346.32 | 3657.58 | 1846.92 | 3657.58 |
 | runsc | 0 | reset: sandbox swap | 10 | 1897.41 | 2929.82 | 1529.41 | 2929.82 |
@@ -73,26 +76,29 @@ every sandbox on demand.
 
 Reading the numbers:
 
-- With a warm pool, the sandbox swap costs microseconds (a channel receive). Reset to page is 238 ms on runc and
-  246 ms on crun at p50, and most of it is the keystroke navigation (183 and 189 ms): a 100 ms pause after ctrl+L
+- With a warm pool, the sandbox swap costs microseconds (a channel receive). Reset to page is 254 ms on runc and
+  246 ms on crun at p50, and most of it is the keystroke navigation (194 and 189 ms): a 100 ms pause after ctrl+L
   plus 2 ms per character. A faster pause dropped keys under gVisor (`DECISIONS.md` 11). Navigating over a channel
   the browser exposes instead of the keyboard would remove most of it.
-- Without a pool, a runc or crun sandbox goes from nothing to a mapped chromium window in about 220-245 ms. gVisor
+- Without a pool, a runc or crun sandbox goes from nothing to a mapped chromium window in about 220-250 ms. gVisor
   takes about 1.9 s: chromium starting under systrap is the cost. Its cold reset p95 of 3.66 s is one boot that took
   2.9 s; a boot never touches the proxy.
-- runc and crun are back at v0's level (N=20, warm reset to page p50 241 ms on runc, 236 ms on crun:
-  `git show 1da0262:results/README.md`). The run before this one, after #26, had 371 and 271 ms under a load
-  average of about 20 (`git show 1f1afb1:results/README.md`). On both, the page request now reaches the stand-in
-  54 ms p50 after the API answers, as at v0 (53-67 ms; the bench polls the stand-in every 50 ms).
+- runc and crun stay near v0's level (N=20, warm reset to page p50 241 ms on runc, 236 ms on crun:
+  `git show 1da0262:results/README.md`). runc's rerun after #12 has 254 ms, against 238 ms in the run after #8, under
+  a load average of 13-17. The keystrokes alone, which never touch the API, are 11 ms of the 16 ms (194 against
+  183 ms), and e2e drives the API over TCP as before, so this reads as run-to-run. The run after #26 had 371 and
+  271 ms under a load average of about 20 (`git show 1f1afb1:results/README.md`). On both runtimes the page request
+  reaches the stand-in 54-57 ms p50 after the API answers, as at v0 (53-67 ms; the bench polls the stand-in every
+  50 ms).
 - gVisor's warm reset to page is 610 ms p50, against 552 ms after #26 and 477 ms at v0. The caps are not the
   difference. With the same deskboxd, caps off and on, alternated twice (N=10 each, `runsc/caps-ab/`), the means of
   the 20 runs per arm are 599 and 618 ms (reset to page, permutation p=0.44) and 397 and 407 ms (create to page,
   p=0.59). The keystrokes alone, which never touch the proxy, differ by 5 ms (p=0.64). The Mac's load average was 19
-  when this run started and 28 when its gVisor timings ended (end of `e2e.txt`).
-- v0's run had gVisor warm-pool p95s of 4-7 s; this one has 0.44 s (create) and 0.64 s (reset), so the spikes come
-  and go. They look like the pool refilling in the background while the session's browser loads: both compete for
-  the VM's 4 vCPUs, and a booting chromium under gVisor is CPU-heavy. Pacing refills behind active sessions is on
-  the roadmap.
+  when the run after #8 started and 28 when its gVisor timings ended (end of `e2e.txt`).
+- v0's run had gVisor warm-pool p95s of 4-7 s; the run after #8 has 0.44 s (create) and 0.64 s (reset), so the
+  spikes come and go. They look like the pool refilling in the background while the session's browser loads: both
+  compete for the VM's 4 vCPUs, and a booting chromium under gVisor is CPU-heavy. Pacing refills behind active
+  sessions is on the roadmap.
 - Screenshot is GetImage plus PNG encode in the guest, then base64 in JSON to the Mac.
 
 ## Egress caps (`runc/egress-caps.txt`, `runsc/caps-ab/`)
@@ -113,6 +119,25 @@ Chromium's own background requests in the same session (`clients2.google.com`, `
 
 `runsc/caps-ab/` is the A/B above: `ab.txt` has the commands, the bench logs and the analysis, and the
 `bench-pool1-caps-{off,on}-{1,2}.json` files have the runs.
+
+## API on a Unix socket (`api-socket.txt`)
+
+`api-socket.txt` starts deskboxd with `--runtime runc --pool 0 --socket /run/deskbox/api.sock --allow-uid 0
+--allow-gid 4242`, right after the runc e2e run, and calls it as root and as uid 4243 (`setpriv`; 4242 and 4243 exist
+only as numbers). The loopback TCP API was on at the same time, unchanged: the checks and timings above use it.
+
+| caller | answer |
+|---|---|
+| root, a listed uid | `{"ok":true,"warm":0}` |
+| uid 4243 with 4242 as a supplementary group only | `{"ok":true,"warm":0}`: SO_PEERGROUPS admits it |
+| uid 4243 in no group | none: the kernel refuses connect(2) on the 0660 socket (curl exit 7) |
+| uid 4243 in no group, after `chmod 0666` on the socket by hand: `GET /v1/sessions` and `OPTIONS *` | `403 {"error":"forbidden: uid 4243 gid 4243 may not use this socket"}`, and one log line each: `refused unix peer uid=4243 gid=4243 groups=[] pid=...` |
+
+The socket was `660 0:4242` and its dir `711 0:0`, and stopping deskboxd removed the socket. The first start was
+refused: an older deskboxd had left `/run/deskbox` at 0700 earlier in this boot, and deskboxd never changes an
+existing dir's mode, so it stopped with `/run/deskbox: mode 700 keeps group 4242 out`. After `chmod 0711 /run/deskbox`
+it started. After a VM restart, with no state dir yet, the same start worked the first time: deskboxd made the dir
+0711 before runc made its 0700 root in it, and the supplementary member was served (end of `api-socket.txt`).
 
 ## Density (`<runtime>/density.txt`)
 
