@@ -27,6 +27,9 @@ type Runtime struct {
 	Killed   []string
 	Navs     map[string][]string // sandbox id -> URLs navigated to
 	FailNext bool
+	// Screen, if set, makes every screenshot's image (a PNG, say), called from each sandbox's goroutine. Unset, the
+	// image is "png:<sandbox id>".
+	Screen func() []byte
 }
 
 // New returns a fake runtime.
@@ -68,6 +71,9 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 			switch req.Action.Action {
 			case "screenshot":
 				resp.Image = []byte("png:" + id)
+				if f.Screen != nil {
+					resp.Image = f.Screen()
+				}
 			case "navigate":
 				f.Mu.Lock()
 				f.Navs[id] = append(f.Navs[id], req.Action.URL)

@@ -134,14 +134,28 @@ func demo(ctx context.Context, c *client.Client, out string, fps int) error {
 	ev, _ := c.Egress(ctx, id)
 	r.add("egress log", true, ev)
 	if recording != nil {
+		// A failed Stop fails its check instead of returning early, so this run's demo.json is written and an older
+		// run's never stays beside this run's files.
 		st, err := recording.Stop(out)
+		detail := struct {
+			record.Stats
+			Error string `json:"error,omitempty"`
+		}{Stats: st}
 		if err != nil {
-			return err
+			detail.Error = err.Error()
 		}
-		r.add("session recorded: recording.gif, trace.jsonl", st.Frames > 1 && st.Steps > 0, st)
+		r.add("session recorded: recording.gif, trace.jsonl", err == nil && st.Frames > 1 && st.Steps > 0 &&
+			!st.Truncated && st.StepsCut == 0, detail)
+		gap := gapIntervals * 1000 / float64(st.FPS)
+		r.add(fmt.Sprintf("recording held its rate: no gap over %.0f ms", gap), st.MaxGapMS <= gap,
+			map[string]float64{"achieved_fps": st.AchievedFPS, "max_gap_ms": st.MaxGapMS})
 	}
 	return r.write(out + "/demo.json")
 }
+
+// gapIntervals is the longest a recording may go without a screenshot, in capture intervals. A screenshot waits
+// behind any action in flight, so an action that holds the sandbox longer than this leaves a gap the GIF skips over.
+const gapIntervals = 4
 
 // dark is whether the pixel at x, y of a PNG is near black: the text box's left border.
 func dark(img []byte, x, y int) bool {

@@ -98,9 +98,12 @@ func save(dir, name string, img []byte) error {
 	return os.WriteFile(filepath.Join(dir, name), img, 0o644)
 }
 
-// poll calls f every 50ms until it returns true or timeout passes.
+// patience scales poll's timeouts. A test lowers it: a fake guest has no browser, so most polls can only time out.
+var patience = 1.0
+
+// poll calls f every 50ms until it returns true or timeout (times patience) passes.
 func poll(timeout time.Duration, f func() bool) bool {
-	end := time.Now().Add(timeout)
+	end := time.Now().Add(time.Duration(float64(timeout) * patience))
 	for time.Now().Before(end) {
 		if f() {
 			return true

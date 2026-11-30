@@ -3,7 +3,9 @@ package record
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -11,6 +13,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -162,7 +165,9 @@ func TestRecording(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Stats{FPS: DefaultFPS, DurationMS: 1500, Shots: 4, Frames: 3, Steps: 2}); st != want {
+	// 4 good shots in 1.5 s; the longest stretch unread is from 500 to 1250 ms, across the three bad ones.
+	if want := (Stats{FPS: DefaultFPS, AchievedFPS: 2.67, MaxGapMS: 750, DurationMS: 1500, Shots: 4, Frames: 3,
+		Steps: 2}); st != want {
 		t.Fatalf("stats %+v, want %+v", st, want)
 	}
 	if st2, err2 := r.Stop(t.TempDir()); st2 != st || err2 != nil {
@@ -246,7 +251,8 @@ func TestStartStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Every good shot differs from the good one before it, so each is a frame.
-	if st.FPS != MaxFPS || st.Dropped != 1 || st.Shots < 3 || st.Frames != st.Shots || st.DurationMS <= 0 {
+	if st.FPS != MaxFPS || st.Dropped != 1 || st.Shots < 3 || st.Frames != st.Shots || st.DurationMS <= 0 ||
+		st.Truncated || st.AchievedFPS <= 0 || st.MaxGapMS <= 0 {
 		t.Fatalf("stats %+v", st)
 	}
 	mu.Lock()
@@ -277,9 +283,121 @@ func TestMemoryBound(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("capture went on past the memory bound")
 	}
+	// Capture stopped before Stop, and Stats says so and when.
+	seen := time.Since(r.t0)
+	time.Sleep(20 * time.Millisecond)
 	st, err := r.Stop(t.TempDir())
-	if err != nil || st.Frames != 1 || calls.Load() != 1 {
-		t.Fatalf("stats %+v, %d screenshots, %v", st, calls.Load(), err)
+	if err != nil || st.Frames != 1 || calls.Load() != 1 || !st.Truncated || st.DurationMS <= 0 ||
+		st.DurationMS > ms(seen) {
+		t.Fatalf("stats %+v (capture stopped by %v), %d screenshots, %v", st, seen, calls.Load(), err)
+	}
+}
+
+// A shot that waits behind a slow action reads the screen after that action, so its frame must not show in the GIF
+// before the action ended on the trace's clock. The wait is the recording's longest gap.
+func TestSlowShot(t *testing.T) {
+	dir := t.TempDir()
+	const slow = 300 * time.Millisecond
+	before, after := encode(t, white(8, 6)), encode(t, paint(white(8, 6), image.Rect(0, 0, 8, 6), color.RGBA{A: 0xff}))
+	var from, to time.Time // the action's start and end, set before acted is closed
+	acted, third := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	r := Start(context.Background(), func(ctx context.Context) ([]byte, error) {
+		switch calls.Add(1) {
+		case 1:
+			return before, nil
+		case 2: // queued behind an action that runs for slow and changes the screen as it ends
+			from = time.Now()
+			time.Sleep(slow)
+			to = time.Now()
+			close(acted)
+			return after, nil
+		case 3:
+			close(third) // so the second shot is in
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, MaxFPS)
+	for _, c := range []chan struct{}{acted, third} {
+		select {
+		case <-c:
+		case <-time.After(10 * time.Second):
+			t.Fatal("screenshots stalled")
+		}
+	}
+	r.Trace(proto.Action{Action: "wait", Duration: slow.Seconds()}, from, to.Sub(from), nil)
+	st, err := r.Stop(dir)
+	if err != nil || st.Shots != 2 || st.Frames != 2 || st.Dropped != 0 || st.Steps != 1 {
+		t.Fatalf("stats %+v, %v", st, err)
+	}
+	if st.MaxGapMS < ms(slow) || st.AchievedFPS <= 0 || st.AchievedFPS >= MaxFPS {
+		t.Fatalf("the wait should be the longest gap and pull the rate under %d fps: %+v", MaxFPS, st)
+	}
+	f, err := os.Open(filepath.Join(dir, "recording.gif"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	g, err := gif.DecodeAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "trace.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s Step
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	// The second frame shows once the first one's delay is over; GIF delays round to the nearest 10 ms.
+	if shown, ended := float64(10*g.Delay[0]), s.T+s.MS; shown < ended-5 {
+		t.Fatalf("the action's frame shows at %v ms, before the action ended at %v ms", shown, ended)
+	}
+}
+
+// The guest's error text reaches the trace verbatim: a whole message of it keeps maxErr bytes, cut on a rune
+// boundary, and the trace stops growing at maxTrace, counting the steps it left out.
+func TestTraceBound(t *testing.T) {
+	dir := t.TempDir()
+	r := stopped(time.Now())
+	if err := r.frame(encode(t, white(8, 6)), 0); err != nil {
+		t.Fatal(err)
+	}
+	const head = "deskboxd 400: bad request: " // 27 bytes, so byte 512 falls inside an é
+	const n, steps = len(head) + 30<<20, 2 * maxTrace / maxErr
+	func() {
+		huge := errors.New(head + strings.Repeat("é", (n-len(head))/2))
+		for range steps {
+			r.Trace(proto.Action{Action: "screenshot"}, r.t0, time.Millisecond, huge)
+		}
+	}()
+	r.Trace(proto.Action{Action: "wait"}, r.t0, 0, nil) // small enough to fit, but the trace is cut only at its end
+	runtime.GC()
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	if mem.HeapAlloc > 16<<20 {
+		t.Errorf("%d MiB of heap still in use once the error is gone", mem.HeapAlloc>>20)
+	}
+	st, err := r.Stop(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "trace.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) > maxTrace || st.Steps == 0 || st.StepsCut == 0 || st.Steps+st.StepsCut != steps+1 ||
+		bytes.Count(b, []byte("\n")) != st.Steps || bytes.Contains(b, []byte(`"wait"`)) {
+		t.Fatalf("trace of %d bytes, stats %+v", len(b), st)
+	}
+	var s Step
+	if err := json.Unmarshal(b[:bytes.IndexByte(b, '\n')], &s); err != nil {
+		t.Fatal(err)
+	}
+	kept := head + strings.Repeat("é", (maxErr-len(head))/2) // 511 bytes: 512 would split an é
+	if want := fmt.Sprintf("%s [%d bytes cut]", kept, n-len(kept)); s.Error != want {
+		t.Fatalf("error of %d bytes, %.40q...; want %d bytes", len(s.Error), s.Error, len(want))
 	}
 }
 

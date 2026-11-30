@@ -1,6 +1,7 @@
 // Package record records a session: a screenshot at a fixed rate, written as an animated GIF, and every action the
 // driver took, written as JSON Lines beside it. The frames are the guest's own GetImage screenshots, taken through
-// the API like any other action, so recording adds nothing to the guest or to the host-guest channel.
+// the API like any other action, so recording adds nothing to the guest or to the host-guest channel. The price: a
+// screenshot waits behind any action in flight, so the rate holds only between actions. Stats says what it achieved.
 package record
 
 import (
@@ -14,6 +15,7 @@ import (
 	"image/draw"
 	"image/gif"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -29,15 +31,22 @@ const (
 	MaxFPS     = 10
 	// maxSide bounds a screenshot before it is decoded: the PNG comes from the guest, which is untrusted.
 	maxSide = 4096
+	// maxErr bounds an action's error in the trace. deskboxd passes the guest's own error text through, and the
+	// guest is untrusted: one error can be a whole message (proto.MaxMsg, 32 MiB).
+	maxErr = 512
+	// maxTrace bounds trace.jsonl, which lands in results/: thousands of steps.
+	maxTrace = 1 << 20
 )
 
-// maxBytes bounds the frames kept in memory, so a guest can't fill the driver's: 256 MiB is a thousand whole
-// 640x400 frames, minutes of a screen that changes completely at the default rate. A screenshot that changed nothing
-// costs nothing. Capture stops at the bound. A var so a test can lower it.
-var maxBytes = 256 << 20
+// maxBytes bounds the frames kept in memory, and with them recording.gif, which lands in results/. 16 MiB is 65 whole
+// 640x400 frames; LZW on noise comes to 1.38 times the raw size, so the GIF stays under about 22 MiB, and a browser's
+// screens compress far better. A screenshot that changed nothing costs nothing. Capture stops at the bound. A var so
+// a test can lower it.
+var maxBytes = 16 << 20
 
 // Step is one line of the trace: the action as the API took it, when it started (ms since the recording started,
-// which is the GIF's time 0), how long the call took as the driver saw it, and its error, if any.
+// which is the GIF's time 0), how long the call took as the driver saw it, and its error, if any, clipped to maxErr
+// bytes.
 type Step struct {
 	T float64 `json:"t_ms"`
 	proto.Action
@@ -47,12 +56,20 @@ type Step struct {
 
 // Stats sums up a recording.
 type Stats struct {
-	FPS        int     `json:"fps"`
+	FPS         int     `json:"fps"`          // the rate asked for
+	AchievedFPS float64 `json:"achieved_fps"` // screenshots per second of capture
+	// MaxGapMS is the longest the screen went unread: a screenshot waits behind any action in flight, so a long
+	// action stretches it. The GIF can't show what happened in a gap.
+	MaxGapMS float64 `json:"max_gap_ms"`
+	// DurationMS is what the GIF covers: from Start until capture stopped, at Stop or, if Truncated, at the memory
+	// bound. The trace goes on to Stop either way.
 	DurationMS float64 `json:"duration_ms"`
-	Shots      int     `json:"shots"`   // screenshots in the recording
-	Frames     int     `json:"frames"`  // GIF frames: the first shot, then each shot that changed the screen
-	Dropped    int     `json:"dropped"` // screenshots that failed or did not decode
-	Steps      int     `json:"steps"`
+	Truncated  bool    `json:"truncated"` // capture stopped at the memory bound, before Stop
+	Shots      int     `json:"shots"`     // screenshots in the recording
+	Frames     int     `json:"frames"`    // GIF frames: the first shot, then each shot that changed the screen
+	Dropped    int     `json:"dropped"`   // screenshots that failed or did not decode
+	Steps      int     `json:"steps"`     // actions in the trace
+	StepsCut   int     `json:"steps_cut"` // actions left out of it: the trace was full
 }
 
 // Recorder takes screenshots at a fixed rate until Stop, and collects the trace.
@@ -64,13 +81,16 @@ type Recorder struct {
 
 	// The capture goroutine's until done is closed.
 	frames               []*image.Paletted // the first whole, then only the rectangle that changed
-	at                   []time.Duration   // when each frame's screenshot was asked for
+	at                   []time.Duration   // when each frame's screenshot came back
 	last                 *image.Paletted   // the latest screenshot, whole
+	prev, gap            time.Duration     // when the latest screenshot came back; the longest wait for one
 	end                  time.Duration     // when capture stopped
+	truncated            bool              // capture stopped at maxBytes, before Stop
 	shots, dropped, kept int               // kept: bytes of frames
 
-	mu    sync.Mutex
-	steps []Step
+	mu         sync.Mutex
+	trace      bytes.Buffer // JSON Lines, at most maxTrace bytes
+	steps, cut int          // lines in trace; steps that didn't fit
 
 	once  sync.Once
 	stats Stats
@@ -88,14 +108,20 @@ func Start(ctx context.Context, shoot func(context.Context) ([]byte, error), fps
 func (r *Recorder) capture(ctx context.Context, shoot func(context.Context) ([]byte, error)) {
 	defer close(r.done)
 	every := time.Second / time.Duration(r.fps)
-	for r.kept < maxBytes && ctx.Err() == nil {
+	for ctx.Err() == nil {
 		t := time.Now()
 		b, err := shoot(ctx)
 		if ctx.Err() != nil {
 			break
 		}
-		if err != nil || r.frame(b, t.Sub(r.t0)) != nil {
+		// Stamped when the answer came, not when it was asked for: a shot that queued behind an action read the
+		// screen after that action, and its frame must not show before it.
+		if err != nil || r.frame(b, time.Since(r.t0)) != nil {
 			r.dropped++
+		}
+		if r.kept >= maxBytes {
+			r.truncated = true
+			break
 		}
 		// The next shot starts one interval after this one did, or at once if this one took longer: never a burst.
 		select {
@@ -106,7 +132,7 @@ func (r *Recorder) capture(ctx context.Context, shoot func(context.Context) ([]b
 	r.end = time.Since(r.t0)
 }
 
-// frame turns a screenshot asked for at offset at into a frame: halved, mapped onto pal, and cut down to the
+// frame turns a screenshot that came back at offset at into a frame: halved, mapped onto pal, and cut down to the
 // rectangle that changed since the last screenshot. One that changed nothing adds no frame; the last one shows longer.
 func (r *Recorder) frame(b []byte, at time.Duration) error {
 	cfg, err := png.DecodeConfig(bytes.NewReader(b))
@@ -130,6 +156,7 @@ func (r *Recorder) frame(b []byte, at time.Duration) error {
 	}
 	r.shots++
 	r.last = f
+	r.gap, r.prev = max(r.gap, at-r.prev), at
 	if !d.Empty() {
 		c := crop(f, d)
 		r.frames, r.at, r.kept = append(r.frames, c), append(r.at, at), r.kept+len(c.Pix)
@@ -141,11 +168,33 @@ func (r *Recorder) frame(b []byte, at time.Duration) error {
 func (r *Recorder) Trace(a proto.Action, start time.Time, d time.Duration, err error) {
 	s := Step{T: ms(start.Sub(r.t0)), Action: a, MS: ms(d)}
 	if err != nil {
-		s.Error = err.Error()
+		s.Error = clip(err.Error(), maxErr)
 	}
+	line, _ := json.Marshal(s)
 	r.mu.Lock()
-	r.steps = append(r.steps, s)
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	// Once a step doesn't fit, no later one goes in either: the trace is cut at its end, never in the middle.
+	if r.cut > 0 || r.trace.Len()+len(line)+1 > maxTrace {
+		r.cut++
+		return
+	}
+	r.trace.Write(append(line, '\n'))
+	r.steps++
+}
+
+// clip cuts s to at most n bytes, on a rune boundary, and says how much it cut.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := 0
+	for i := range s { // stops just past n: never walks the rest of a long s
+		if i > n {
+			break
+		}
+		cut = i
+	}
+	return fmt.Sprintf("%s [%d bytes cut]", s[:cut], len(s)-cut)
 }
 
 // Stop stops capturing and writes recording.gif and trace.jsonl into dir. Only the first call does that; later
@@ -156,8 +205,11 @@ func (r *Recorder) Stop(dir string) (Stats, error) {
 		<-r.done
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		r.stats = Stats{FPS: r.fps, DurationMS: ms(r.end), Shots: r.shots, Frames: len(r.frames), Dropped: r.dropped,
-			Steps: len(r.steps)}
+		r.stats = Stats{FPS: r.fps, MaxGapMS: ms(max(r.gap, r.end-r.prev)), DurationMS: ms(r.end), Truncated: r.truncated,
+			Shots: r.shots, Frames: len(r.frames), Dropped: r.dropped, Steps: r.steps, StepsCut: r.cut}
+		if r.end > 0 {
+			r.stats.AchievedFPS = math.Round(float64(r.shots)/r.end.Seconds()*100) / 100
+		}
 		r.err = errors.Join(r.writeGIF(filepath.Join(dir, "recording.gif")), r.writeTrace(filepath.Join(dir, "trace.jsonl")))
 	})
 	return r.stats, r.err
@@ -189,12 +241,7 @@ func (r *Recorder) writeGIF(path string) error {
 }
 
 func (r *Recorder) writeTrace(path string) error {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	for _, s := range r.steps {
-		enc.Encode(s)
-	}
-	return os.WriteFile(path, b.Bytes(), 0o644)
+	return os.WriteFile(path, r.trace.Bytes(), 0o644)
 }
 
 // pal is a 6x6x6 color cube and a 40-step gray ramp. A fixed palette makes mapping a pixel arithmetic instead of a
