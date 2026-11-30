@@ -6,6 +6,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"deskbox/internal/guest"
+	"deskbox/internal/probe"
 	"deskbox/internal/proto"
 	"deskbox/internal/x11"
 )
@@ -34,6 +36,19 @@ const (
 var start = time.Now()
 
 func main() {
+	// `deskbox-guest probe` runs the escape-probe suite and prints its JSON report. The host execs it inside a
+	// live sandbox (the guest binary is already mounted there), so the probes run under the sandbox's seccomp
+	// filter, empty capabilities and namespaces. It exits non-zero if any probe escaped.
+	if len(os.Args) > 1 && os.Args[1] == "probe" {
+		rep := probe.Run()
+		b, _ := json.Marshal(rep)
+		os.Stdout.Write(append(b, '\n'))
+		if !rep.Pass {
+			os.Exit(1)
+		}
+		return
+	}
+
 	w := flag.Int("width", 1280, "screen width")
 	h := flag.Int("height", 800, "screen height")
 	url := flag.String("url", "about:blank", "page the browser opens")

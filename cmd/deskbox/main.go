@@ -26,6 +26,7 @@ func main() {
 	out := fs.String("out", "results", "evidence directory")
 	n := fs.Int("n", 10, "bench: runs per measurement")
 	direct := fs.String("direct", "", "verify: an IP:port on the VM the sandbox must not reach directly")
+	probes := fs.Bool("probes", false, "verify: also run the escape-probe suite, writing <out>/probes.json")
 	label := fs.String("label", "", "bench: label for this configuration")
 	fs.Parse(os.Args[2:])
 	if err := os.MkdirAll(*out, 0o755); err != nil {
@@ -38,7 +39,7 @@ func main() {
 	case "demo":
 		err = demo(ctx, c, *out)
 	case "verify":
-		err = verify(ctx, c, *out, *direct)
+		err = verify(ctx, c, *out, *direct, *probes)
 	case "bench":
 		err = bench(ctx, c, *out, *n, *label)
 	default:

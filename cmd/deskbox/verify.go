@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
-
+	"encoding/json"
+	"fmt"
+	"os"
 	"strings"
 	"time"
 
 	"deskbox/internal/client"
+	"deskbox/internal/oci"
+	"deskbox/internal/probe"
 	"deskbox/internal/session"
 )
 
@@ -14,7 +18,7 @@ const proxy = "http://127.0.0.1:3128"
 
 // verify runs probes inside a sandbox. Every target is the sandbox itself, the VM, or the stand-in on the VM's
 // loopback; refused names are refused by the proxy before any lookup, so nothing reaches a third party.
-func verify(ctx context.Context, c *client.Client, out, direct string) error {
+func verify(ctx context.Context, c *client.Client, out, direct string, probes bool) error {
 	r := &report{Started: time.Now().UTC()}
 	if err := c.WaitWarm(ctx, 1, 90*time.Second); err != nil {
 		return err
@@ -79,6 +83,12 @@ func verify(ctx context.Context, c *client.Client, out, direct string) error {
 	res = sh("cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes")
 	r.add("memory limit is 1 GiB", res.Output == "1073741824", res)
 
+	if probes {
+		if err := runProbes(ctx, c, id, out, r); err != nil {
+			return err
+		}
+	}
+
 	// Reset leaves nothing behind.
 	res = sh("echo dirty > /home/desk/marker && echo dirty > /tmp/marker && ls /home/desk/marker /tmp/marker")
 	r.add("write marker files before reset", res.ExitCode == 0, res)
@@ -99,4 +109,68 @@ func verify(ctx context.Context, c *client.Client, out, direct string) error {
 	ev, _ := c.Egress(ctx, id)
 	r.add("egress log", true, ev)
 	return r.write(out + "/verify.json")
+}
+
+// runProbes execs the escape-probe suite inside the sandbox, writes <out>/probes.json, and adds one summary check
+// to the report. The suite fails if any probe's syscall succeeded (an escape); a probe refused with an unexpected
+// errno is reported but does not fail the run.
+func runProbes(ctx context.Context, c *client.Client, id, out string, r *report) error {
+	res, err := c.Exec(ctx, id, oci.GuestPath, "probe")
+	if err != nil {
+		res = client.ExecResult{Output: err.Error(), ExitCode: -1}
+	}
+	var rep probe.Report
+	parseErr := json.Unmarshal(probeJSON(res.Output), &rep)
+	sum := probeSummary{Total: len(rep.Results), ExitCode: res.ExitCode}
+	for _, p := range rep.Results {
+		if p.Escaped {
+			sum.Escaped = append(sum.Escaped, p.Name)
+		} else {
+			sum.Refused++
+			if !p.Expected {
+				sum.Unexpected = append(sum.Unexpected, fmt.Sprintf("%s=%s", p.Name, p.Err))
+			}
+		}
+	}
+	if parseErr != nil {
+		sum.ParseError = parseErr.Error()
+	}
+	// Pass needs a parsed report that covers every probe, with none escaped.
+	pass := parseErr == nil && rep.Pass && probe.Evaluate(rep.Results) && len(rep.Results) == len(probe.Specs)
+	r.add("escape probes: every probe refused", pass, sum)
+	return writeProbes(out+"/probes.json", rep, res, parseErr)
+}
+
+type probeSummary struct {
+	Total      int      `json:"total"`
+	Refused    int      `json:"refused"`
+	Escaped    []string `json:"escaped,omitempty"`
+	Unexpected []string `json:"unexpected_errno,omitempty"`
+	ExitCode   int      `json:"exit_code"`
+	ParseError string   `json:"parse_error,omitempty"`
+}
+
+// probeJSON returns the JSON object in s, ignoring any runtime chatter around it (e.g. an exec warning on a
+// non-zero exit). It returns s unchanged when it finds no braces, so json.Unmarshal reports a clear error.
+func probeJSON(s string) []byte {
+	i := strings.IndexByte(s, '{')
+	j := strings.LastIndexByte(s, '}')
+	if i < 0 || j < i {
+		return []byte(s)
+	}
+	return []byte(s[i : j+1])
+}
+
+// writeProbes writes the probe report to path. When the report parsed it writes the report re-indented; when it did
+// not it writes the raw exec output, so there is always evidence to read.
+func writeProbes(path string, rep probe.Report, res client.ExecResult, parseErr error) error {
+	var b []byte
+	if parseErr == nil {
+		b, _ = json.MarshalIndent(rep, "", "  ")
+	} else {
+		b, _ = json.MarshalIndent(map[string]any{
+			"parse_error": parseErr.Error(), "exit_code": res.ExitCode, "output": res.Output,
+		}, "", "  ")
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
 }
