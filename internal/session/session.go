@@ -142,7 +142,7 @@ type Manager struct {
 	sessions  map[string]*Session
 	tokens    map[string]string // live credential -> session id
 	slots     []bool
-	lastClaim time.Time // when a session last got a sandbox; refills wait RefillDelay from here
+	lastClaim time.Time // when the latest claim began; a refill waits RefillDelay from here
 	pool      chan *sandbox
 	closed    bool
 	wg        sync.WaitGroup
@@ -231,22 +231,22 @@ func (m *Manager) filler() {
 	}
 }
 
-// pace holds a refill until RefillDelay has passed since the last claim, so a booting browser does not compete with
-// the page a new session is loading (under gVisor that contention made the warm p95 4-7 s). A claim during the wait
-// starts it over. It reports false if the manager is closing.
+// pace holds a refill until RefillDelay has passed since the latest claim began, so a booting browser does not compete
+// with the page a new session is loading (under gVisor that contention made the warm p95 4-7 s). The wait is fixed
+// when it starts: claims that begin during it do not extend it, or claims that keep coming would keep the pool empty.
+// It reports false if the manager is closing.
 func (m *Manager) pace() bool {
-	for {
-		m.mu.Lock()
-		wait := time.Until(m.lastClaim.Add(m.cfg.RefillDelay))
-		m.mu.Unlock()
-		if wait <= 0 {
-			return true
-		}
-		select {
-		case <-m.stop:
-			return false
-		case <-time.After(wait):
-		}
+	m.mu.Lock()
+	wait := time.Until(m.lastClaim.Add(m.cfg.RefillDelay))
+	m.mu.Unlock()
+	if wait <= 0 {
+		return true
+	}
+	select {
+	case <-m.stop:
+		return false
+	case <-time.After(wait):
+		return true
 	}
 }
 
@@ -429,19 +429,22 @@ func (m *Manager) destroy(sb *sandbox) {
 	m.freeSlot(sb.slot)
 }
 
-// claim takes a warm sandbox, or boots one.
+// claim takes a warm sandbox, or boots one. It notes its start before it takes from the pool, so the refill that take
+// wakes waits behind this claim, also when the claim drops the sandbox and boots its own.
 func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 	t0 := time.Now()
+	m.mu.Lock()
+	m.lastClaim = t0
+	m.mu.Unlock()
 	for {
 		select {
 		case sb := <-m.pool:
+			m.kick()
 			if err := m.ready(sb); err != nil {
 				m.cfg.Logf("claim %s: %v", sb.id, err)
-				m.kick()
 				m.destroy(sb)
 				continue
 			}
-			m.claimed()
 			return sb, Timing{Warm: true, ClaimMS: ms(time.Since(t0))}, nil
 		default:
 		}
@@ -451,7 +454,7 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 	if err != nil {
 		return nil, Timing{}, err
 	}
-	m.claimed()
+	m.kick()
 	return sb, Timing{ClaimMS: ms(time.Since(t0)), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
 }
 
@@ -467,15 +470,6 @@ func (m *Manager) ready(sb *sandbox) error {
 		return nil
 	}
 	return setCPUWeight(filepath.Join(m.cfg.CgroupRoot, sb.id), claimedCPUWeight)
-}
-
-// claimed notes that a session just got a sandbox, then wakes the filler, which waits RefillDelay from now. In that
-// order: a filler woken first would see the previous claim and boot at once.
-func (m *Manager) claimed() {
-	m.mu.Lock()
-	m.lastClaim = time.Now()
-	m.mu.Unlock()
-	m.kick()
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

@@ -150,29 +150,52 @@ func TestWarmPoolAndReset(t *testing.T) {
 }
 
 func TestRefillWaitsBehindClaims(t *testing.T) {
-	const delay = 500 * time.Millisecond
-	m, _ := newManagerCfg(t, Config{PoolSize: 1, RefillDelay: delay})
+	const delay = 300 * time.Millisecond
+	root := t.TempDir()
+	m, f := newManagerCfg(t, Config{PoolSize: 1, CgroupRoot: root, RefillDelay: delay})
 	waitPool(t, m, 1) // the first fill has no claim to wait behind
+	// A warm claim, then one that cannot raise its warm sandbox, drops it and boots its own. The refill waits behind
+	// each from the claim's start: the take that wakes it must not find the claim unrecorded.
+	for _, drop := range []bool{false, true} {
+		if drop {
+			os.Remove(filepath.Join(root, onlySandbox(t, f), "cpu.weight"))
+		}
+		t0 := time.Now()
+		s, tm, err := m.Create(context.Background(), Spec{})
+		if err != nil || tm.Warm == drop {
+			t.Fatalf("create %+v %v, want warm %v", tm, err, !drop)
+		}
+		waitPool(t, m, 1)
+		if d := time.Since(t0); d < delay {
+			t.Fatalf("pool refilled %v after the claim (dropped %v), want at least %v", d, drop, delay)
+		}
+		m.Delete(s.ID)
+	}
+}
+
+// Claims that keep coming faster than RefillDelay do not keep the pool empty: a claim during the wait does not start
+// it over, so the pool is warm again one delay after the claim that emptied it.
+func TestSteadyClaimsDoNotStarveRefill(t *testing.T) {
+	const delay = 300 * time.Millisecond
+	m, _ := newManagerCfg(t, Config{PoolSize: 1, RefillDelay: delay})
+	waitPool(t, m, 1)
 	t0 := time.Now()
-	if _, tm, err := m.Create(context.Background(), Spec{}); err != nil || !tm.Warm {
+	s, tm, err := m.Create(context.Background(), Spec{})
+	if err != nil || !tm.Warm {
 		t.Fatalf("create %+v %v", tm, err)
 	}
-	waitPool(t, m, 1)
-	if d := time.Since(t0); d < delay {
-		t.Fatalf("pool refilled %v after the claim, want at least %v", d, delay)
-	}
-	// A claim while the refill waits starts the wait over. This one finds the pool empty and boots its own sandbox.
-	if _, _, err := m.Create(context.Background(), Spec{}); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(delay / 5)
-	t1 := time.Now()
-	if _, tm, err := m.Create(context.Background(), Spec{}); err != nil || tm.Warm {
-		t.Fatalf("create %+v %v, want a cold boot", tm, err)
-	}
-	waitPool(t, m, 1)
-	if d := time.Since(t1); d < delay {
-		t.Fatalf("pool refilled %v after the last claim, want at least %v", d, delay)
+	for {
+		time.Sleep(delay / 5)
+		tm, err := m.Reset(context.Background(), s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tm.Warm {
+			return
+		}
+		if d := time.Since(t0); d > 4*delay {
+			t.Fatalf("no warm claim %v after the pool emptied, with a claim every %v", d, delay/5)
+		}
 	}
 }
 
