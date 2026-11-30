@@ -1,0 +1,19 @@
+# CPUs a sandbox's processes see, with deskboxd --cpus 1.5 and without. 2026-11-30T08:42:00Z, on ecde888, in the deskbox VM.
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 0 --max 1 --cpus 0 --allow-exec
+$ POST /v1/sessions/s-5bf394876c89b68e/exec {"argv":["sh","-c","nproc; grep -c ^processor /proc/cpuinfo; cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo no-cpu.max"]}
+{"exit_code":0,"output":"4\n4\nmax 100000\n"}
+
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 0 --max 1 --cpus 1.5 --allow-exec
+$ POST /v1/sessions/s-0999624cf7f98654/exec {"argv":["sh","-c","nproc; grep -c ^processor /proc/cpuinfo; cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo no-cpu.max"]}
+{"exit_code":0,"output":"4\n4\n150000 100000\n"}
+
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 0 --max 1 --cpus 0 --allow-exec
+$ POST /v1/sessions/s-80925dbfa28a8170/exec {"argv":["sh","-c","nproc; grep -c ^processor /proc/cpuinfo; cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo no-cpu.max"]}
+{"exit_code":0,"output":"4\n4\nno-cpu.max\n"}
+
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 0 --max 1 --cpus 1.5 --allow-exec
+$ POST /v1/sessions/s-fa508169a020a623/exec {"argv":["sh","-c","nproc; grep -c ^processor /proc/cpuinfo; cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo no-cpu.max"]}
+{"exit_code":0,"output":"2\n2\nno-cpu.max\n"}
+
+$ limactl shell deskbox -- sh -c 'ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l'
+0

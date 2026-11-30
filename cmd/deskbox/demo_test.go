@@ -25,8 +25,8 @@ import (
 	"deskbox/internal/standin"
 )
 
-// fakeDeskboxd is an in-process deskboxd whose guests answer every screenshot with screen().
-func fakeDeskboxd(t *testing.T, screen func() []byte) *client.Client {
+// demoDeskboxd is an in-process deskboxd whose guests answer every screenshot with screen().
+func demoDeskboxd(t *testing.T, screen func() []byte) *client.Client {
 	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "deskbox-demo-") // short: a Unix socket path has a length limit
 	if err != nil {
@@ -34,7 +34,7 @@ func fakeDeskboxd(t *testing.T, screen func() []byte) *client.Client {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	f := fakert.New()
-	f.Screen = screen
+	f.Shot = func(string) []byte { return screen() }
 	m, err := session.New(session.Config{Runtime: f, Rootfs: "/r", GuestBin: "/g", StateDir: dir, PoolSize: 1,
 		MaxSessions: 2, ReadyWait: 5 * time.Second})
 	if err != nil {
@@ -119,7 +119,7 @@ func TestDemoRecord(t *testing.T) {
 			pages = append(pages, page(t, 64, true, i))
 		}
 		var n atomic.Int64
-		c := fakeDeskboxd(t, func() []byte { return pages[n.Add(1)%16] }) // every screenshot differs from the last
+		c := demoDeskboxd(t, func() []byte { return pages[n.Add(1)%16] }) // every screenshot differs from the last
 		out := t.TempDir()
 		if err := demo(ctx, c, out, record.DefaultFPS); err == nil || !strings.Contains(err.Error(), "checks failed") {
 			t.Fatalf("want the browser checks to fail, got %v", err)
@@ -163,7 +163,7 @@ func TestDemoRecord(t *testing.T) {
 	t.Run("stop fails", func(t *testing.T) {
 		// demo's own check decodes any width, the recorder refuses each of these: no frames, so Stop fails.
 		wide := page(t, 4097, true, 0)
-		c := fakeDeskboxd(t, func() []byte { return wide })
+		c := demoDeskboxd(t, func() []byte { return wide })
 		out := t.TempDir()
 		if err := os.WriteFile(filepath.Join(out, "demo.json"), []byte("an older run's report\n"), 0o644); err != nil {
 			t.Fatal(err)
@@ -184,7 +184,7 @@ func TestDemoRecord(t *testing.T) {
 
 	t.Run("fails part way", func(t *testing.T) {
 		blank := page(t, 64, false, 0) // the text box never paints
-		c := fakeDeskboxd(t, func() []byte { return blank })
+		c := demoDeskboxd(t, func() []byte { return blank })
 		out := t.TempDir()
 		if err := demo(ctx, c, out, record.DefaultFPS); err == nil || !strings.Contains(err.Error(), "never painted") {
 			t.Fatalf("want the demo to stop at the text box, got %v", err)

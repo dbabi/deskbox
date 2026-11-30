@@ -1,0 +1,64 @@
+# Processes and address spaces in one gVisor sandbox, and what summing smaps_rollup per process gives.
+# 2026-11-30T08:36:58Z, on ecde888, in the deskbox VM. Commands, then their output.
+# The check (python3 in the VM, kcmp(2) KCMP_VM to group the sandbox's pids by address space):
+#   # One-off check (not committed): which pids in each sandbox cgroup share an address space (kcmp KCMP_VM).
+#   import ctypes, os, glob, collections
+#   libc = ctypes.CDLL(None, use_errno=True)
+#   SYS_kcmp = 272  # arm64
+#   KCMP_VM = 1
+#   def same_vm(a, b):
+#       r = libc.syscall(SYS_kcmp, a, b, KCMP_VM, 0, 0)
+#       if r < 0:
+#           raise OSError(ctypes.get_errno(), "kcmp")
+#       return r == 0
+#   def rollup(p):
+#       d = {}
+#       for line in open(f"/proc/{p}/smaps_rollup"):
+#           f = line.split()
+#           if f[0] in ("Rss:", "Pss:", "Pss_Anon:", "Pss_File:", "Pss_Shmem:"):
+#               d[f[0][:-1]] = int(f[1])
+#       return d
+#   for cg in sorted(glob.glob("/sys/fs/cgroup/deskbox/dbx-*")):
+#       pids = []
+#       for procs in glob.glob(cg + "/**/cgroup.procs", recursive=True):
+#           pids += [int(x) for x in open(procs).read().split()]
+#       groups = []
+#       for p in pids:
+#           for g in groups:
+#               if same_vm(g[0], p):
+#                   g.append(p); break
+#           else:
+#               groups.append([p])
+#       comm = lambda p: open(f"/proc/{p}/comm").read().strip()
+#       tot = collections.Counter(); dedup = collections.Counter()
+#       for p in pids:
+#           tot.update(rollup(p))
+#       for g in groups:
+#           dedup.update(rollup(g[0]))
+#       print(os.path.basename(cg), "pids", len(pids), "address spaces", len(groups))
+#       print("  group sizes/comms:", [(len(g), comm(g[0])) for g in groups])
+#       print("  sum over pids (MiB):", {k: round(v/1024, 1) for k, v in tot.items()})
+#       print("  once per mm   (MiB):", {k: round(v/1024, 1) for k, v in dedup.items()})
+#       print("  cgroup memory.current MiB:", round(int(open(cg + "/memory.current").read())/2**20, 1))
+
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 0 --max 2
+$ curl -fsS -XPOST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}'; sleep 8
+session s-9e5e8672bc313d01
+$ limactl shell deskbox -- sudo python3 -I /deskbox/bin/deskbox-mmcheck.py
+dbx-3ed03feae7b1 pids 49 address spaces 15
+  group sizes/comms: [(1, 'exe'), (1, 'gvisor_sentry'), (1, 'gvisor_sentry'), (5, 'gvisor_sentry'), (2, 'gvisor_sentry'), (5, 'gvisor_sentry'), (2, 'gvisor_sentry'), (2, 'gvisor_sentry'), (5, 'gvisor_sentry'), (3, 'gvisor_sentry'), (2, 'gvisor_sentry'), (5, 'gvisor_sentry'), (5, 'gvisor_sentry'), (5, 'gvisor_sentry'), (5, 'gvisor_sentry')]
+  sum over pids (MiB): {'Rss': 3611.1, 'Pss': 1742.0, 'Pss_Anon': 35.5, 'Pss_File': 1132.8, 'Pss_Shmem': 573.7}
+  once per mm   (MiB): {'Rss': 970.3, 'Pss': 509.7, 'Pss_Anon': 35.3, 'Pss_File': 285.8, 'Pss_Shmem': 188.6}
+  cgroup memory.current MiB: 250.0
+$ limactl shell deskbox -- sudo /deskbox/hack/density-probe.sh | awk (procs, address spaces, smaps totals in MiB)
+procs 49 address spaces 15
+smaps Pss 509.7 MiB
+smaps Pss_Anon 35.3 MiB
+smaps Pss_File 285.8 MiB
+smaps Pss_Shmem 188.6 MiB
+smaps Rss 970.4 MiB
+VM Cached 733.0 MiB
+VM Shmem 193.3 MiB
+$ curl -fsS -XDELETE 127.0.0.1:18170/v1/sessions/s-9e5e8672bc313d01; limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+$ limactl shell deskbox -- sh -c 'ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l'
+0
