@@ -47,7 +47,8 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
 - `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, runs actions on the X display, forwards
   chromium's proxy port to the egress socket.
-- `cmd/deskbox`: the scripted driver (`demo`), isolation checks (`verify`) and timings (`bench`).
+- `cmd/deskbox`: the scripted driver (`demo`), isolation checks (`verify`), timings (`bench`) and a Claude
+  computer-use loop (`agent`).
 - `internal/egress`: the proxy. `internal/session`: lifecycle and pool. `internal/oci`, `internal/seccomp`: the
   container spec. `internal/x11`, `internal/keys`, `internal/guest`: actions.
 
@@ -74,6 +75,16 @@ it checked.
 vm/up.sh                    # create and provision the Lima VM (Debian 13, rootfs, runc/crun/gVisor)
 hack/e2e.sh runc crun runsc # build, then demo + verify + bench per runtime; evidence in results/<runtime>/
 limactl stop deskbox
+```
+
+`deskbox agent` lets Claude drive a session: it creates one on the stand-in app (or takes `--session <id>`) and
+loops screenshot, model, actions until Claude ends its turn or `--max-steps` (30) model calls have run. Each step,
+with its timings and screenshots, goes to `--out`. The key comes from `ANTHROPIC_API_KEY` on the Mac and goes only
+to Anthropic's API, never to deskboxd or the sandbox. `DESKBOX_MODEL` overrides the model (`claude-opus-5-5`).
+
+```
+limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1
+go run ./cmd/deskbox agent --task "Type hello into the text box" --out results/agent
 ```
 
 ## Related projects, and how this differs

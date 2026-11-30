@@ -68,6 +68,8 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 			switch req.Action.Action {
 			case "screenshot":
 				resp.Image = []byte("png:" + id)
+			case "cursor_position":
+				resp.Cursor = []int{640, 400}
 			case "navigate":
 				f.Mu.Lock()
 				f.Navs[id] = append(f.Navs[id], req.Action.URL)
