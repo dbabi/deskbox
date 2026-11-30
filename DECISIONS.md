@@ -97,3 +97,31 @@ deskboxd refuses to listen on anything but a loopback IP, and Lima forwards the 
 is no token: a home-made bearer secret would be invented auth, and the sandboxes hold only fake credentials. Anyone
 with a shell on the Mac can drive the sandboxes; that is the stated trust boundary for v0. `POST /exec` (used by the
 isolation checks) is off unless deskboxd runs with `--allow-exec`.
+
+## 11. Navigation waits 100 ms after ctrl+L and types 2 ms per key
+
+A 20 ms pause with no per-key delay saved about 150 ms per navigation on runc, but under gVisor chromium dropped the
+first keys ("http:" lost, `results/runsc/demo` on the first run). Correct beats fast: the pause is back to 100 ms,
+and the timings report navigation separately from the sandbox swap so the cost is visible. The real fix is not to
+navigate by keyboard at all (a guest-side control channel to the browser); listed in STATUS.md.
+
+## 12. deskboxd removes sandbox cgroups itself, after they empty
+
+Found by the gVisor investigation: 220 stale `/sys/fs/cgroup/deskbox/dbx-*` cgroups after a few hundred sandboxes.
+The runtime's kill returns before the processes exit, so an immediate rmdir gets EBUSY. Teardown now writes
+`cgroup.kill`, waits for `populated 0` (up to 5 s), then removes the dir; deskboxd's startup removes empty leftovers.
+`hack/e2e.sh` fails if any sandbox cgroup is left after the daemon stops.
+
+## 13. gVisor checks are runtime-aware where the guest view differs, and backed by a host-side check
+
+Under runsc the guest sees gVisor's own identity uid_map, a sysfs without `class/net`, and cgroup v1 controller dirs.
+`verify` reads `/proc/net/dev`, `/proc/mounts` and either cgroup layout, and accepts gVisor's identity map only
+together with `hack/host-uids.sh`, which reads the host uid of every process in a sandbox cgroup (the Sentry and
+gofer run as host uid 1048576 = the slot's range) and fails on any host root. gVisor runs with `--network=none` (its
+netstack, loopback only), `--host-uds=open` (to reach the bind-mounted sockets), `--oci-seccomp` (apply the spec's
+filter inside the sandbox) and the systrap platform.
+
+## 14. Rootfs mount point /home/desk belongs to root
+
+`useradd -m` had made it owned by uid 1000 on the host side, which in the VM is the Lima user. It is only a mount
+point for the session's tmpfs, so the image now has it root:root 0755.

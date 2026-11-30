@@ -50,6 +50,7 @@ type Config struct {
 	Static      map[string]string // stand-in hosts: name -> loopback addr
 	AllowExec   bool              // tests only: run commands in a sandbox
 	ReadyWait   time.Duration     // how long a sandbox may take to say hello
+	CgroupRoot  string            // host dir of sandbox cgroups ("" skips removal); runtimes don't all remove them
 	Logf        func(format string, a ...any)
 }
 
@@ -366,6 +367,11 @@ func (m *Manager) destroy(sb *sandbox) {
 	}
 	if err := m.cfg.Runtime.Kill(sb.id); err != nil {
 		m.cfg.Logf("kill %s: %v", sb.id, err)
+	}
+	if m.cfg.CgroupRoot != "" {
+		if err := removeCgroup(filepath.Join(m.cfg.CgroupRoot, sb.id), 5*time.Second); err != nil {
+			m.cfg.Logf("cgroup %s: %v", sb.id, err)
+		}
 	}
 	if sb.ctl != nil {
 		sb.ctl.Close()

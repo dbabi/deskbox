@@ -17,8 +17,10 @@ chroot "$work" apt-get clean
 umount "$work/proc"
 trap - EXIT
 
-# Session user, uid 1000 inside the container.
-chroot "$work" useradd -u 1000 -m -s /bin/sh desk
+# Session user, uid 1000 inside the container. /home/desk is only a mount point for the session's tmpfs; root owns
+# it in the image, so it never belongs to whatever host uid 1000 is.
+chroot "$work" useradd -u 1000 -M -d /home/desk -s /bin/sh desk
+install -d -m 0755 -o root -g root "$work/home/desk"
 rm -rf "$work/var/lib/apt/lists/"* "$work/var/cache/apt/"*
 # Mount points the OCI config uses.
 mkdir -p "$work/run/deskbox" "$work/opt/deskbox"

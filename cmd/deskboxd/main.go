@@ -64,7 +64,8 @@ func main() {
 		log.Fatal(err)
 	}
 	sandboxes := filepath.Join(*state, "s")
-	cleanup(o, sandboxes)
+	const cgroupRoot = "/sys/fs/cgroup/deskbox"
+	cleanup(o, sandboxes, cgroupRoot)
 
 	static := map[string]string{}
 	for _, h := range standinHosts {
@@ -73,7 +74,7 @@ func main() {
 	m, err := session.New(session.Config{
 		Runtime: o, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
 		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, Static: static,
-		AllowExec: *allowExec, Logf: log.Printf,
+		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -118,7 +119,7 @@ func loopback(addr string) error {
 
 // cleanup removes sandboxes a previous deskboxd left behind. The runtime root is deskboxd's own, so everything in it
 // is ours.
-func cleanup(o session.OCI, dir string) {
+func cleanup(o session.OCI, dir, cgroups string) {
 	out, _ := exec.Command(o.Bin, append(append([]string{"--root", o.Root}, o.Flags...), "list", "-q")...).Output()
 	for _, id := range strings.Fields(string(out)) {
 		if strings.HasPrefix(id, "dbx-") {
@@ -128,4 +129,11 @@ func cleanup(o session.OCI, dir string) {
 		}
 	}
 	os.RemoveAll(dir)
+	// Empty cgroups of sandboxes that are gone. rmdir fails on one that still has processes, which is what we want.
+	old, _ := filepath.Glob(filepath.Join(cgroups, "dbx-*"))
+	for _, d := range old {
+		if err := os.Remove(d); err != nil {
+			log.Printf("cleanup %s: %v", d, err)
+		}
+	}
 }

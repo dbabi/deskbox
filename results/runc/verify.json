@@ -1,5 +1,5 @@
 {
-  "started": "2026-11-30T01:38:02.649191Z",
+  "started": "2026-11-30T01:55:03.942135Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
@@ -21,7 +21,7 @@
       "name": "HTTPS (CONNECT) to a host off the allowlist: refused",
       "pass": true,
       "detail": {
-        "output": "c000url: (56) CONNECT tunnel failed, response 403",
+        "output": "curl: (56) CONNECT tunnel failed, response 403\n000",
         "exit_code": 56
       }
     },
@@ -45,7 +45,7 @@
       "name": "direct connection to the VM, bypassing the proxy: fails",
       "pass": true,
       "detail": {
-        "output": "c000url: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server",
+        "output": "curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server\n000",
         "exit_code": 7
       }
     },
@@ -66,7 +66,7 @@
       }
     },
     {
-      "name": "runs as uid 1000 with no capabilities and no_new_privs",
+      "name": "the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs",
       "pass": true,
       "detail": {
         "output": "1000\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\nCapBnd:\t0000000000000000\nCapAmb:\t0000000000000000\nNoNewPrivs:\t1",
@@ -98,18 +98,18 @@
       }
     },
     {
-      "name": "shared rootfs is read-only",
+      "name": "shared rootfs is mounted read-only",
       "pass": true,
       "detail": {
-        "output": "touch: cannot touch '/usr/bin/deskbox-probe': Read-only file system\nrc=1",
+        "output": "ro,relatime,discard,errors=remount-ro",
         "exit_code": 0
       }
     },
     {
-      "name": "cgroup limits applied",
+      "name": "memory limit is 1 GiB",
       "pass": true,
       "detail": {
-        "output": "1073741824\n1024",
+        "output": "1073741824",
         "exit_code": 0
       }
     },
@@ -131,10 +131,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-b06774e7c403e36a",
-            "created": "2026-11-30T01:38:02.722972569Z",
+            "id": "s-ff33a06570f60200",
+            "created": "2026-11-30T01:55:03.994257864Z",
             "generation": 2,
-            "sandbox": "dbx-201a48d1cb7c",
+            "sandbox": "dbx-bbeaa665bf3e",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -146,8 +146,9 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 0.007,
-            "warm": true
+            "total_ms": 0.008,
+            "warm": true,
+            "claim_ms": 0
           }
         }
       }
@@ -168,7 +169,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T01:38:02.771265365Z",
+          "time": "2026-11-30T01:55:04.04158868Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -178,7 +179,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:38:02.823389113Z",
+          "time": "2026-11-30T01:55:04.100975312Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -187,7 +188,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:38:02.886390596Z",
+          "time": "2026-11-30T01:55:04.153273307Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -196,7 +197,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:38:02.943143075Z",
+          "time": "2026-11-30T01:55:04.188812791Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -205,7 +206,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:38:03.481076373Z",
+          "time": "2026-11-30T01:55:04.54358773Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,

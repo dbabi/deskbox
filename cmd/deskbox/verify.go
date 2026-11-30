@@ -46,7 +46,8 @@ func verify(ctx context.Context, c *client.Client, out, direct string) error {
 	r.add("HTTPS (CONNECT) to a host off the allowlist: refused", res.ExitCode != 0 && strings.Contains(res.Output, "403"), res)
 	res = curl("-x", proxy, "http://app.deskbox.test:8080/")
 	r.add("allowlisted host on a port not allowed: 403", res.Output == "403", res)
-	res = sh("ls /sys/class/net")
+	// /proc/net/dev lists the netns's interfaces on every runtime (gVisor's sysfs has no class/net).
+	res = sh("tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' '")
 	r.add("sandbox network namespace has loopback only", res.Output == "lo", res)
 	if direct != "" {
 		res = curl("--noproxy", "*", "http://"+direct+"/")
@@ -54,22 +55,29 @@ func verify(ctx context.Context, c *client.Client, out, direct string) error {
 	}
 	res = sh("getent hosts deskbox-probe.invalid; echo rc=$?")
 	r.add("no DNS from the sandbox", strings.Contains(res.Output, "rc=2"), res)
-	res = sh("grep -rl dbx_fake_ /home /tmp /run /dev/shm /var/tmp /proc/self/environ 2>/dev/null; echo found=$?")
-	r.add("session credential is nowhere in the sandbox's writable state", strings.HasSuffix(res.Output, "found=1"), res)
+	// grep exits 1 only when it read everything and matched nothing; 2 (an unreadable path) fails the check.
+	res = sh("grep -rl dbx_fake_ /home/desk /tmp /run /dev/shm /var/tmp /proc/1/environ; echo found=$?")
+	r.add("session credential is nowhere in the sandbox's writable state", res.Output == "found=1", res)
 
 	res = sh("grep -E '^Uid' /proc/1/status | cut -f2; grep -E '^Cap(Inh|Prm|Eff|Bnd|Amb)' /proc/1/status; grep NoNewPrivs /proc/1/status")
 	r.add("the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs", strings.HasPrefix(res.Output, "1000") &&
 		strings.Count(res.Output, "0000000000000000") == 5 && strings.Contains(res.Output, "NoNewPrivs:\t1"), res)
 	res = sh("cat /proc/self/uid_map")
-	r.add("user namespace maps the sandbox to an unprivileged host range", !strings.Contains(res.Output, " 0 ") || !strings.HasPrefix(strings.Fields(res.Output + " x x")[1], "0"), res)
+	// runc and crun: the map must point at an unprivileged host range. gVisor shows the guest its own identity map;
+	// hack/host-uids.sh checks the host uid of every sandbox process, for all runtimes.
+	f := strings.Fields(res.Output)
+	gvisor := len(f) == 3 && f[0] == "0" && f[1] == "0" && f[2] == "4294967295"
+	r.add("user namespace maps the sandbox to an unprivileged host range (or gVisor's own map)",
+		gvisor || len(f) == 3 && f[0] == "0" && f[1] != "0", map[string]any{"uid_map": res.Output, "gvisor": gvisor})
 	res = sh("unshare -U true; echo rc=$?")
 	r.add("seccomp: no new user namespace", strings.Contains(res.Output, "rc=1") || strings.Contains(res.Output, "Operation not permitted"), res)
 	res = sh("unshare -n true; echo rc=$?")
 	r.add("seccomp: no new network namespace", !strings.HasSuffix(res.Output, "rc=0"), res)
-	res = sh("touch /usr/bin/deskbox-probe 2>&1; echo rc=$?")
-	r.add("shared rootfs is read-only", strings.Contains(res.Output, "Read-only file system"), res)
-	res = sh("cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/pids.max")
-	r.add("cgroup limits applied", res.ExitCode == 0 && !strings.Contains(res.Output, "max\nmax"), res)
+	res = sh("awk '$2 == \"/\" {print $4}' /proc/mounts")
+	r.add("shared rootfs is mounted read-only", strings.HasPrefix(res.Output, "ro"), res)
+	// cgroup v2 under runc and crun; gVisor presents v1 controllers.
+	res = sh("cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes")
+	r.add("memory limit is 1 GiB", res.Output == "1073741824", res)
 
 	// Reset leaves nothing behind.
 	res = sh("echo dirty > /home/desk/marker && echo dirty > /tmp/marker && ls /home/desk/marker /tmp/marker")

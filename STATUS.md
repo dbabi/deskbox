@@ -11,7 +11,10 @@ Updated 2026-11-29.
 | Reset returns the session to a clean state | `verify.json` (marker files gone, credential rotated), `demo.json` (cookie jar empty after reset) |
 | `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
 
-Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo and checks.
+Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (10/10) and isolation checks
+(18/18), with no sandbox process running as host root and no cgroup left behind. Numbers in `results/README.md`:
+warm-pool reset to first page request p50 241 ms (runc), 236 ms (crun), 477 ms (gVisor); without a pool 445, 430 and
+1634 ms. About 200 MiB per runc session, 260 MiB per gVisor session.
 
 ## What works
 
@@ -23,6 +26,8 @@ Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo
 
 ## Next
 
+0. Navigate without the keyboard: most of the warm reset time is keystroke navigation (DECISIONS.md 11).
+   Also pace pool refills behind active sessions (gVisor warm p95 of 4-7 s is refill contention).
 1. Firecracker backend. Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed). Plan: the same
    guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
    on), boot once, snapshot after the browser is up, restore per session. Expected win: reset as a memory-snapshot
@@ -31,6 +36,13 @@ Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo
 3. A real Claude computer-use loop against the API (owner's step: needs a real key).
 4. Video capture (ffmpeg x11grab in the guest, or frames from GetImage).
 5. Density beyond 6 sessions; per-session CPU caps.
+
+## Found and fixed during v0
+
+- Bind-mounted sysfs showed the VM's network devices inside the sandbox (now a fresh sysfs).
+- Stale sandbox cgroups leaked on every teardown (now removed after they empty).
+- `crun exec` probes ran without no_new_privs (exec now passes `--no-new-privs`; the check reads PID 1).
+- Keyboard navigation dropped keys under gVisor (slower, correct timing restored).
 
 ## Blocked
 

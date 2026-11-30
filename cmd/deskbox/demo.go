@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"image/png"
 	"time"
 
 	"deskbox/internal/client"
@@ -36,10 +39,19 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 	var rec standin.Record
 	loaded := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits >= 1 })
 	r.add("browser loaded the page through the proxy with the session credential", loaded && rec.Authorized >= 1, rec)
-	time.Sleep(500 * time.Millisecond) // let it paint
-	shot, err := c.Screenshot(ctx, id)
-	if err != nil {
-		return err
+	// Look before clicking, as an agent would: wait until the text box is on screen.
+	var shot client.Result
+	painted := poll(20*time.Second, func() bool {
+		s, err := c.Screenshot(ctx, id)
+		if err != nil {
+			return false
+		}
+		shot = s
+		return dark(s.Image, 41, inputBox[1])
+	})
+	if !painted {
+		save(out, "01-page.png", shot.Image)
+		return fmt.Errorf("text box never painted")
 	}
 	r.add("screenshot", len(shot.Image) > 0, map[string]any{"bytes": len(shot.Image), "ms": shot.MS})
 	if err := save(out, "01-page.png", shot.Image); err != nil {
@@ -110,4 +122,14 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 	ev, _ := c.Egress(ctx, id)
 	r.add("egress log", true, ev)
 	return r.write(out + "/demo.json")
+}
+
+// dark is whether the pixel at x, y of a PNG is near black: the text box's left border.
+func dark(img []byte, x, y int) bool {
+	m, err := png.Decode(bytes.NewReader(img))
+	if err != nil {
+		return false
+	}
+	r, g, b, _ := m.At(x, y).RGBA()
+	return r < 0x4000 && g < 0x4000 && b < 0x4000
 }

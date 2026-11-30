@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -225,6 +226,24 @@ func TestLimitAndBootFailure(t *testing.T) {
 	}
 	if _, _, err := m.Create(context.Background(), Spec{}); !errors.Is(err, ErrFull) {
 		t.Fatalf("4th session: %v", err)
+	}
+}
+
+func TestCgroupRemoved(t *testing.T) {
+	m, _ := newManager(t, 0, nil)
+	root := t.TempDir()
+	m.cfg.CgroupRoot = root
+	s, _, err := m.Create(context.Background(), Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	if err := os.Mkdir(filepath.Join(root, in.Sandbox), 0o755); err != nil { // as the runtime would
+		t.Fatal(err)
+	}
+	m.Delete(s.ID)
+	if _, err := os.Stat(filepath.Join(root, in.Sandbox)); !os.IsNotExist(err) {
+		t.Fatalf("cgroup left behind: %v", err)
 	}
 }
 

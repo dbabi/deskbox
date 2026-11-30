@@ -23,6 +23,8 @@ for rt in "${runtimes[@]}"; do
   vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1 --allow-exec
   ./bin/deskbox demo --out "$out/demo"
   ./bin/deskbox verify --out "$out" --direct "$direct"
+  # Host side, any runtime: the host uid of every process in a sandbox cgroup. None may be root.
+  vm sudo /deskbox/hack/host-uids.sh >"$out/host-uids.txt"
   echo "== $rt: timings, warm pool"
   vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1
   ./bin/deskbox bench --out "$out" --n "$n" --label pool1
@@ -30,6 +32,10 @@ for rt in "${runtimes[@]}"; do
   vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 0
   ./bin/deskbox bench --out "$out" --n "$n" --label pool0
   vm sudo /deskbox/vm/deskboxd.sh stop
+  # Every sandbox is gone: no cgroup left behind.
+  left=$(vm sh -c 'ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l')
+  echo "sandbox cgroups left after stop: $left" | tee "$out/cgroups-left.txt"
+  [ "$left" -eq 0 ]
   vm sh -c 'uname -r; nproc; free -m | sed -n 2p' >"$out/vm.txt"
   vm "$rt" --version >>"$out/vm.txt" 2>&1 || true
 done

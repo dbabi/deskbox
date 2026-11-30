@@ -17,9 +17,9 @@ const (
 	MaxText   = 10000
 	MaxScroll = 50
 	TypeDelay = 2 * time.Millisecond
-	// NavigateFocus is the pause after ctrl+L. X delivers the keys in order either way; the pause covers the omnibox
-	// opening its popup.
-	NavigateFocus = 20 * time.Millisecond
+	// NavigateFocus is the pause after ctrl+L. Chromium drops keys that arrive while the omnibox is still taking
+	// focus: with 20 ms and no per-key delay, gVisor runs lost "http:" (results/runsc/demo, 2026-11-29).
+	NavigateFocus = 100 * time.Millisecond
 	dragSteps     = 10
 	defaultCount  = 3
 )
@@ -242,7 +242,7 @@ func navigate(d Desktop, url string, sleep func(time.Duration)) error {
 		return err
 	}
 	sleep(NavigateFocus) // let the omnibox take focus
-	if err := d.Type(url, 0); err != nil {
+	if err := d.Type(url, TypeDelay); err != nil {
 		return err
 	}
 	return d.Chord([]uint32{keys.Return})
