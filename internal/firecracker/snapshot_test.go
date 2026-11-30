@@ -224,33 +224,42 @@ func TestQuiesce(t *testing.T) {
 	writeStat(t, cg, 0)
 	busy := make(chan struct{})
 	go func() {
-		// A CPU's worth of time for 300 ms, then nothing.
+		// A CPU's worth of time for 500 ms, then nothing. The calm intervals are 100 ms, so only a stall of this
+		// goroutine for two of them could pass for idle.
 		usec := 0
-		for t0 := time.Now(); time.Since(t0) < 300*time.Millisecond; time.Sleep(5 * time.Millisecond) {
+		for t0 := time.Now(); time.Since(t0) < 500*time.Millisecond; time.Sleep(5 * time.Millisecond) {
 			usec += 5000
 			writeStat(t, cg, usec)
 		}
 		close(busy)
 	}()
-	waited := quiesce(context.Background(), cg, 20*time.Millisecond, 10*time.Second)
+	waited := quiesce(context.Background(), cg, 100*time.Millisecond, 10*time.Second)
 	select {
 	case <-busy:
 	default:
 		t.Errorf("idle after %v, while still busy", waited)
 	}
 	if waited > 5*time.Second {
-		t.Errorf("waited %v for a cgroup idle since 300 ms", waited)
+		t.Errorf("waited %v for a cgroup idle since 500 ms", waited)
 	}
 	never := t.TempDir()
 	writeStat(t, never, 0)
+	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
-		for i := 1; i < 400; i++ {
+		defer close(stopped)
+		for i := 1; ; i++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
 			writeStat(t, never, i*20000)
-			time.Sleep(5 * time.Millisecond)
 		}
 	}()
-	if waited := quiesce(context.Background(), never, 20*time.Millisecond, 150*time.Millisecond); waited < 150*time.Millisecond ||
-		waited > time.Second {
+	waited = quiesce(context.Background(), never, 20*time.Millisecond, 150*time.Millisecond)
+	close(stop)
+	<-stopped // before the test's dirs go
+	if waited < 150*time.Millisecond || waited > time.Second {
 		t.Errorf("a cgroup never idle: waited %v, want the limit", waited)
 	}
 	if waited := quiesce(context.Background(), filepath.Join(cg, "none"), time.Second, time.Minute); waited > 100*time.Millisecond {
