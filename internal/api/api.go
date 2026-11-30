@@ -1,6 +1,7 @@
-// Package api is deskboxd's HTTP API. It listens on loopback only (cmd/deskboxd refuses anything else) and has no
-// authentication of its own: anyone who can reach the port can drive the sandboxes, which hold only fake
-// credentials. See DECISIONS.md.
+// Package api is deskboxd's HTTP API. On TCP it listens on loopback only (cmd/deskboxd refuses anything else) and has
+// no authentication of its own: anyone who can reach the port can drive the sandboxes, which hold only fake
+// credentials. PeerServer serves the same API on a Unix socket to the callers the kernel names as allowed. See
+// DECISIONS.md.
 package api
 
 import (
