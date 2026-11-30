@@ -1,13 +1,12 @@
 # Results
 
-The crun and runsc checks and timings were produced by `N=10 hack/e2e.sh runc crun runsc` on 2026-11-29, after the
-egress caps in #8 (a byte budget per session and a cap on requests in flight, both on at their defaults in every run),
-merged with the fuzzing fixes in #26; its log is [`e2e.txt`](e2e.txt). The runc ones were produced again by
-`N=10 hack/e2e.sh runc` on 2026-11-30, after the API socket in #12 (runc only: the change does not depend on the
-runtime); its log is [`runc/e2e.txt`](runc/e2e.txt), and the runc part of `e2e.txt` is the earlier run. Density was
-produced by `hack/density.sh <runtime> 6` at v0, on 2026-11-29. All of it ran in the deskbox Lima VM: vz with nested
-virtualization on an Apple M5 Pro, 4 vCPUs, 6 GiB, Debian 13, kernel 6.12.115. Raw data per runtime in
-`results/<runtime>/`.
+The checks and timings were produced by `N=10 hack/e2e.sh runc crun runsc` on 2026-11-30, after the density sweep
+and CPU cap in #13, merged with everything before it (the egress caps from #8 on at their defaults, no CPU cap); its
+log is [`e2e.txt`](e2e.txt). The density sweeps were produced by `hack/density.sh <runtime>` and
+`hack/density.sh <runtime> 32 1.5` the same day, on the same code; each one's log is next to its JSON. All of it ran in
+the deskbox Lima VM: vz with nested virtualization on an Apple M5 Pro, 4 vCPUs, 6 GiB, Debian 13, kernel 6.12.115.
+Raw data per runtime in `results/<runtime>/`. The Mac also ran other workflows' VMs: its load average was 17-28
+during e2e (first and last lines of `e2e.txt`) and 16-38 during the sweeps.
 
 ## Checks
 
@@ -43,62 +42,58 @@ every sandbox on demand.
 
 | runtime | pool | measurement | n | p50 ms | p95 ms | min | max |
 |---|---|---|---|---|---|---|---|
-| crun | 0 | create to first page request | 10 | 447.47 | 501.84 | 391.06 | 501.84 |
-| crun | 0 | reset to first page request | 10 | 441.96 | 495.48 | 369.02 | 495.48 |
-| crun | 0 | reset: sandbox swap | 10 | 221.21 | 264.77 | 144.19 | 264.77 |
-| crun | 0 | reset: navigate keystrokes | 10 | 175.64 | 180.65 | 165.41 | 180.65 |
-| crun | 0 | screenshot (1280x800 PNG) | 10 | 20.07 | 31.12 | 14.57 | 31.12 |
-| crun | 1 | create to first page request | 10 | 243.10 | 253.54 | 225.18 | 253.54 |
-| crun | 1 | reset to first page request | 10 | 246.06 | 292.06 | 236.19 | 292.06 |
+| crun | 0 | create to first page request | 10 | 440.42 | 449.42 | 419.88 | 449.42 |
+| crun | 0 | reset to first page request | 10 | 449.96 | 505.38 | 422.71 | 505.38 |
+| crun | 0 | reset: sandbox swap | 10 | 222.62 | 282.84 | 197.81 | 282.84 |
+| crun | 0 | reset: navigate keystrokes | 10 | 172.96 | 178.44 | 168.04 | 178.44 |
+| crun | 0 | screenshot (1280x800 PNG) | 10 | 19.89 | 24.84 | 18.64 | 24.84 |
+| crun | 1 | create to first page request | 10 | 236.05 | 251.41 | 230.01 | 251.41 |
+| crun | 1 | reset to first page request | 10 | 239.02 | 267.55 | 227.04 | 267.55 |
 | crun | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
-| crun | 1 | reset: navigate keystrokes | 10 | 189.39 | 211.82 | 181.91 | 211.82 |
-| crun | 1 | screenshot (1280x800 PNG) | 10 | 35.57 | 50.32 | 21.87 | 50.32 |
-| runc | 0 | create to first page request | 10 | 487.33 | 490.08 | 450.43 | 490.08 |
-| runc | 0 | reset to first page request | 10 | 468.12 | 495.47 | 461.16 | 495.47 |
-| runc | 0 | reset: sandbox swap | 10 | 246.39 | 269.82 | 236.34 | 269.82 |
-| runc | 0 | reset: navigate keystrokes | 10 | 171.29 | 174.47 | 165.14 | 174.47 |
-| runc | 0 | screenshot (1280x800 PNG) | 10 | 19.65 | 29.56 | 15.21 | 29.56 |
-| runc | 1 | create to first page request | 10 | 241.40 | 274.81 | 230.58 | 274.81 |
-| runc | 1 | reset to first page request | 10 | 254.34 | 270.73 | 240.99 | 270.73 |
-| runc | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
-| runc | 1 | reset: navigate keystrokes | 10 | 194.14 | 211.86 | 174.24 | 211.86 |
-| runc | 1 | screenshot (1280x800 PNG) | 10 | 33.65 | 62.40 | 19.37 | 62.40 |
-| runsc | 0 | create to first page request | 10 | 1640.91 | 2409.47 | 1463.13 | 2409.47 |
-| runsc | 0 | reset to first page request | 10 | 2346.32 | 3657.58 | 1846.92 | 3657.58 |
-| runsc | 0 | reset: sandbox swap | 10 | 1897.41 | 2929.82 | 1529.41 | 2929.82 |
-| runsc | 0 | reset: navigate keystrokes | 10 | 236.81 | 357.42 | 214.00 | 357.42 |
-| runsc | 0 | screenshot (1280x800 PNG) | 10 | 45.34 | 56.80 | 28.80 | 56.80 |
-| runsc | 1 | create to first page request | 10 | 373.18 | 440.76 | 319.60 | 440.76 |
-| runsc | 1 | reset to first page request | 10 | 609.83 | 642.31 | 561.76 | 642.31 |
+| crun | 1 | reset: navigate keystrokes | 10 | 184.51 | 213.21 | 173.47 | 213.21 |
+| crun | 1 | screenshot (1280x800 PNG) | 10 | 31.49 | 48.92 | 20.99 | 48.92 |
+| runc | 0 | create to first page request | 10 | 480.92 | 504.82 | 454.42 | 504.82 |
+| runc | 0 | reset to first page request | 10 | 488.80 | 506.92 | 456.13 | 506.92 |
+| runc | 0 | reset: sandbox swap | 10 | 263.81 | 271.80 | 232.53 | 271.80 |
+| runc | 0 | reset: navigate keystrokes | 10 | 171.32 | 175.38 | 166.68 | 175.38 |
+| runc | 0 | screenshot (1280x800 PNG) | 10 | 20.85 | 34.71 | 15.33 | 34.71 |
+| runc | 1 | create to first page request | 10 | 242.16 | 257.09 | 229.24 | 257.09 |
+| runc | 1 | reset to first page request | 10 | 241.97 | 303.60 | 225.09 | 303.60 |
+| runc | 1 | reset: sandbox swap | 10 | 0.00 | 0.01 | 0.00 | 0.01 |
+| runc | 1 | reset: navigate keystrokes | 10 | 190.22 | 199.06 | 171.32 | 199.06 |
+| runc | 1 | screenshot (1280x800 PNG) | 10 | 30.32 | 49.86 | 16.00 | 49.86 |
+| runsc | 0 | create to first page request | 10 | 1401.60 | 1450.34 | 1367.50 | 1450.34 |
+| runsc | 0 | reset to first page request | 10 | 2054.46 | 2112.76 | 1934.76 | 2112.76 |
+| runsc | 0 | reset: sandbox swap | 10 | 1738.76 | 1789.10 | 1630.39 | 1789.10 |
+| runsc | 0 | reset: navigate keystrokes | 10 | 223.51 | 226.81 | 208.92 | 226.81 |
+| runsc | 0 | screenshot (1280x800 PNG) | 10 | 45.65 | 50.94 | 35.57 | 50.94 |
+| runsc | 1 | create to first page request | 10 | 386.97 | 474.98 | 288.68 | 474.98 |
+| runsc | 1 | reset to first page request | 10 | 551.29 | 682.89 | 487.14 | 682.89 |
 | runsc | 1 | reset: sandbox swap | 10 | 0.00 | 0.00 | 0.00 | 0.00 |
-| runsc | 1 | reset: navigate keystrokes | 10 | 354.32 | 371.22 | 339.21 | 371.22 |
-| runsc | 1 | screenshot (1280x800 PNG) | 10 | 58.52 | 69.25 | 41.09 | 69.25 |
+| runsc | 1 | reset: navigate keystrokes | 10 | 355.49 | 367.62 | 320.64 | 367.62 |
+| runsc | 1 | screenshot (1280x800 PNG) | 10 | 67.73 | 95.30 | 52.19 | 95.30 |
 
 Reading the numbers:
 
-- With a warm pool, the sandbox swap costs microseconds (a channel receive). Reset to page is 254 ms on runc and
-  246 ms on crun at p50, and most of it is the keystroke navigation (194 and 189 ms): a 100 ms pause after ctrl+L
+- With a warm pool, the sandbox swap costs microseconds (a channel receive). Reset to page is 242 ms on runc and
+  239 ms on crun at p50, and most of it is the keystroke navigation (190 and 185 ms): a 100 ms pause after ctrl+L
   plus 2 ms per character. A faster pause dropped keys under gVisor (`DECISIONS.md` 11). Navigating over a channel
   the browser exposes instead of the keyboard would remove most of it.
-- Without a pool, a runc or crun sandbox goes from nothing to a mapped chromium window in about 220-250 ms. gVisor
-  takes about 1.9 s: chromium starting under systrap is the cost. Its cold reset p95 of 3.66 s is one boot that took
-  2.9 s; a boot never touches the proxy.
-- runc and crun stay near v0's level (N=20, warm reset to page p50 241 ms on runc, 236 ms on crun:
-  `git show 1da0262:results/README.md`). runc's rerun after #12 has 254 ms, against 238 ms in the run after #8, under
-  a load average of 13-17. The keystrokes alone, which never touch the API, are 11 ms of the 16 ms (194 against
-  183 ms), and e2e drives the API over TCP as before, so this reads as run-to-run. The run after #26 had 371 and
-  271 ms under a load average of about 20 (`git show 1f1afb1:results/README.md`). On both runtimes the page request
-  reaches the stand-in 54-57 ms p50 after the API answers, as at v0 (53-67 ms; the bench polls the stand-in every
-  50 ms).
-- gVisor's warm reset to page is 610 ms p50, against 552 ms after #26 and 477 ms at v0. The caps are not the
-  difference. With the same deskboxd, caps off and on, alternated twice (N=10 each, `runsc/caps-ab/`), the means of
+- Without a pool, a runc or crun sandbox goes from nothing to a mapped chromium window in about 220-265 ms. gVisor
+  takes about 1.7 s: chromium starting under systrap is the cost.
+- runc and crun are at v0's level (N=20, warm reset to page p50 241 ms on runc, 236 ms on crun:
+  `git show 1da0262:results/README.md`). With no `--cpus`, #13 leaves the sandbox spec byte for byte as it was (PR #24
+  compares `oci.Spec`'s output before and after with `cmp`), so this run and the runs after #8 and #12 (238-254 ms on
+  runc) differ run to run, not by code. On both runtimes the page request reaches the stand-in 53-54 ms p50 after the
+  API answers, as at v0 (53-67 ms; the bench polls the stand-in every 50 ms).
+- gVisor's warm reset to page is 551 ms p50, against 610 ms after #8 and 477 ms at v0. The egress caps are not the
+  difference: with the same deskboxd, caps off and on, alternated twice (N=10 each, `runsc/caps-ab/`), the means of
   the 20 runs per arm are 599 and 618 ms (reset to page, permutation p=0.44) and 397 and 407 ms (create to page,
-  p=0.59). The keystrokes alone, which never touch the proxy, differ by 5 ms (p=0.64). The Mac's load average was 19
-  when the run after #8 started and 28 when its gVisor timings ended (end of `e2e.txt`).
-- v0's run had gVisor warm-pool p95s of 4-7 s; the run after #8 has 0.44 s (create) and 0.64 s (reset), so the
-  spikes come and go. They look like the pool refilling in the background while the session's browser loads: both
-  compete for the VM's 4 vCPUs, and a booting chromium under gVisor is CPU-heavy. Pacing refills behind active
-  sessions is on the roadmap.
+  p=0.59).
+- v0's run had gVisor warm-pool p95s of 4-7 s; this run has 0.47 s (create) and 0.68 s (reset), so the spikes come
+  and go. They look like the pool refilling in the background while the session's browser loads: both compete for
+  the VM's 4 vCPUs, and a booting chromium under gVisor is CPU-heavy. Pacing refills behind active sessions is on the
+  roadmap.
 - Screenshot is GetImage plus PNG encode in the guest, then base64 in JSON to the Mac.
 
 ## Egress caps (`runc/egress-caps.txt`, `runsc/caps-ab/`)
@@ -139,14 +134,75 @@ existing dir's mode, so it stopped with `/run/deskbox: mode 700 keeps group 4242
 it started. After a VM restart, with no state dir yet, the same start worked the first time: deskboxd made the dir
 0711 before runc made its 0700 root in it, and the supplementary member was served (end of `api-socket.txt`).
 
-## Density (`<runtime>/density.txt`)
+## Density (`<runtime>/density-sweep.json`)
 
-Six sessions, each with the stand-in page open:
+`hack/density.sh <runtime>` starts sessions one at a time with no warm pool, each with the stand-in page open, and
+measures the VM 3 s after each page paints, until one more session, judged by the last one's growth, would take the
+VM's available memory under 20% of its 5928 MiB. Each step in the JSON has the new session's load times, the VM's
+meminfo and, per sandbox, its cgroup memory and CPU files and the Rss and Pss of its address spaces
+(`hack/density-probe.sh`). Each run's log is next to its JSON, as `density-sweep*.txt`.
 
-| runtime | memory.current per sandbox | VM memory used per session |
-|---|---|---|
-| runc | 204 MiB | 197 MiB |
-| runsc | 261 MiB | 261 MiB |
+| runtime | sessions | stop | VM memory used per session | memory.current per sandbox | Pss per sandbox | Rss per sandbox | to page request p50 / p95 |
+|---|---|---|---|---|---|---|---|
+| runc | 22 | 21.1% available; one more would go under 20% | 198.1 MiB | 197.3 MiB | 190.1 MiB | 910.1 MiB | 505 / 542 ms |
+| crun | 22 | 19.9% available, under 20% | 202.0 MiB | 200.3 MiB | 193.3 MiB | 913.5 MiB | 475 / 633 ms |
+| runsc | 16 | 21.2% available; one more would go under 20% | 272.3 MiB | 270.9 MiB | 262.1 MiB | 1000.9 MiB | 2017 / 4221 ms |
 
-The rootfs is shared read-only, so pages of chromium's binary and libraries are shared between runc sandboxes through
-the page cache. gVisor's gofer serves files to the Sentry, which keeps its own copies.
+Per-sandbox figures are means at the last step. Page sharing is the first sandbox's Pss_File, in MiB, as sessions
+are added (`summary.first_pss_file_mib_alone` and `_last`, and `steps[i].sandboxes[0].pss_file_bytes`):
+
+| runtime | alone | 2 sessions | 4 | 8 | 16 | at the last step |
+|---|---|---|---|---|---|---|
+| runc | 230.9 | 115.6 | 57.8 | 30.1 | 14.6 | 10.7 (22) |
+| crun | 230.9 | 115.6 | 57.8 | 30.1 | 14.6 | 10.7 (22) |
+| runsc | 285.7 | 148.2 | 75.4 | 38.1 | 18.9 | 18.9 (16) |
+
+Reading the numbers:
+
+- Memory ends every sweep, and a session costs the same as sessions are added: 198 MiB of VM memory per runc session
+  over 22 sessions and 272 MiB per gVisor one over 16, against 197 and 261 MiB in v0's run of 6
+  (`git show 1da0262:results/runc/density.txt` and `runsc/density.txt`).
+- Pss splits a page between the address spaces that map it. Under every runtime, the first sandbox's Pss_File halves
+  each time the sandboxes double: chromium's binary and libraries, from the one read-only rootfs, are one copy in the
+  VM's page cache that every sandbox maps. At 22 runc sandboxes each carries 10.6 MiB of them instead of 231. This
+  file said before, unmeasured, that gVisor's Sentry keeps its own copies of those files. It does not: the files
+  gVisor's processes map come from the same page cache, and its Pss_File falls the same way.
+- What gVisor adds is its memory file. The guest's own memory (chromium's heap, the sandbox's tmpfs) lives in the
+  Sentry's memory file, which is shmem in the VM: 205.6 MiB of Pss_Shmem per gVisor sandbox, and the VM's Shmem grows
+  208.9 MiB per gVisor session against 21.2 MiB per runc one. Under runc the same memory is anon (163.4 MiB per
+  sandbox) and 21.2 MiB of shmem. A gVisor session costs 74 MiB more than a runc one.
+- Rss (910 MiB per runc sandbox) counts each shared page in every address space that maps it, so it overstates a
+  sandbox's cost almost 5 times. Pss (190 MiB) comes close to the VM's used memory (198 MiB per session).
+  `memory.current` can't show sharing: the kernel charges a shared page to one cgroup only.
+- gVisor's systrap runs each guest address space in several processes that share it: a gVisor sandbox is about 49
+  processes on 15 address spaces (`procs` and `address_spaces` in the JSON). Each one's smaps_rollup is the whole
+  address space, so the probe counts each address space once, found with kcmp(2). The first version of the probe
+  summed over processes and counted a gVisor sandbox's Pss 3.4 times over (`runsc/address-spaces.txt`: 1742.0 MiB
+  against 509.7 MiB, and 573.7 MiB of Pss_Shmem in a VM that had 193.3 MiB of Shmem). runc's and crun's 13 processes
+  are 13 address spaces.
+- Load times are for a cold sandbox, from the create call to the page request. runc's stay between 406 and 554 ms
+  from the first session to the 22nd. gVisor's are 1.7-2.2 s, with 4 sessions at 2.95-4.2 s.
+- An earlier gVisor sweep, minutes before this one, is kept as `runsc/density-sweep-contended.json` and `.txt`. Its
+  memory figures are the same (16 sessions, 271.8 MiB each), but sessions 2 to 6 took 10-38 s to their page request
+  while sandboxes 1 to 6 used 47-122 s of CPU each, against 8-18 s here. The Mac's 1-minute load average was 16 when
+  it started, and its 5-minute average 38 when it ended. Why is not known; this sweep and the capped one did not show
+  it.
+
+## CPU cap (`<runtime>/density-sweep-cpus1.5.json`)
+
+`hack/density.sh <runtime> 32 1.5` runs the same sweep with `deskboxd --cpus 1.5`.
+
+| runtime | sessions | every sandbox's `cpu.max` | throttled periods per sandbox | time throttled per sandbox | to page request p50, capped (uncapped) | to painted p50, capped (uncapped) |
+|---|---|---|---|---|---|---|
+| runc | 21 | `150000 100000` | 7-9 | 0.75-1.13 s | 654 ms (505) | 830 ms (549) |
+| crun | 21 | `150000 100000` | 4-9 | 0.46-1.11 s | 602 ms (475) | 767 ms (533) |
+| runsc | 16 | `150000 100000` | 26-45 | 1.60-3.14 s | 2377 ms (2017) | 3715 ms (2796) |
+
+- In the uncapped sweeps every sandbox's `cpu.max` is `max 100000` and none was throttled. Under the cap every one
+  was: a starting chromium wants more than 1.5 CPUs, and the cap holds it to 150 ms of CPU time per 100 ms.
+- The throttling all falls in a session's start. After a sandbox's first measurement, its throttled count did not
+  grow again on runc or crun, and grew by one in one gVisor sandbox. An open page stays under the cap.
+- The cap costs a cold session 127-149 ms to its page request on runc and crun, and 360 ms on gVisor.
+- What the guest sees (`cpu-cap-nproc.txt`): under the 1.5 cap, `nproc` in a gVisor sandbox is 2 (runsc's
+  `--cpu-num-from-quota` is on by default: the quota rounded up, and at least 2), and in a runc sandbox it is still 4,
+  with `cpu.max` reading `150000 100000` inside. Without a cap both see 4.

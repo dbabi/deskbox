@@ -12,12 +12,13 @@ Updated 2026-11-30.
 | `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
 
 Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (10/10) and isolation checks
-(18/18), with no sandbox process running as host root and no cgroup left behind. The latest run is after the egress
-caps (#8) for crun and gVisor, and after the API socket (#12) for runc; the caps were on at their defaults and never
-refused anything. Numbers in `results/README.md`: warm-pool reset to first page request p50 254 ms (runc), 246 ms
-(crun), 610 ms (gVisor); without a pool 468, 442 and 2346 ms. v0's run gave 241, 236 and 477 ms warm. An A/B on
-gVisor with the caps off and on shows no measurable cost from them, so its slower run is run-to-run
-(`results/README.md` reads it). About 200 MiB per runc session, 260 MiB per gVisor session.
+(18/18), with no sandbox process running as host root and no cgroup left behind. The latest run is after the density
+sweep and CPU cap (#13), with every earlier change merged; the egress caps were on at their defaults and never refused
+anything, and no CPU cap was set. Numbers in `results/README.md`: warm-pool reset to first page request p50 242 ms
+(runc), 239 ms (crun), 551 ms (gVisor); without a pool 489, 450 and 2054 ms. v0's run gave 241, 236 and 477 ms warm.
+An A/B on gVisor with the egress caps off and on shows no measurable cost from them (`results/README.md` reads it).
+Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
+of VM memory each.
 
 ## What works
 
@@ -41,6 +42,17 @@ gVisor with the caps off and on shows no measurable cost from them, so its slowe
   group only as a supplementary one were served; a uid outside the group failed at connect(2), and with the socket
   chmod 0666 by hand it got 403 and one log line per request, `OPTIONS *` included (`results/api-socket.txt`).
 - Reset swaps in a warm sandbox and revokes the old credential.
+- Per-sandbox CPU cap: `deskboxd --cpus C` gives every sandbox a CFS quota of C CPUs (C × 100 ms per 100 ms, in its
+  cgroup's `cpu.max`); 0, the default, writes no quota and leaves the spec as it was. In the VM at 1.5 CPUs, every
+  runc, crun and gVisor sandbox read `150000 100000` and was throttled while chromium started, and not after. A capped
+  cold session reached its page 127-149 ms later on runc and crun and 360 ms later on gVisor
+  (`results/<runtime>/density-sweep-cpus1.5.json`).
+- Density sweep: `hack/density.sh <runtime> [K] [CPUS]` (`deskbox density`) adds cold sessions until one more would
+  take the VM's available memory under 20%, and records each session's load time, the VM's memory, and per sandbox its
+  cgroup memory and CPU and its Pss, counted once per address space. 22 runc or crun sessions fit, and 16 gVisor ones.
+  Chromium's file pages are shared between sandboxes under every runtime: the first sandbox's Pss_File falls as 1/n
+  (runc 231 MiB alone, 11 MiB with 22 sessions; gVisor 286 and 19 MiB with 16). A gVisor session costs 74 MiB more
+  than a runc one (`results/README.md`).
 - `deskbox agent --task ...` runs Claude's computer-use loop from the Mac (Claude Opus 5.5, the
   `computer_toolset_20260801` toolset) against a new session on the stand-in app, or `--session <id>`: screenshot,
   model, actions, repeat. The key comes from `ANTHROPIC_API_KEY` and goes only to Anthropic's API, never to deskboxd.
@@ -63,7 +75,12 @@ gVisor with the caps off and on shows no measurable cost from them, so its slowe
 3. Run `deskbox agent` with a real key (owner's step, #10). The loop is built (`DECISIONS.md` 19); the run's
    `agent.json` and screenshots go in `results/agent/`, with the steps in #21.
 4. Video capture (ffmpeg x11grab in the guest, or frames from GetImage).
-5. Density beyond 6 sessions; per-session CPU caps.
+5. Density follow-ups. Under a 1.5 CPU cap a gVisor guest sees 2 CPUs (runsc's `--cpu-num-from-quota`, on by
+   default) but a runc guest still sees all 4 (`results/cpu-cap-nproc.txt`), so chromium sizes its thread pools for
+   CPUs it can't use at once; measure whether showing a capped runc or crun guest fewer CPUs speeds its start. One
+   gVisor sweep had sessions 2 to 6 load in 10-38 s while their sandboxes used 47-122 s of CPU each
+   (`results/runsc/density-sweep-contended.json`); the next sweep did not, and why is not known. The sweep judges the
+   next session by the last one, so it can end just under the floor (crun: 19.9%).
 6. Keep the fuzz corpus between the weekly runs, so the search goes deeper over time; today each run starts from the
    checked-in seeds.
 7. Egress rates and idle connections. The caps are a total and a concurrency limit, not per-second rates: a sandbox
@@ -124,6 +141,13 @@ gVisor with the caps off and on shows no measurable cost from them, so its slowe
   socket 0660 under a umask, so there is no chmod.
 - net/http answered `OPTIONS *` itself: 200 to anyone, with no peer check and no log line. It now gets the same 403.
 - `--allow-uid 1000` without `--allow-gid` started a socket uid 1000 could not open. deskboxd now refuses it.
+
+## Found and fixed during the density sweep (#13)
+
+- The density probe summed smaps_rollup over a sandbox's processes. gVisor's systrap stubs are separate processes on
+  one address space, so each gVisor address space was counted once per stub, and a gVisor sandbox's Pss came out 3.4
+  times too high (49 processes on 15 address spaces). The probe now counts each address space once, found with
+  kcmp(2) (`results/runsc/address-spaces.txt`).
 
 ## Blocked
 

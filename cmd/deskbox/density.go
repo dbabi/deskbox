@@ -21,9 +21,9 @@ import (
 	"deskbox/internal/session"
 )
 
-// maxDensity caps a sweep whose memory floor never stops it. It sits above where the floor should: at the sizes
-// measured so far (about 200 MiB a runc session, 260 MiB a gVisor one) the VM's 6 GiB is down to 20% available near
-// 22 runc and 17 gVisor sessions, so a sweep ends at the floor and measures how many sessions fit, not the cap.
+// maxDensity caps a sweep whose memory floor never stops it. It sits above where the floor falls: in the VM's 6 GiB,
+// at about 200 MiB a runc or crun session and 270 MiB a gVisor one, the floor ended sweeps at 22 and 16 sessions
+// (results/README.md), so a sweep measures how many sessions fit, not the cap.
 const maxDensity = 32
 
 // densityOpts are a sweep's settings.

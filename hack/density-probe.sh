@@ -17,7 +17,7 @@ fi
 # shares <pid> "<pids>" prints yes if the process shares its address space with one of the others, else no. gVisor's
 # systrap stubs do: they are separate processes on one address space (clone with CLONE_VM but not CLONE_THREAD), and
 # each one's smaps_rollup is that whole address space, so a sum over processes counts it once per stub (3.4 times
-# over for a gVisor sandbox in the VM: 48 processes, 15 address spaces). kcmp(2) KCMP_VM tells; in a fake tree,
+# over for a gVisor sandbox in the VM: 49 processes, 15 address spaces). kcmp(2) KCMP_VM tells; in a fake tree,
 # proc/<pid>/mm names the address space. perl is in Debian's perl-base, which every install has.
 shares() {
   perl -e '
