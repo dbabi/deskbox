@@ -1,0 +1,62 @@
+# Roadmap
+
+<img src="../mascot/poses/resetting.png" alt="Dex resetting" width="64" align="right">
+
+What is built, and what comes next, in order. Each task is a GitHub issue under its phase's milestone; the issue says
+what is true when it is done and which test proves it. Measured results go in [results/](../results/README.md).
+
+## Built (v0)
+
+- Sessions as OCI containers (runc, crun, gVisor) from one read-only rootfs, all writable state on tmpfs.
+- A computer-use action API in Anthropic's tool vocabulary, over X11 and XTEST.
+- No network in the sandbox: one Unix socket to an egress proxy with a per-session allowlist, pinned dialing and
+  non-public refusal.
+- Per-session fake credentials added by the proxy on plain HTTP, rotated on reset.
+- A warm pool. Reset to the first page request: p50 241 ms (runc), 236 ms (crun), 477 ms (gVisor).
+- Isolation checks, timings and density in `results/`.
+
+## 1. Faster, steadier reset
+
+Most of a warm reset is the keyboard: ctrl+L, a 100 ms pause, typed URL. And gVisor's warm p95 is 4-7 s, which looks
+like the pool refilling while a session loads.
+
+| Task | Done when |
+|---|---|
+| Navigate without the keyboard | The guest drives the browser over a channel inside the sandbox (no network); warm reset to page p50 under 100 ms on runc, measured. |
+| Pace pool refills | Refills wait behind active page loads; gVisor warm p95 under 1 s, measured. |
+| Fuzz the trust boundary | Go fuzz targets for the host-guest framing, the proxy's request parsing and allow rules; run in CI for a fixed time. |
+
+## 2. Firecracker backend
+
+Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed).
+
+| Task | Done when |
+|---|---|
+| Boot a microVM session | Same guest over vsock (Firecracker maps guest ports to the host Unix sockets deskboxd already serves); demo and verify pass. |
+| Snapshot and restore | Boot once, snapshot after the browser is up, restore per session; restore time and per-clone memory measured. |
+| Clone hygiene | Each restored clone gets fresh randomness, clock and identity; a test shows two clones from one snapshot differ where they must. |
+
+## 3. Egress and credentials
+
+| Task | Done when |
+|---|---|
+| HTTPS credential injection | A per-session CA in the sandbox's NSS store; TLS is intercepted only for credential hosts; the key never enters the sandbox. |
+| Egress abuse tests | DNS rebinding, redirects to off-list hosts, and capped byte and connection rates per session, each with a test. |
+| Egress audit export | Every decision as JSON Lines per session, with the sandbox generation. |
+
+## 4. Agents and evidence
+
+| Task | Done when |
+|---|---|
+| Claude computer-use loop | `deskbox agent` runs Anthropic's computer-use tool loop against a session; the owner runs it with a real key. |
+| Session recording | Video of a session from the guest's frames, plus the action trace, kept with the results. |
+| API authentication | Real auth for non-loopback use: peer credentials on a Unix socket, or mTLS; loopback stays the default. |
+
+## 5. Density, tracing, hardening
+
+| Task | Done when |
+|---|---|
+| Density sweep | Sessions per VM until memory runs out, per runtime, with page-sharing measured; per-session CPU caps. |
+| Session tracing | A timeline per session (boot, X ready, browser, navigate, first page) exported as JSON, drawn in results. |
+| Escape probe suite | ptrace, mount, keyctl, raw sockets, io_uring, /proc/sys writes and more, run per runtime, results stored. |
+| Bare-metal runs | Firecracker and gVisor's KVM platform on an x86 PC with KVM, compared with the nested-virt numbers. |

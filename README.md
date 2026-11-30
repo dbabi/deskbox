@@ -1,4 +1,20 @@
+<p align="center"><img src="mascot/banner.png" alt="deskbox banner: Dex, a pixel-art CRT monitor with an unplugged plug, next to the wordmark" width="640"></p>
+
+<p align="center">
+  <a href="https://github.com/dbabi/deskbox/actions/workflows/ci.yml"><img src="https://github.com/dbabi/deskbox/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dbabi/deskbox" alt="License: Apache-2.0"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/dbabi/deskbox" alt="Go version"></a>
+  <a href="docs/Roadmap.md"><img src="https://img.shields.io/badge/status-early%20alpha-orange" alt="Status: early alpha"></a>
+  <a href="results/README.md"><img src="https://img.shields.io/badge/runtimes-runc%20%7C%20crun%20%7C%20gVisor-2fbfa8" alt="Runtimes: runc, crun, gVisor"></a>
+</p>
+
 # deskbox
+
+> [!WARNING]
+> **Early alpha.** Tested only in a Lima VM on one Mac, with fake credentials and a local stand-in web app. The API
+> has no authentication and listens on loopback only. Do not point it at anything that matters.
+
+[Results](results/README.md) · [Decisions](DECISIONS.md) · [Roadmap](docs/Roadmap.md) · [Security](SECURITY.md) · [Mascot](mascot/README.md)
 
 A disposable Linux desktop with a browser, for computer-use agents. An agent drives it through a small HTTP API that
 takes Anthropic's computer-use tool input as is (`screenshot`, `left_click`, `type`, `key`, `scroll`, ...). Every
@@ -81,7 +97,10 @@ credential handling, start and reset latency, density), with every claim backed 
 
 ## Status
 
-v0, early alpha: see [STATUS.md](STATUS.md).
+v0, early alpha: see [STATUS.md](STATUS.md) for what works now and [docs/Roadmap.md](docs/Roadmap.md) for what is next.
 
 Apache-2.0. Some code and data come from [agentbox](https://github.com/dbabi/agentbox) (same owner, Apache-2.0):
-podman's seccomp profile and the seccomp tightening, and the special-purpose address ranges; each file says so.
+podman's seccomp profile and the seccomp tightening, the special-purpose address ranges, and the mascot renderer;
+each file says so.
+
+<p align="center"><img src="mascot/deskbox-mascot.png" alt="Dex, the deskbox mascot" width="128"><br><sub>Dex keeps its plug out. <a href="mascot/README.md">Meet Dex</a>.</sub></p>

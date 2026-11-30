@@ -49,3 +49,9 @@ jobs:
       - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... # 2026.2.2
       - run: shellcheck hack/*.sh vm/*.sh image/*.sh
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      # the mascot files come from mascot/build.py; a rebuild must reproduce what is committed
+      - name: mascot is reproducible
+        run: |
+          cp -r mascot "$RUNNER_TEMP/mascot-committed"
+          python3 -I mascot/build.py
+          python3 -I mascot/tools/same.py "$RUNNER_TEMP/mascot-committed" mascot
