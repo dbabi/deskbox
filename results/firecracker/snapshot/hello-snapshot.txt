@@ -1,0 +1,31 @@
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0
+2026/11/30 15:01:09.001974 deskboxd: api 127.0.0.1:18170 (no auth), stand-in 127.0.0.1:18171 and 127.0.0.1:18172 (https), runtime firecracker, pool 0, refill delay 0s, cpus 0, snapshot true
+2026/11/30 15:01:13.349247 firecracker: dbx-09c2d9415d3f idle after 1.254s, paused and saved in 866ms
+2026/11/30 15:01:13.349365 snapshot: template dbx-09c2d9415d3f booted in 2.227s, snapshotted in 2.12s
+$ hack/hello-time.sh 20
+2026-11-30T22:01:13Z load: { 13.62 13.67 20.05 }
+run  start_to_hello_ms  runtime_start_ms  guest_hello_ms  prepare_ms  sandbox
+  1             2235.7            2155.4            80.3         0.6  dbx-2d4ec76bfe31
+  2             2261.0            2005.7           255.3         0.5  dbx-012a1f91a982
+  3             2138.1            2005.8           132.3         0.6  dbx-b7ab3c5ab532
+  4             2020.3            1929.0            91.3         0.9  dbx-353f830bd476
+  5             4415.0            3960.4           454.5         0.7  dbx-cf53365cac70
+  6             1615.3            1531.3            84.0         0.4  dbx-d780f9f06010
+  7             3089.3            2756.5           332.8         0.4  dbx-42ab25676f73
+  8             2230.6            2138.3            92.2         0.5  dbx-6da40b9c7fba
+  9             2101.7            1985.1           116.6         0.5  dbx-27f87642872d
+ 10             2027.8            1950.5            77.3         0.4  dbx-b9b40d5a740a
+ 11             2125.6            2051.8            73.8         0.4  dbx-453b5d859e97
+ 12             3550.3            3029.0           521.4         0.5  dbx-62e135431473
+ 13             2317.6            2208.0           109.7         0.6  dbx-d57559286dc0
+ 14             2580.4            2407.2           173.2         1.0  dbx-3282bc72da74
+ 15             1869.3            1695.5           173.8         0.5  dbx-6eb74dd4eb79
+ 16             1723.8            1594.0           129.7         0.8  dbx-7312eda63f40
+ 17             2427.1            2337.2            89.9         0.4  dbx-09419bd00b40
+ 18             2127.9            2057.6            70.3         0.4  dbx-93cac67cec7d
+ 19             2285.5            2198.1            87.4         1.0  dbx-0fae3cfce217
+ 20             2122.7            2024.7            98.0         0.7  dbx-4c8cc72b1a75
+start to hello  n=20 p50 2230.6 ms p95 4415.0 ms min 1615.3 max 4415.0
+runtime_start   n=20 p50 2057.6 ms p95 3960.4 ms min 1531.3 max 3960.4
+guest_hello     n=20 p50 109.7 ms p95 521.4 ms min 70.3 max 521.4
+2026-11-30T22:02:02Z load: { 20.07 15.45 20.34 }

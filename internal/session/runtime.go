@@ -27,6 +27,19 @@ type SocketNamer interface {
 	SocketNames() (ctl, egress string)
 }
 
+// Snapshotter is a Runtime that can start sandboxes from a snapshot of one it booted (Config.Snapshot). A sandbox
+// started from the snapshot still has its own bundle, and so its own uid, limits, sockets and CA; its guest dials its
+// ctl socket again and says hello again.
+type Snapshotter interface {
+	// StartTemplate is Start, but always boots in full, with the guest ready to be snapshotted: the template of the
+	// next snapshot, booted while Start still restores from the current one.
+	StartTemplate(ctx context.Context, id, bundle string, log io.Writer) error
+	// Snapshot saves sandbox id, which StartTemplate booted and whose guest has said hello. From then on every Start
+	// restores from it, in place of the snapshot before, whose clones keep running. id itself is not resumed: the
+	// session manager destroys it.
+	Snapshot(ctx context.Context, id string) error
+}
+
 // OCI drives an OCI runtime CLI: runc, crun, or runsc (gVisor) with its global flags in Flags.
 type OCI struct {
 	Bin   string

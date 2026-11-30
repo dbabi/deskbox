@@ -38,6 +38,17 @@ of it chromium's start, and a warm reset reached the page request in 229 ms p50,
 first navigate; the final run, at a load of 21-33, has 3.0 s and 356 ms, and an A/B of the two kernels under one load
 shows no cost from deskbox's (`results/firecracker/`, `DECISIONS.md` 27).
 
+Firecracker snapshots (#5): with `--snapshot` too (off by default), every microVM is a clone of one snapshot of a
+template that no session used, with its own VMM, uid, cgroup, sockets, credential and CA (`DECISIONS.md` 28). In the
+VM, at a Mac load of 10-35, clones pass verify 27/27 with all 23 probes refused as expected, a restore reaches the
+guest's hello in 1.95 s p50 against 2.07 s for a boot (alternated, N=20 each), and an idle clone holds 254-264 MiB, of
+which 190-199 MiB is shared with the other clones, against 538-548 MiB for a booted microVM. A clone's first page is
+slow here, though: 6.6 s p50 from a cold create and 9.3 s from a warm one (2.2 and 0.27 s booted), so the demo stops
+at its first page. A clone's memory is the snapshot's file in 4 KiB pages, and under nested virtualization each first
+touch of one goes through both hypervisors (`results/firecracker/snapshot/`). On #5's code, runc, crun, runsc and
+Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 probes (`N=10 hack/e2e.sh`,
+`results/firecracker/snapshot/regression/`).
+
 ## What works
 
 - `deskboxd` in the Lima VM: loopback API, warm pool, per-sandbox egress proxy, stand-in upstream.
@@ -138,6 +149,16 @@ shows no cost from deskbox's (`results/firecracker/`, `DECISIONS.md` 27).
   unprivileged host uid, in its cgroup and in a network namespace with only lo. In the VM, demo passes 17/17 and verify
   27/27; at a Mac load of 9 a cold boot was 1812 ms p50 (169 ms of kernel and init with `quiet`, 1906 ms without) and
   a warm reset reached the page in 229 ms p50 (`results/firecracker/`, `DECISIONS.md` 27).
+- Firecracker snapshots: `deskboxd --runtime firecracker --snapshot` boots a template like a pool sandbox, snapshots
+  it once it is idle at a session's CPU weight (Firecracker's Full snapshot, its memory file on the VM's disk), and
+  destroys it; every sandbox is then restored from the snapshot by a VMM of its own, through the VMM's API, with its
+  own vsock socket (`vsock_override`). The guest, told on vsock port 1027, swaps its template's CA for its sandbox's
+  in chromium's NSS store, keeps the message for verify, attaches to chromium again and says hello again. A new
+  template is snapshotted in the background every 15 minutes, while clones go on restoring from the one before, and
+  no clone is restored from a snapshot 30 minutes old, since its clock resumes at the snapshot's time. Each deskboxd
+  keeps its snapshots in a dir of its own and removes it when it stops. `hack/hello-time.sh` times restores to the
+  hello, `hack/clone-memory.sh` reads each VMM's guest memory, and `hack/e2e.sh firecracker-snapshot` runs the checks
+  on clones (`results/firecracker/snapshot/`, `DECISIONS.md` 28).
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
   runs each for 30 s on every pull request and weekly (`.github/workflows/fuzz.yml`).
@@ -151,16 +172,23 @@ shows no cost from deskbox's (`results/firecracker/`, `DECISIONS.md` 27).
    session a reset 1 s after the refill navigated in 22 ms. Measure a fresh gVisor chromium's first navigates against
    later ones. Also from #1: a DevTools navigate leaves the keyboard focus where it was, so after an agent clicks the
    address bar and calls navigate, keys still go to the address bar (the keyboard path moved focus to the page).
-1. Firecracker backend: boot done (#4, `DECISIONS.md` 27). Next: snapshot after the browser is up and restore per
-   session (#5), then clone hygiene (#16). A warm reset is 229 ms p50 at a load of 9, all of it a fresh chromium's
-   first navigate (225 ms; a later one takes 10 ms), so a snapshot taken after a first navigate may cut most of it.
-   Also from #4: the microVM's seccomp filter is a denylist of the probed calls, not the container's allowlist
-   profile; the VMM is not jailed (no chroot or mount namespace); a VMM keeps any guest memory it has touched, so
-   `--max` is 3 under Firecracker by default and deskboxd refuses a setup that could not hold every microVM at its
-   full memory. Screenshots are slower than in a container (97 ms p50, against 31 on runc and 37 on gVisor). deskbox's
-   kernel drops the options only Amazon Linux's tree has, SYSGENID (a VM generation id for clones) among them, which
-   #16 may want back. The first full run on the review's code ended when Apple's Virtualization framework stopped the
-   Lima VM (`results/firecracker/vm-crash.txt`); it has not happened since, and why is not known.
+1. Firecracker backend: boot (#4) and snapshots (#5) done (`DECISIONS.md` 27, 28). Next: clone hygiene (#16), since
+   clones share the template's userspace random state (chromium's among it), the identifiers in chromium's profile, and
+   a wall clock that resumes at the snapshot's time. From #5: in this VM a clone's first page takes 6.6-9.3 s p50 and
+   its first screenshot 3.6-6.0 s, first touches of 4 KiB pages through two hypervisors; whether clones beat boots
+   without nested virtualization is for the bare-metal runs, and if not, the likely change is huge pages for clone
+   memory, which Firecracker restores only through userfaultfd. A restore beside another clone at work took 20.9 s p50
+   against 1.5 s alone, and a warm pool's refill restores beside the clone just claimed: a refill delay under
+   `--snapshot` is unmeasured. A navigate whose own DevTools exchange passes 2 s still types the URL, which a clone that
+   slow can lose (one in 7 creates after the fix). The CA swap is two certutil processes; certutil's batch mode could
+   make it one. A retake's template is one microVM more than `--max` and `--pool` for its few seconds, and deskboxd's
+   memory check does not count it. Also from #4: the microVM's seccomp filter is a denylist of the probed calls, not the
+   container's allowlist profile; the VMM is not jailed (no chroot or mount namespace); a VMM keeps any guest memory it
+   has touched, so `--max` is 3 under Firecracker by default and deskboxd refuses a setup that could not hold every
+   microVM at its full memory. Screenshots are slower than in a container (97 ms p50, against 31 on runc and 37 on
+   gVisor). deskbox's kernel drops the options only Amazon Linux's tree has, SYSGENID (a VM generation id for clones)
+   among them, which #16 may want back. The first full run on the review's code ended when Apple's Virtualization
+   framework stopped the Lima VM (`results/firecracker/vm-crash.txt`); it has not happened since, and why is not known.
 2. HTTPS credential injection: done (#7, `DECISIONS.md` 26). Follow-ups: intercepted HTTPS is HTTP/1.1 only and drops
    WebSocket upgrades, so wss:// to a credential host fails (ws:// is an opaque tunnel without the credential). The
    CA has no name constraints, since it is made before a session claims the sandbox. Real credential hosts are checked
@@ -333,6 +361,35 @@ shows no cost from deskbox's (`results/firecracker/`, `DECISIONS.md` 27).
   - The vsock tests listened on any CID and dialed CID 1, which without vsock_loopback goes to the guest-to-host
     transport: on a Hyper-V runner with hv_sock, to the machine outside. They now bind CID 1 and skip when there is no
     loopback transport, before any dial.
+
+## Found and fixed during Firecracker snapshots (#5)
+
+- Found in review, before the merge, each pinned by a test:
+  - Every deskboxd kept its snapshot in one dir and removed it as it exited, while `vm/deskboxd.sh stop` waited
+    only 5 s and a deskboxd's shutdown waited out its boots in flight, a template's among them. A deskboxd still
+    shutting down when the next one started would have removed the new one's snapshot, and every restore after that
+    would have failed; the two did overlap in #5's first runs. Each deskboxd now keeps its snapshots in a dir of its
+    own (`run-<pid>`), its shutdown cancels the boots no caller waits on, and `vm/deskboxd.sh stop` waits until it
+    has exited, with SIGKILL after 30 s (`TestNewSnapshotDir`, `TestSnapshot`, `TestSnapshotClose`).
+  - The boot that found the snapshot 30 minutes old dropped it and retook it inline, under its own deadline: a
+    restore that was loading from the old one lost its files, and a create waited for a whole template boot (108 s
+    once at a high load) under the API's 90 s. The manager now retakes in the background each time the snapshot is
+    15 minutes old, boots wait only when none is under 30 minutes old, and the old one's files go once no restore is
+    loading them (`TestSnapshotRetake`, `TestSnapshotRetakeNoWait`).
+  - The template was judged idle at the pool's CPU weight of 1, where the CPU live sessions keep from it reads as
+    idleness. It now waits at a live session's 100 (`TestSnapshotTemplate`).
+  - The first runs' log, `chain.log`, was kept out of git by `.gitignore`'s `*.log`; it is `chain.txt` now.
+  - The VMM's command line, a whole restore and the restore port's host-only check had no tests (`TestVMM`,
+    `TestRestore`, `TestServeRestoreHostOnly`).
+- Found in the VM, on the reviewed code:
+  - A clone's first DevTools exchange took longer than navigate's 2 s, so the guest typed the URL, and in a clone that
+    slow the typed URL did not take: the browser stayed on `data:,` and the page never came (the demo's create, and
+    a bench page not in after 10 minutes). The guest now attaches to its browser again after a restore, within 30 s,
+    before its new hello. After it, 6 of 7 creates navigated over DevTools and got their page, against none before
+    (`results/firecracker/snapshot/typed-url-lost.txt`, `TestServeAfterRestore`).
+  - Now that deskboxd exits at once, Lima's port forwarder dropped the API's forward once, when the port closed and
+    opened again within milliseconds: it handled the old listener's removal after the new one's addition, and the
+    Mac lost the API. `vm/deskboxd.sh start` waits 1 s after a stop.
 
 ## Blocked
 

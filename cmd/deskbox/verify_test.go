@@ -128,6 +128,38 @@ func TestCAArg(t *testing.T) {
 	}
 }
 
+// A clone's restore message must hold its CA's certificate and nothing else.
+func TestRestoredCA(t *testing.T) {
+	ca, err := egress.NewCA("deskbox dbx-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := ca.Leaf("app.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := x509.MarshalPKCS8PrivateKey(leaf.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b64 := base64.StdEncoding.EncodeToString
+	if c, kind := restoredCA(`{"ca":"` + b64(ca.Cert.Raw) + `"}`); c == nil || !c.Equal(ca.Cert) || !strings.Contains(kind, "dbx-2") {
+		t.Fatalf("certificate: %v %q", c, kind)
+	}
+	for name, record := range map[string]string{
+		"key":          `{"ca":"` + b64(key) + `"}`,
+		"a key too":    `{"ca":"` + b64(ca.Cert.Raw) + `","key":"` + b64(key) + `"}`,
+		"leaf":         `{"ca":"` + b64(leaf.Certificate[0]) + `"}`,
+		"no CA":        `{}`,
+		"not a string": `{"ca":1}`,
+		"no message":   "cat: /home/desk/.pki/deskbox-restore.json: No such file or directory",
+	} {
+		if c, kind := restoredCA(record); c != nil {
+			t.Errorf("%s: accepted (%s)", name, kind)
+		}
+	}
+}
+
 func TestPEMDER(t *testing.T) {
 	ca, err := egress.NewCA("deskbox test")
 	if err != nil {

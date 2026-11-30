@@ -1,0 +1,16 @@
+hack/clone-memory.sh boot 3 : deskboxd --runtime firecracker --pool 1 --max 3; 3 sessions on the stand-in page, then the pool refilled
+2026-11-30T22:07:57Z load: { 22.47 17.11 19.22 }
+session s-5473fecaf47467cd: page request 0.3 s after the create
+session s-c888c709fbd68026: page request 0.4 s after the create
+session s-0a44b1833dc36e3f: page request 0.3 s after the create
+
+               total        used        free      shared  buff/cache   available
+Mem:            5927        2604        2868           6         605        3323
+Swap:              0           0           0
+
+sandbox            cpu.weight    rss_kB    pss_kB shared_clean private_clean private_dirty   anon_kB memory.current
+dbx-7f0eab4afbff   100          559104    559104         0         0    559104    559104    574541824
+dbx-504306ad2441   100          575488    575488         0         0    575488    575488    593457152
+dbx-36b9f5d836bd   100          571392    571392         0         0    571392    571392    589254656
+dbx-62b4aa6764d0   1            561152    561152         0         0    561152    561152    576602112
+2026-11-30T22:09:14Z load: { 15.52 16.48 18.82 }

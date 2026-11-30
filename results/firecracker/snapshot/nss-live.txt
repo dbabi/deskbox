@@ -1,0 +1,47 @@
+Does a running chromium see its NSS store change? (#5: a clone from a snapshot gets its own CA after chromium has started)
+
+In the deskbox VM on 2026-11-30, deskboxd from issue-5-firecracker-snapshot's base (main 8fb70d1), runc, a warm pool:
+  limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1 --allow-exec
+then this script on the Mac (kept here; bin/ is not committed):
+
+--- nss.sh
+#!/usr/bin/env bash
+# Spike for #5, on the Mac: does a running chromium see its NSS store change? Remove the sandbox's CA, open an HTTPS
+# credential host (should fail if chromium reads the store live), put the CA back, open another credential host
+# (a leaf chromium never saw; should load if chromium reads the store live).
+set -euo pipefail
+api=127.0.0.1:18170
+j() { curl -fsS -X "$1" "$api$2" ${3:+-d "$3"}; echo; }
+ex() { j POST "/v1/sessions/$id/exec" "{\"argv\":[\"sh\",\"-c\",\"$1\"]}"; }
+id=$(j POST /v1/sessions '{"allow":["app.deskbox.test","other.deskbox.test"],"credentials":[{"host":"app.deskbox.test"},{"host":"other.deskbox.test"}]}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["session"]["id"])')
+echo "session $id"
+db=sql:/home/desk/.pki/nssdb
+ex "certutil -L -d $db; certutil -L -d $db -n deskbox -a >/tmp/ca.pem; certutil -D -d $db -n deskbox; certutil -L -d $db"
+j POST "/v1/sessions/$id/actions" '{"action":"navigate","url":"https://app.deskbox.test/"}' | cut -c1-200
+sleep 2; echo "after removal, https://app: $(j GET /v1/sessions/$id/standin)"
+ex "certutil -A -d $db -n deskbox -t C,, -i /tmp/ca.pem; certutil -L -d $db"
+j POST "/v1/sessions/$id/actions" '{"action":"navigate","url":"https://other.deskbox.test/"}' | cut -c1-200
+sleep 2; echo "after re-add, https://other: $(j GET /v1/sessions/$id/standin)"
+j GET "/v1/sessions/$id/egress" | python3 -c 'import json,sys; [print(e["method"], e["host"], e["port"], e["allowed"], e["reason"], e.get("intercepted")) for e in json.load(sys.stdin)["events"] if "deskbox" in e["host"]]'
+curl -fsS "$api/v1/sessions/$id/screenshot" -o /tmp/deskbox-nss-spike.png
+j DELETE "/v1/sessions/$id"
+
+--- output
+session s-32548b604cf207bd
+{"exit_code":0,"output":"\nCertificate Nickname                                         Trust Attributes\n                                                             SSL,S/MIME,JAR/XPI\n\ndeskbox                                                      C,,  \n\nCertificate Nickname                                         Trust Attributes\n                                                             SSL,S/MIME,JAR/XPI\n\n"}
+
+{"ms":43.996}
+
+after removal, https://app: {"requests":0,"authorized":0,"typed":"","max_cookie_visits":0,"first_visits":0,"https_requests":0,"https_authorized":0}
+{"exit_code":0,"output":"\nCertificate Nickname                                         Trust Attributes\n                                                             SSL,S/MIME,JAR/XPI\n\ndeskbox                                                      C,,  \n"}
+
+{"ms":15.31}
+
+after re-add, https://other: {"requests":2,"authorized":2,"typed":"","max_cookie_visits":1,"first_visits":1,"https_requests":2,"https_authorized":2}
+CONNECT app.deskbox.test 443 True tls_handshake_failed True
+CONNECT app.deskbox.test 443 True tls_handshake_failed True
+CONNECT other.deskbox.test 443 True ok True
+CONNECT other.deskbox.test 443 True ok True
+GET other.deskbox.test 443 True ok True
+GET other.deskbox.test 443 True ok True
+

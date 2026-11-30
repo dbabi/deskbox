@@ -1,0 +1,52 @@
+What a clone does with its CPU after a restore, and a microVM booted in full after its hello (#5).
+
+Taken by hand in the deskbox VM on 2026-11-30, at a Mac load of 40-120, while finding out why clones were slow. The
+code was this branch's at the time: the first two readings are from before Snapshot waited for an idle template and
+lifted its memory.max (so a clone also read part of the memory file from disk), the rest from after. The commands
+are as run; outputs are cut to the lines that matter.
+
+--- 1. A session's clone, about 80 s after its restore (deskboxd --runtime firecracker --snapshot --pool 1
+--allow-exec; the session had opened http://app.deskbox.test/). By exec in the clone:
+$ date +%s.%N; t=$(date +%s%N); sleep 1; echo slept ...; certutil -L ... (timed twice)
+slept 2842 ms
+certutil-L 3950 ms
+certutil-L-again 3130 ms
+In the VM, its cgroup's memory.stat:
+dbx-ddbf7905df30 pgfault 16890 pgmajfault 1774  266432512
+
+--- 2. The same minute, in the VM: both clones' VMMs at their 2 vCPUs' worth.
+$ top -b -n 1 -o %CPU
+%Cpu(s): 47.8 us, 52.2 sy,  0.0 ni,  0.0 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st
+  14213 1049576   20   0 1058760 267744 198344 S 190.9   4.4   4:24.27 firecra+
+  14268 1115112   20   0 1058760 109912  94032 S 190.9   1.8   0:37.36 firecra+
+In the session's clone, by exec: busy, not idle, with its timer at a normal rate (arch_timer on CPU0: 14584, then
+14904 two seconds later); chromium's browser process had used 2 minutes of CPU in a VM up 3 minutes.
+$ cat /proc/loadavg; ...; top -b -n 1
+6.70 2.84 1.08 7/160 245
+%Cpu(s): 64.4 us, 32.8 sy,  0.0 ni,  0.2 id,  0.0 wa,  0.0 hi,  1.5 si,  1.2 st
+  124 desk      20   0   52.6g 217348 180484 R   7.2  21.6   2:04.44 chromium
+  206 desk      20   0 1447.7g 114584  77908 R   4.9  11.4   1:58.72 chromium
+
+--- 3. A microVM booted in full (deskboxd --runtime firecracker --pool 1), its VMM's CPU every 2 s from when the
+pool was warm, that is from its guest's hello:
+t=2s vmm cpu 53%
+t=4s vmm cpu 7%
+t=6s vmm cpu 3%
+t=8s vmm cpu 1%
+... 0 to 3% up to t=30s
+
+--- 4. With an idle template and its memory.max lifted (this branch's code since): the pool's clone right after its
+hello, from its cgroup's cpu.stat over 2 s, and its memory.stat; then the guest's own log.
+pool clone cpu: 200% of a CPU; pgfault 12031 pgmajfault 0
+deskbox-guest: 17:04:35.397686 restore: the sandbox's CA in the NSS store in 18.771852s
+A minute later the same clone, over 3 s:
+/sys/fs/cgroup/deskbox/dbx-e5e511664ea3 cpu: 6% of a CPU, total 106 s
+And the one VM's KVM exits, from debugfs, over 5 s at about that time: about 90 a second, nearly all wfi, an idle
+guest's; 73036 since the VM started.
+$ cat /sys/kernel/debug/kvm/<pid>-<fd>/{exits,wfe_exit_stat,wfi_exit_stat,mmio_exit_user,mmio_exit_kernel,halt_wakeup,hvc_exit_stat}
+73036 5949 820 316 28 749 27
+73477 5949 952 316 28 879 27
+
+So a clone spends its first minute or two at both vCPUs, then idles as a booted microVM does, which idles a few
+seconds after its hello. In that minute it pays a 4 KiB fault for every page it touches (faults.txt), certutil's
+among them.

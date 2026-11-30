@@ -30,21 +30,28 @@ func newManager(t *testing.T, pool int, static map[string]string) (*Manager, *fa
 // the fake makes its stand-in cgroups under that root.
 func newManagerCfg(t *testing.T, cfg Config) (*Manager, *fakert.Runtime) {
 	t.Helper()
+	f := fakert.New()
+	f.CgroupRoot = cfg.CgroupRoot
+	cfg.Runtime = f
+	return startManager(t, cfg), f
+}
+
+// startManager starts a manager on cfg's runtime, with a state dir of its own and the tests' limits.
+func startManager(t *testing.T, cfg Config) *Manager {
+	t.Helper()
 	dir, err := os.MkdirTemp("/tmp", "deskbox-test-") // unix socket paths must stay short
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	f := fakert.New()
-	f.CgroupRoot = cfg.CgroupRoot
-	cfg.Runtime, cfg.Rootfs, cfg.GuestBin, cfg.StateDir = f, "/r", "/g", dir
+	cfg.Rootfs, cfg.GuestBin, cfg.StateDir = "/r", "/g", dir
 	cfg.MaxSessions, cfg.MemoryBytes, cfg.Pids, cfg.ReadyWait, cfg.AllowExec = 3, 1<<30, 100, 5*time.Second, true
 	m, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	return m, f
+	return m
 }
 
 // onlySandbox is the id of the one sandbox the fake runtime runs.

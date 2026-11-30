@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -19,6 +20,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"deskbox/internal/guest"
 	"deskbox/internal/oci"
 	"deskbox/internal/proto"
 	"deskbox/internal/seccomp"
@@ -323,6 +325,74 @@ func (c *capped) Write(p []byte) (int, error) {
 }
 
 func (c *capped) Bytes() []byte { return c.buf.Bytes() }
+
+// restoreRecord is where, under its home, a restored guest keeps the host's restore message as it came: deskbox verify
+// reads there which CA the guest was given, since the guest's own arguments are its template's.
+const restoreRecord = ".pki/deskbox-restore.json"
+
+// serveRestore takes the host's restore message, one per connection that accept gives it, from the host only, and
+// applies it with apply (applyRestore). It answers once the message is applied, so the host learns of a failed swap
+// before it waits for a hello that would not come.
+func serveRestore(accept func() (net.Conn, error), apply func(raw json.RawMessage, m proto.Restore) error) {
+	for {
+		c, err := accept()
+		if err != nil {
+			log.Printf("restore: %v", err)
+			return
+		}
+		if a, _ := c.RemoteAddr().(vsock.Addr); a.CID != vsock.Host {
+			c.Close()
+			continue
+		}
+		restore(c, apply)
+		c.Close()
+	}
+}
+
+// restoreWait is how long the host waits for a restore's answer (firecracker.restoreWait).
+const restoreWait = 60 * time.Second
+
+// restore reads one restore message from c, applies it, and answers with what went wrong, if anything.
+func restore(c net.Conn, apply func(raw json.RawMessage, m proto.Restore) error) {
+	c.SetDeadline(time.Now().Add(restoreWait))
+	var raw json.RawMessage
+	if err := proto.ReadMsg(c, &raw, 64<<10); err != nil {
+		log.Printf("restore: %v", err)
+		return
+	}
+	var m proto.Restore
+	err := json.Unmarshal(raw, &m)
+	if err == nil {
+		err = apply(raw, m)
+	}
+	var res proto.Restored
+	if err != nil {
+		log.Printf("restore: %v", err)
+		res.Error = err.Error()
+	}
+	proto.WriteMsg(c, res)
+}
+
+// applyRestore makes a guest restored from a snapshot its sandbox's own. Its browser's store holds its template's CA,
+// and its connection to the host is its template's: it puts m's CA in the store in its place, keeps raw for verify,
+// drops the connection and tells serve to dial again.
+func applyRestore(home string, raw json.RawMessage, m proto.Restore, certutil func(args ...string) error,
+	restored chan<- struct{}) error {
+	t0 := time.Now()
+	if err := guest.ReplaceCA(home, m.CA, certutil); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(home, restoreRecord), raw, 0o600); err != nil {
+		return err
+	}
+	log.Printf("restore: the sandbox's CA in the NSS store in %v", time.Since(t0).Round(time.Microsecond))
+	dropCtl()
+	select {
+	case restored <- struct{}{}:
+	default:
+	}
+	return nil
+}
 
 // vsockHost is how a microVM's guest reaches deskboxd.
 func vsockHost() (ctl, egress func() (net.Conn, error)) {

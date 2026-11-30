@@ -51,6 +51,8 @@ func main() {
 	image := flag.String("image", "/var/lib/deskbox/images/base.ext4",
 		"firecracker: the rootfs as a read-only ext4 image (image/build-ext4.sh)")
 	vcpus := flag.Int("vcpus", 2, "firecracker: vCPUs per microVM, 1 or 2")
+	snapshot := flag.Bool("snapshot", false, "firecracker: boot one microVM, snapshot it once its guest says hello, and "+
+		"restore every sandbox from the snapshot")
 	guest := flag.String("guest", "/var/lib/deskbox/bin/deskbox-guest", "deskbox-guest binary")
 	state := flag.String("state", "/run/deskbox", "state directory")
 	pool := flag.Int("pool", 1, "warm sandboxes to keep ready")
@@ -78,6 +80,10 @@ func main() {
 		}
 	}
 	if err := cpuCap(*cpus, runtime.NumCPU()); err != nil {
+		log.Fatal(err)
+	}
+	snapDir, err := snapshotDir(*rt, *snapshot)
+	if err != nil {
 		log.Fatal(err)
 	}
 	given := map[string]bool{}
@@ -122,7 +128,8 @@ func main() {
 			log.Fatal(err)
 		}
 		fc, err := firecracker.New(firecracker.Config{Bin: *fcBin, Kernel: *kernel, Image: *image, Guest: *guest,
-			Dir: filepath.Join(*state, "firecracker"), VCPUs: *vcpus, Cgroups: cgroupRoot, AllowExec: *allowExec})
+			Dir: filepath.Join(*state, "firecracker"), VCPUs: *vcpus, Cgroups: cgroupRoot, AllowExec: *allowExec,
+			SnapshotDir: snapDir, Logf: log.Printf})
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -161,7 +168,7 @@ func main() {
 		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, CPUs: *cpus,
 		Static: standinMap(*standinAddr, *standinTLSAddr), StaticRoots: roots(standinCA.Cert),
 		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot, EgressConns: *egressConns, EgressBytes: *egressBytes,
-		RefillDelay: *refillDelay,
+		RefillDelay: *refillDelay, Snapshot: *snapshot,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -188,8 +195,8 @@ func main() {
 		go func() { errc <- us.Serve(sockL) }()
 		apis = append(apis, fmt.Sprintf("unix:%s (uids %v, gid %v)", *socket, allowUID, allowGID))
 	}
-	log.Printf("deskboxd: api %s, stand-in %s and %s (https), runtime %s, pool %d, refill delay %v, cpus %g",
-		strings.Join(apis, " and "), *standinAddr, *standinTLSAddr, *rt, *pool, *refillDelay, *cpus)
+	log.Printf("deskboxd: api %s, stand-in %s and %s (https), runtime %s, pool %d, refill delay %v, cpus %g, snapshot %v",
+		strings.Join(apis, " and "), *standinAddr, *standinTLSAddr, *rt, *pool, *refillDelay, *cpus, *snapshot)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -209,6 +216,24 @@ func main() {
 	sis.Shutdown(ctx)
 	sts.Shutdown(ctx)
 	m.Close()
+	if fc, ok := r.(*firecracker.Runtime); ok {
+		fc.Close() // this run's snapshots: each memory file is a microVM's whole memory, on disk
+	}
+}
+
+// The snapshot's files go on the VM's disk, beside the images, not in the state dir's tmpfs: the memory file is page
+// cache there, which every clone maps and the kernel can reclaim.
+const fcSnapshotDir = "/var/lib/deskbox/snapshot"
+
+// snapshotDir is where runtime rt keeps its snapshot with --snapshot, or "" without; only Firecracker takes snapshots.
+func snapshotDir(rt string, snapshot bool) (string, error) {
+	switch {
+	case !snapshot:
+		return "", nil
+	case rt != "firecracker":
+		return "", fmt.Errorf("--snapshot is for --runtime firecracker, not %s", rt)
+	}
+	return fcSnapshotDir, nil
 }
 
 // standinMap sends every stand-in name to the plain stand-in, and its port 443 to the HTTPS one.

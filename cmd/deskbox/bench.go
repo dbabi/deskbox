@@ -58,10 +58,11 @@ func writeJSON(path string, v any) error {
 }
 
 // bench times, n times each: create (API call), create until the page's first request reaches the stand-in, the
-// first screenshot, reset (API call) and reset until the fresh browser's first page request. Before each create and
-// reset it waits for the pool to be warm again, if the daemon keeps one. With trace it also keeps every run's
-// session timeline, fetched once the reset's page request is in, so the stand-in's side of it is there too.
-func bench(ctx context.Context, c *client.Client, out string, n int, label string, trace bool) error {
+// first screenshot, reset (API call) and reset until the fresh browser's first page request, which may take up to
+// pageWait. Before each create and reset it waits for the pool to be warm again, if the daemon keeps one. With trace it
+// also keeps every run's session timeline, fetched once the reset's page request is in, so the stand-in's side of it
+// is there too.
+func bench(ctx context.Context, c *client.Client, out string, n int, label string, trace bool, pageWait time.Duration) error {
 	if _, err := c.Health(ctx); err != nil {
 		return err
 	}
@@ -72,8 +73,8 @@ func bench(ctx context.Context, c *client.Client, out string, n int, label strin
 	warm, devtools := map[string]int{}, map[string]int{}
 	waitPage := func(id string, after int, t0 time.Time) (float64, error) {
 		var rec standin.Record
-		if !poll(30*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits > after }) {
-			return 0, fmt.Errorf("page never loaded")
+		if !poll(pageWait, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits > after }) {
+			return 0, fmt.Errorf("page never loaded in %v", pageWait)
 		}
 		return float64(time.Since(t0).Microseconds()) / 1000, nil
 	}

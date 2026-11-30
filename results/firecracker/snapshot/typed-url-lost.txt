@@ -1,0 +1,181 @@
+A clone's first navigate typed, and the URL lost (#5), found in the VM on 2026-11-30. Since 8d81e30 the guest
+attaches to its browser again after a restore, before its hello; since 76f1552 it gives that attach 30 s.
+
+Before the fix (7c6e16e, the review's fixes): the guest gave its first DevTools exchange after a restore navigate's
+2 s, as any navigate. In a clone it took longer, so the guest typed the URL instead, and in a clone that slow the
+typed URL did not take: the browser stayed on data:, and the page never came.
+
+--- 1. N=10 hack/e2e.sh firecracker-snapshot, then its later steps one by one (its demo stops it), at a Mac load of
+14-45. The demo's create typed and its page never came; verify passed 26 of 27; the warm-pool bench's first page was
+not in after 10 minutes; and the cold bench was stopped by hand 4 minutes into its first reset, whose clone had typed
+its URL (part 2):
+$ N=10 hack/e2e.sh firecracker-snapshot   # 2026-11-30T20:23:31Z, on 7c6e16e; Mac load: { 13.98 34.98 30.48 }
+== firecracker-snapshot: demo and isolation checks
+2026/11/30 13:23:52 PASS create session {{s-12392e7a1f399a79 2026-11-30 20:23:43.629698255 +0000 UTC 1 dbx-ac6f2ac8439f 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {8886.073 true 0.159 8885.911 false 0 0}}
+2026/11/30 13:23:52 FAIL create opened the page over DevTools, not the keyboard {8886.073 true 0.159 8885.911 false 0 0}
+2026/11/30 13:24:02 FAIL browser loaded the page through the proxy with the session credential {0 0  0 0 0 0 0}
+2026/11/30 13:24:28 text box never painted
+exit=1, 2026-11-30T20:24:28Z, Mac load at end: { 16.51 31.77 29.57 }
+
+# hack/e2e.sh stops at a failed step (set -e). The rest of its steps for firecracker-snapshot, one by one:
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1 --allow-exec   # 2026-11-30T20:40:16Z, Mac load: { 15.00 17.15 21.13 }
+exit=0
+$ ./bin/deskbox verify --out results/firecracker/snapshot --direct 192.168.5.15:22 --probes   # 2026-11-30T20:40:17Z, Mac load: { 15.00 17.15 21.13 }
+2026/11/30 13:40:40 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 13:40:43 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 13:40:46 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+000 56}
+2026/11/30 13:40:46 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 13:40:47 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 13:40:48 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 1 ms: Could not connect to server
+000 7}
+2026/11/30 13:40:48 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 13:40:49 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 13:40:49 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+                                                             SSL,S/MIME,JAR/XPI
+
+deskbox                                                      C,, 0}
+2026/11/30 13:40:49 PASS the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its snapshot's, in its arguments, holds no key either and is not map[ca_argument:CA certificate deskbox dbx-2fa94ab5d7aa nss:{-----BEGIN CERTIFICATE-----
+8crlxPg=
+2026/11/30 13:40:52 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 13:41:02 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+certutil: no keys found
+found=1 0}
+2026/11/30 13:41:42 FAIL HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-11-30 20:41:17.823797476 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-11-30 20:41:36.191569995 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 20:41:37.241170354 +0000 UTC 
+000 28}]
+2026/11/30 13:41:47 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1 0}
+2026/11/30 13:41:55 PASS a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace map[boot:{console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsTCCAVegAwIBAgIUUaRR00Hue+POOMVv6YH+q7awRX0wCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMmZhOTRhYjVkN2FhMB4
+6.18.62 0} uid_map:0          0 4294967295]
+2026/11/30 13:41:57 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 13:41:57 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 13:42:02 PASS shared rootfs is mounted read-only, from a read-only drive map[mount:{ro,nosuid,nodev,relatime 0} vda_ro:{1 0}]
+2026/11/30 13:42:02 PASS memory limit is 1 GiB: the microVM's own memory {1007304 0}
+2026/11/30 13:42:03 PASS pids limit is 1024: the session user's RLIMIT_NPROC {Max processes             1024                 1024                 processes 0}
+2026/11/30 13:42:03 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 13:42:04 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 13:42:05 PASS write marker files before reset {/home/desk/marker
+/tmp/marker 0}
+2026/11/30 13:42:25 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+ls: cannot access '/tmp/marker': No such file or directory
+rc=2 0} reset:{{s-63d5d89fb31b2408 2026-11-30 20:40:23.746506208 +0000 UTC 2 dbx-7b7bac9c05eb 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.249 true 0.177 0 false 0 0}}]
+2026/11/30 13:42:50 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 13:42:54 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+kZ8eZQM=
+8crlxPg=
+2026/11/30 13:42:54 checks failed; see results/firecracker/snapshot/verify.json
+exit=1
+$ warm   # 2026-11-30T20:42:54Z, Mac load: { 44.58 30.28 25.86 }
+exit=0
+$ vm sudo /deskbox/hack/host-uids.sh >results/firecracker/snapshot/host-uids.txt
+exit=0
+1180648	3306	dbx-6683ef710d95	/usr/local/bin/firecracker --id dbx-6683ef710d95 --level Warning --api-sock /run
+processes in sandbox cgroups: 1, running as host root: 0
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1   # 2026-11-30T20:42:57Z, Mac load: { 44.58 30.28 25.86 }
+exit=0
+$ ./bin/deskbox bench --out results/firecracker/snapshot --n 10 --label pool1 --trace --page-wait 10m   # 2026-11-30T20:42:58Z, Mac load: { 44.58 30.28 25.86 }
+2026/11/30 13:54:00 page never loaded in 10m0s
+exit=1
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0   # 2026-11-30T20:54:00Z, Mac load: { 44.19 34.01 28.67 }
+exit=0
+$ ./bin/deskbox bench --out results/firecracker/snapshot --n 10 --label pool0 --trace --page-wait 10m   # 2026-11-30T20:54:02Z, Mac load: { 44.19 34.01 28.67 }
+
+--- 2. The cold bench's reset clone, while its page had not come: its guest's log, then its screen
+(typed-url-lost.png: the tab still on data:,). Its clock is its snapshot's, about a minute behind the host's.
+$ limactl shell deskbox -- sudo sh -c 'grep -E "devtools|navigate|restore" /run/deskbox/s/dbx-*/guest.log'
+deskbox-guest: 20:54:08.357830 ctl: read vsock:2:1024: transport endpoint is not connected; waiting for a restore
+deskbox-guest: 20:54:38.184141 restore: the sandbox's CA in the NSS store in 28.543151s
+deskbox-guest: 20:54:41.255927 navigate: devtools: cdp: Target.getTargets: no answer: context deadline exceeded; typing the url
+
+--- 3. After the fix (8d81e30: the guest attaches to the browser again after the restore, then within 5 s, before its
+new hello), deskboxd --runtime firecracker --snapshot --pool 0, 4 creates with the stand-in URL, each deleted before the
+next (cold.sh, below). All 4 navigated over DevTools and got their page; the Mac's load was 29-55, so they were slow.
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0
+$ cold.sh 4
+2026-11-30T20:58:48Z Mac load: { 28.99 29.86 28.13 }
+create 1: {"total_ms": 19313.308, "warm": false, "claim_ms": 16832.868, "navigate_ms": 2480.263, "devtools": true, "boot_ms": 16832.918}; page request 35.9 s after the create call
+create 2: {"total_ms": 15113.541, "warm": false, "claim_ms": 13000.228, "navigate_ms": 2113.26, "devtools": true, "boot_ms": 13000.217}; page request 25.2 s after the create call
+create 3: {"total_ms": 16555.137, "warm": false, "claim_ms": 13890.663, "navigate_ms": 2664.423, "devtools": true, "boot_ms": 13890.672}; page request 40.9 s after the create call
+create 4: {"total_ms": 24658.185, "warm": false, "claim_ms": 22524.777, "navigate_ms": 2133.382, "devtools": true, "boot_ms": 22524.788}; page request 43.0 s after the create call
+2026-11-30T21:01:16Z Mac load: { 55.12 42.09 33.45 }
+
+--- 4. With the attach after a restore given 30 s (76f1552), deskboxd --runtime firecracker --snapshot --pool 1,
+3 creates each as soon as the pool was warm, so the pool's refill restored beside the claimed clone (warm.sh, below),
+at a Mac load of 36-50. Two navigated over DevTools and got their page. The second's attach after its restore took
+2.5 s, yet its navigate's own exchange 2.5 s later still passed 2 s: the URL was typed and the page did not come in
+120 s. The third's attach took 22.8 s: with boot's 5 s its navigate would have typed too.
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1
+$ warm.sh 3
+2026-11-30T21:33:45Z Mac load: { 49.87 45.06 35.92 }
+create 1 on dbx-cb5e624c59e2: {"total_ms": 2642.487, "warm": true, "claim_ms": 0.057, "navigate_ms": 2642.428, "devtools": true}; page request 34.7 s after the create call
+deskbox-guest: 21:33:57.943744 restore: the sandbox's CA in the NSS store in 6.345413s
+deskbox-guest: 21:33:58.323815 devtools: attached again after the restore in 367.494ms
+deskbox-guest: 21:34:01.164586 navigate: devtools in 2.150586s
+create 2 on dbx-a0a464fddb54: {"total_ms": 8770.229, "warm": true, "claim_ms": 0.387, "navigate_ms": 8769.827}; no page request in 120 s
+deskbox-guest: 21:34:33.127876 restore: the sandbox's CA in the NSS store in 40.921372s
+deskbox-guest: 21:34:35.635369 devtools: attached again after the restore in 2.478586s
+deskbox-guest: 21:34:38.119192 navigate: devtools: cdp: Target.getTargets: no answer: context deadline exceeded; typing the url
+create 3 on dbx-755f0a7fd4ce: {"total_ms": 2099.376, "warm": true, "claim_ms": 0.128, "navigate_ms": 2099.235, "devtools": true}; page request 18.3 s after the create call
+deskbox-guest: 21:34:36.434929 restore: the sandbox's CA in the NSS store in 42.858217s
+deskbox-guest: 21:34:59.376959 devtools: attached again after the restore in 22.77979s
+deskbox-guest: 21:37:18.158298 navigate: devtools in 2.003739s
+2026-11-30T21:38:28Z Mac load: { 44.45 41.98 36.93 }
+
+--- cold.sh
+#!/usr/bin/env bash
+# Diagnostic for #5: N creates with the stand-in URL against the running deskboxd, each timed to its page request.
+set -euo pipefail
+api=http://127.0.0.1:18170
+spec='{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}],"url":"http://app.deskbox.test/"}'
+echo "$(date -u +%FT%TZ) Mac load: $(sysctl -n vm.loadavg)"
+for i in $(seq "${1:-3}"); do
+  t0=$(python3 -I -c 'import time; print(time.time())')
+  r=$(curl -fsS -X POST "$api/v1/sessions" -d "$spec")
+  id=$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["session"]["id"])' "$r")
+  page="no page request in 120 s"
+  for _ in $(seq 1200); do
+    if [[ $(curl -fs "$api/v1/sessions/$id/standin") == *'"first_visits":1'* ]]; then
+      page="page request $(python3 -I -c "import time; print('%.1f' % (time.time() - $t0))") s after the create call"
+      break
+    fi
+    sleep 0.1
+  done
+  echo "create $i: $(python3 -I -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["timing"]))' "$r"); $page"
+  curl -fsS -X DELETE "$api/v1/sessions/$id" >/dev/null
+done
+echo "$(date -u +%FT%TZ) Mac load: $(sysctl -n vm.loadavg)"
+
+--- warm.sh
+#!/usr/bin/env bash
+# Diagnostic for #5: N creates on a warm pool, each as soon as the pool is warm (as the demo and bench claim), timed to
+# the page request; the timing deskboxd gave and the clone's guest log about DevTools.
+set -uo pipefail
+api=http://127.0.0.1:18170
+spec='{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}],"url":"http://app.deskbox.test/"}'
+echo "$(date -u +%FT%TZ) Mac load: $(sysctl -n vm.loadavg)"
+for i in $(seq "${1:-3}"); do
+  until [[ $(curl -fs "$api/healthz") == *'"warm":1'* ]]; do sleep 0.2; done
+  t0=$(python3 -I -c 'import time; print(time.time())')
+  r=$(curl -fsS -X POST "$api/v1/sessions" -d "$spec")
+  id=$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["session"]["id"])' "$r")
+  sb=$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["session"]["sandbox"])' "$r")
+  page="no page request in 120 s"
+  for _ in $(seq 1200); do
+    if [[ $(curl -fs "$api/v1/sessions/$id/standin") == *'"first_visits":1'* ]]; then
+      page="page request $(python3 -I -c "import time; print('%.1f' % (time.time() - $t0))") s after the create call"
+      break
+    fi
+    sleep 0.1
+  done
+  echo "create $i on $sb: $(python3 -I -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["timing"]))' "$r"); $page"
+  limactl shell deskbox -- sudo sh -c "grep -E 'devtools|navigate|restore:' /run/deskbox/s/$sb/guest.log | cut -c1-160"
+  curl -fsS -X DELETE "$api/v1/sessions/$id" >/dev/null
+done
+echo "$(date -u +%FT%TZ) Mac load: $(sysctl -n vm.loadavg)"
