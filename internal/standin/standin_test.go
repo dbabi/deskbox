@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStandin(t *testing.T) {
@@ -53,5 +54,45 @@ func TestStandin(t *testing.T) {
 	}
 	if w := do("GET", "/nope", "", "", ""); w.Code != http.StatusNotFound {
 		t.Fatalf("404 %d", w.Code)
+	}
+}
+
+func TestFirstVisitTimes(t *testing.T) {
+	s := New(func(tok string) (string, bool) { return "s-1", tok == "good" })
+	get := func(path, auth, cookie string) {
+		r := httptest.NewRequest("GET", path, nil)
+		if auth != "" {
+			r.Header.Set("Authorization", auth)
+		}
+		if cookie != "" {
+			r.Header.Set("Cookie", cookie)
+		}
+		s.ServeHTTP(httptest.NewRecorder(), r)
+	}
+	before := time.Now()
+	get("/", "Bearer good", "")
+	after := time.Now()
+	get("/", "Bearer good", "visits=1") // returning visitor
+	get("/", "Bearer bad", "")          // nobody's session
+	get("/", "", "")
+	get("/typed", "Bearer good", "")
+	got := s.FirstVisitTimes("s-1")
+	if len(got) != 1 || got[0].Before(before) || got[0].After(after) {
+		t.Fatalf("first visits %v, want one in [%v, %v]", got, before, after)
+	}
+	got[0] = time.Time{} // a copy: the caller can't change the stand-in's
+	if s.FirstVisitTimes("s-1")[0].IsZero() {
+		t.Fatal("FirstVisitTimes returned the stand-in's own slice")
+	}
+	if s.FirstVisitTimes("s-2") != nil {
+		t.Fatal("unknown session has first visits")
+	}
+	for range maxFirsts + 5 {
+		get("/", "Bearer good", "")
+	}
+	last := time.Now()
+	got = s.FirstVisitTimes("s-1")
+	if len(got) != maxFirsts || got[0].Before(after) || got[len(got)-1].After(last) {
+		t.Fatalf("kept %d first visits, %v to %v", len(got), got[0], got[len(got)-1])
 	}
 }

@@ -42,6 +42,29 @@ func TestRemoveCgroupWaitsForEmpty(t *testing.T) {
 	}
 }
 
+func TestSetCPUWeight(t *testing.T) {
+	dir, _, _ := cgroupDir(t, true)
+	w := filepath.Join(dir, "cpu.weight")
+	os.WriteFile(w, []byte("10000\n"), 0o644)
+	if err := setCPUWeight(dir, 100); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(w); string(b) != "100" {
+		t.Fatalf("cpu.weight %q, want the old value replaced", b)
+	}
+	// No cpu controller: an error, and no file made up in its place.
+	os.Remove(w)
+	if err := setCPUWeight(dir, 100); err == nil {
+		t.Fatal("want an error without cpu.weight")
+	}
+	if _, err := os.Stat(w); !os.IsNotExist(err) {
+		t.Fatalf("cpu.weight created: %v", err)
+	}
+	if err := setCPUWeight(filepath.Join(t.TempDir(), "gone"), 100); err == nil {
+		t.Fatal("want an error for a missing cgroup")
+	}
+}
+
 func TestRemoveCgroupKillsAndTimesOut(t *testing.T) {
 	dir, _, kill := cgroupDir(t, true)
 	if err := removeCgroup(dir, 50*time.Millisecond); err == nil {

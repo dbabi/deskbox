@@ -33,6 +33,11 @@ func TestProfile(t *testing.T) {
 				}
 			}
 		}
+		// keyctl is removed from the allowlist entirely (issue #15), so it has no rule and falls to the default
+		// ENOSYS: a sandbox must not be able to create or join a kernel keyring.
+		if r := rules(p, "keyctl"); len(r) != 0 {
+			t.Errorf("%s: keyctl still has a rule, want none: %+v", arch, r)
+		}
 		// Every clone/unshare allow masks out the namespace flags.
 		for _, name := range []string{"clone", "unshare"} {
 			n := 0
