@@ -48,7 +48,7 @@ Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed).
 
 | Task | Done when |
 |---|---|
-| Claude computer-use loop | `deskbox agent` runs Anthropic's computer-use tool loop against a session; the owner runs it with a real key. |
+| Claude computer-use loop: **built** (#10), the owner's run is next | `deskbox agent` runs Anthropic's computer-use tool loop against a session; the owner runs it with a real key. Built: `deskbox agent --task` drives a new session on the stand-in app, or `--session <id>`, with Claude Opus 5.5 and the `computer_toolset_20260801` toolset. The key stays on the Mac and goes only to Anthropic's API; `agent.json` keeps each step, its screenshots and what the stand-in page received (`DECISIONS.md` 19). Tests in `cmd/deskbox` run the whole loop against a fake Messages API and the real API handler on a fake runtime; CI runs them. Not yet run with a real key: that run goes in `results/agent/`. |
 | Session recording | Video of a session from the guest's frames, plus the action trace, kept with the results. |
 | API authentication: **built** (#12) | Real auth for non-loopback use: peer credentials on a Unix socket, or mTLS; loopback stays the default. Built: `deskboxd --socket` serves the API on a 0660 Unix socket to the uids and the group given with `--allow-uid` and `--allow-gid`, as the kernel names them (SO_PEERCRED, SO_PEERGROUPS); anyone else gets 403 and a log line. Loopback TCP without auth stays the default (`DECISIONS.md` 18). In the VM, root and a uid in the group only as a supplementary one were served, a uid outside it failed at connect(2), and with the socket's mode widened by hand it got 403, `OPTIONS *` included; demo passes 10/10 and verify 18/18 on runc (`results/`). |
 
