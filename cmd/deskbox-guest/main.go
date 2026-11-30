@@ -140,7 +140,7 @@ func waitX() (*x11.Display, error) {
 			return d, nil
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("X server: %w", err)
+			return nil, fmt.Errorf("x server: %w", err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
