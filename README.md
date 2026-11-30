@@ -24,7 +24,8 @@ session:
 - starts from a clean image: one read-only rootfs shared by all sandboxes, all writable state on tmpfs
 - has no network: its only way out is a Unix socket to a proxy that enforces the session's egress allowlist
 - has its own credential, minted per session and added by the proxy, so the secret never enters the sandbox
-- resets in about a quarter of a second, by swapping in a pre-booted sandbox from a warm pool
+- resets in about 20 ms (0.2 s under gVisor), by swapping in a pre-booted sandbox from a warm pool and opening the page
+  over the browser's DevTools pipe
 
 Measured numbers, with the commands that made them, are in [results/](results/README.md).
 
@@ -67,7 +68,7 @@ GET    /v1/sessions/{id}/screenshot image/png
 POST   /v1/sessions/{id}/reset      fresh sandbox, fresh credential, same session id
 GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header, generation
                                     ?format=jsonl: the same as JSON Lines (application/x-ndjson), one event per line
-GET    /v1/sessions/{id}/trace      a timeline per create and reset: claim, boot, X, browser, navigate, first page request
+GET    /v1/sessions/{id}/trace      a timeline per create and reset: claim, boot, X, browser, DevTools, navigate, first page request
 DELETE /v1/sessions/{id}
 ```
 

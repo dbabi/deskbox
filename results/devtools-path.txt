@@ -1,0 +1,150 @@
+# DevTools navigation in a live session (#1), commit ab28d80, 2026-11-30T12:24Z, before the N=20 e2e runs (e2e.txt).
+# Per runtime: deskboxd with a warm pool, one session created and reset, a navigate off the allowlist (over
+# DevTools) and one to a bare host name (typed, as before), then the guest logs of the live sandboxes and, by exec in
+# the session's sandbox, every process that holds chromium's DevTools pipe (its fds 3 and 4). Run from the Mac at
+# the repo root:
+$ cat devtools-check.sh
+#!/usr/bin/env bash
+# For each runtime: a live session's guest logs show which path navigate took, and an exec in the sandbox lists every
+# process that holds the browser's DevTools pipe. Runs on the Mac from the repo root, against the deskbox VM.
+set -euo pipefail
+vm() { limactl shell deskbox -- "$@"; }
+api=127.0.0.1:18170
+warm() { for _ in $(seq 900); do [[ $(curl -fs $api/healthz) == *'"warm":1'* ]] && return; sleep 0.1; done; echo "pool never warm" >&2; return 1; }
+act() { curl -fsS -X POST "$api/v1/sessions/$1/actions" -d "$2"; echo; }
+for rt in "$@"; do
+  echo "== $rt"
+  echo "\$ vm sudo /deskbox/vm/deskboxd.sh start --runtime $rt --pool 1 --allow-exec"
+  vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1 --allow-exec
+  warm
+  echo "\$ curl -X POST $api/v1/sessions -d '{\"allow\":[\"app.deskbox.test\"],\"credentials\":[{\"host\":\"app.deskbox.test\"}],\"url\":\"http://app.deskbox.test/\"}'"
+  cr=$(curl -fsS -X POST $api/v1/sessions -d '{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}],"url":"http://app.deskbox.test/"}')
+  echo "$cr"
+  id=$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["session"]["id"])' "$cr")
+  warm
+  sleep 1
+  echo "\$ curl -X POST $api/v1/sessions/$id/reset"
+  curl -fsS -X POST "$api/v1/sessions/$id/reset"; echo
+  sleep 1
+  echo "\$ navigate http://other.deskbox.test/ (off the allowlist; over DevTools)"
+  act "$id" '{"action":"navigate","url":"http://other.deskbox.test/"}'
+  echo "\$ navigate app.deskbox.test (a bare host: typed, as before)"
+  act "$id" '{"action":"navigate","url":"app.deskbox.test"}'
+  sleep 1
+  echo "\$ vm sudo sh -c 'grep -v XGB /run/deskbox/s/dbx-*/guest.log'   # the session's sandbox and the warm one"
+  # shellcheck disable=SC2016 # expanded in the VM
+  vm sudo sh -c 'for f in /run/deskbox/s/dbx-*/guest.log; do echo "-- $f"; grep -v XGB "$f"; done'
+  echo "\$ exec in the session's sandbox: every process holding the browser's fd 3 or fd 4 pipe"
+  python3 -I - "$id" <<'PY'
+import json, sys, urllib.request
+script = r'''
+b=$(pgrep -o -x chromium); g3=$(readlink /proc/$b/fd/3); g4=$(readlink /proc/$b/fd/4)
+echo "browser process: pid $b, fd3 $g3, fd4 $g4, $(tr '\000' ' ' < /proc/$b/cmdline | cut -c1-40)"
+n=0
+for p in /proc/[0-9]*; do
+  [ "${p#/proc/}" = "$$" ] && continue
+  n=$((n+1))
+  for fd in $(ls $p/fd 2>/dev/null); do
+    l=$(readlink $p/fd/$fd 2>/dev/null) || continue
+    if [ "$l" = "$g3" ] || [ "$l" = "$g4" ]; then echo "holder: pid ${p#/proc/} $(cat $p/comm) fd $fd: $l"; fi
+  done
+done
+echo "processes in the sandbox (not counting this shell): $n"
+'''
+req = urllib.request.Request(f"http://127.0.0.1:18170/v1/sessions/{sys.argv[1]}/exec",
+                             data=json.dumps({"argv": ["sh", "-c", script]}).encode(), method="POST")
+d = json.load(urllib.request.urlopen(req, timeout=60))
+print(d["output"], end="")
+print("exit", d["exit_code"])
+PY
+  curl -fsS -X DELETE "$api/v1/sessions/$id" -o /dev/null -w 'delete: %{http_code}\n'
+done
+vm sudo /deskbox/vm/deskboxd.sh stop
+$ ./devtools-check.sh runc crun runsc
+== runc
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1 --allow-exec
+$ curl -X POST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-f2c232cfbffffe19","created":"2026-11-30T12:24:38.200372759Z","generation":1,"sandbox":"dbx-ad076d9169bd","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":["app.deskbox.test"],"resets":0},"timing":{"total_ms":15.271,"warm":true,"claim_ms":0.054,"navigate_ms":15.215,"devtools":true}}
+$ curl -X POST 127.0.0.1:18170/v1/sessions/s-f2c232cfbffffe19/reset
+{"session":{"id":"s-f2c232cfbffffe19","created":"2026-11-30T12:24:38.200372759Z","generation":2,"sandbox":"dbx-2c2414468077","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":["app.deskbox.test"],"resets":1},"timing":{"total_ms":15.227,"warm":true,"claim_ms":0.075,"navigate_ms":15.13,"devtools":true}}
+
+$ navigate http://other.deskbox.test/ (off the allowlist; over DevTools)
+{"ms":6.841}
+
+$ navigate app.deskbox.test (a bare host: typed, as before)
+{"ms":145.129}
+
+$ vm sudo sh -c 'grep -v XGB /run/deskbox/s/dbx-*/guest.log'   # the session's sandbox and the warm one
+-- /run/deskbox/s/dbx-22198eac09e4/guest.log
+deskbox-guest: 12:24:39.690458 devtools: attached to the tab in 13.299ms
+-- /run/deskbox/s/dbx-2c2414468077/guest.log
+deskbox-guest: 12:24:38.431161 devtools: attached to the tab in 17.595ms
+deskbox-guest: 12:24:39.498000 navigate: devtools in 14.723ms
+deskbox-guest: 12:24:40.550506 navigate: devtools in 6.561ms
+$ exec in the session's sandbox: every process holding the browser's fd 3 or fd 4 pipe
+browser process: pid 17, fd3 pipe:[1430212], fd4 pipe:[1430213], /usr/lib/chromium/chromium --show-compon
+holder: pid 1 deskbox-guest fd 10: pipe:[1430213]
+holder: pid 1 deskbox-guest fd 9: pipe:[1430212]
+holder: pid 17 chromium fd 3: pipe:[1430212]
+holder: pid 17 chromium fd 4: pipe:[1430213]
+processes in the sandbox (not counting this shell): 14
+exit 0
+delete: 204
+== crun
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime crun --pool 1 --allow-exec
+$ curl -X POST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-195cb5db06ad73ab","created":"2026-11-30T12:24:42.754039854Z","generation":1,"sandbox":"dbx-c69e73a2208e","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":["app.deskbox.test"],"resets":0},"timing":{"total_ms":10.389,"warm":true,"claim_ms":0.059,"navigate_ms":10.329,"devtools":true}}
+$ curl -X POST 127.0.0.1:18170/v1/sessions/s-195cb5db06ad73ab/reset
+{"session":{"id":"s-195cb5db06ad73ab","created":"2026-11-30T12:24:42.754039854Z","generation":2,"sandbox":"dbx-d13a666bfefc","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":["app.deskbox.test"],"resets":1},"timing":{"total_ms":8.765,"warm":true,"claim_ms":0.05,"navigate_ms":8.698,"devtools":true}}
+
+$ navigate http://other.deskbox.test/ (off the allowlist; over DevTools)
+{"ms":5.464}
+
+$ navigate app.deskbox.test (a bare host: typed, as before)
+{"ms":142.185}
+
+$ vm sudo sh -c 'grep -v XGB /run/deskbox/s/dbx-*/guest.log'   # the session's sandbox and the warm one
+-- /run/deskbox/s/dbx-acbd6d1b0da1/guest.log
+deskbox-guest: 12:24:44.278035 devtools: attached to the tab in 14.296ms
+-- /run/deskbox/s/dbx-d13a666bfefc/guest.log
+deskbox-guest: 12:24:42.992221 devtools: attached to the tab in 24.956ms
+deskbox-guest: 12:24:44.127029 navigate: devtools in 8.059ms
+deskbox-guest: 12:24:45.153771 navigate: devtools in 5.266ms
+$ exec in the session's sandbox: every process holding the browser's fd 3 or fd 4 pipe
+browser process: pid 13, fd3 pipe:[1435719], fd4 pipe:[1435720], /usr/lib/chromium/chromium --show-compon
+holder: pid 1 deskbox-guest fd 10: pipe:[1435720]
+holder: pid 1 deskbox-guest fd 9: pipe:[1435719]
+holder: pid 13 chromium fd 3: pipe:[1435719]
+holder: pid 13 chromium fd 4: pipe:[1435720]
+processes in the sandbox (not counting this shell): 13
+exit 0
+delete: 204
+== runsc
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1 --allow-exec
+$ curl -X POST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}],"url":"http://app.deskbox.test/"}'
+{"session":{"id":"s-1c1164937f817c1d","created":"2026-11-30T12:24:49.049055345Z","generation":1,"sandbox":"dbx-d47f0207843f","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":["app.deskbox.test"],"resets":0},"timing":{"total_ms":169.071,"warm":true,"claim_ms":0.067,"navigate_ms":169.003,"devtools":true}}
+$ curl -X POST 127.0.0.1:18170/v1/sessions/s-1c1164937f817c1d/reset
+{"session":{"id":"s-1c1164937f817c1d","created":"2026-11-30T12:24:49.049055345Z","generation":2,"sandbox":"dbx-4ead4f665ab0","width":1280,"height":800,"allow":["app.deskbox.test"],"credential_hosts":["app.deskbox.test"],"resets":1},"timing":{"total_ms":21.738,"warm":true,"claim_ms":0.055,"navigate_ms":21.666,"devtools":true}}
+
+$ navigate http://other.deskbox.test/ (off the allowlist; over DevTools)
+{"ms":19.352}
+
+$ navigate app.deskbox.test (a bare host: typed, as before)
+{"ms":179.626}
+
+$ vm sudo sh -c 'grep -v XGB /run/deskbox/s/dbx-*/guest.log'   # the session's sandbox and the warm one
+-- /run/deskbox/s/dbx-4a945fe990c5/guest.log
+-- /run/deskbox/s/dbx-4ead4f665ab0/guest.log
+deskbox-guest: 12:24:51.681125 devtools: attached to the tab in 126.718ms
+deskbox-guest: 12:24:52.753469 navigate: devtools in 20.563ms
+deskbox-guest: 12:24:53.819344 navigate: devtools in 18.396ms
+$ exec in the session's sandbox: every process holding the browser's fd 3 or fd 4 pipe
+browser process: pid 13, fd3 pipe:[4], fd4 pipe:[5], /usr/lib/chromium/chromium --show-compon
+holder: pid 1 deskbox-guest fd 10: pipe:[4]
+holder: pid 1 deskbox-guest fd 11: pipe:[5]
+holder: pid 13 chromium fd 3: pipe:[4]
+holder: pid 13 chromium fd 4: pipe:[5]
+processes in the sandbox (not counting this shell): 12
+exit 0
+delete: 204
+exit: 0
