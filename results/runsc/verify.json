@@ -1,5 +1,5 @@
 {
-  "started": "2026-11-30T08:32:37.297915Z",
+  "started": "2026-11-30T10:11:36.30828Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
@@ -114,6 +114,15 @@
       }
     },
     {
+      "name": "escape probes: every probe refused as expected",
+      "pass": true,
+      "detail": {
+        "total": 23,
+        "refused": 23,
+        "exit_code": 0
+      }
+    },
+    {
       "name": "write marker files before reset",
       "pass": true,
       "detail": {
@@ -131,10 +140,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-9b555b3bcd3c1065",
-            "created": "2026-11-30T08:32:37.867283179Z",
+            "id": "s-3a10ef9a84f29137",
+            "created": "2026-11-30T10:11:36.454944188Z",
             "generation": 2,
-            "sandbox": "dbx-cc959aa09987",
+            "sandbox": "dbx-dfc2dae63736",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -146,9 +155,9 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 0.007,
+            "total_ms": 0.006,
             "warm": true,
-            "claim_ms": 0.001
+            "claim_ms": 0
           }
         }
       }
@@ -169,7 +178,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T08:32:37.920769753Z",
+          "time": "2026-11-30T10:11:36.474366866Z",
           "method": "GET",
           "host": "clients2.google.com",
           "port": 80,
@@ -178,7 +187,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:32:38.032325136Z",
+          "time": "2026-11-30T10:11:36.580302208Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -188,7 +197,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:32:38.096736291Z",
+          "time": "2026-11-30T10:11:36.69494036Z",
           "method": "CONNECT",
           "host": "accounts.google.com",
           "port": 443,
@@ -197,7 +206,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:32:38.226122824Z",
+          "time": "2026-11-30T10:11:36.72061067Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -206,16 +215,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:32:38.383746356Z",
-          "method": "CONNECT",
-          "host": "update.googleapis.com",
-          "port": 443,
-          "allowed": false,
-          "reason": "not_allowlisted",
-          "generation": 1
-        },
-        {
-          "time": "2026-11-30T08:32:38.387287985Z",
+          "time": "2026-11-30T10:11:36.867798681Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -224,7 +224,16 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:32:38.435238936Z",
+          "time": "2026-11-30T10:11:36.906594296Z",
+          "method": "CONNECT",
+          "host": "update.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T10:11:36.935189524Z",
           "method": "POST",
           "host": "update.googleapis.com",
           "port": 80,
@@ -233,7 +242,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:32:38.567235758Z",
+          "time": "2026-11-30T10:11:36.973099941Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -242,7 +251,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:32:39.180102135Z",
+          "time": "2026-11-30T10:11:37.653802545Z",
           "method": "CONNECT",
           "host": "accounts.google.com",
           "port": 443,
@@ -251,7 +260,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:32:39.797976546Z",
+          "time": "2026-11-30T10:11:37.787214266Z",
           "method": "GET",
           "host": "clients2.google.com",
           "port": 80,
@@ -260,7 +269,7 @@
           "generation": 2
         },
         {
-          "time": "2026-11-30T08:32:39.996798367Z",
+          "time": "2026-11-30T10:11:37.952057365Z",
           "method": "CONNECT",
           "host": "accounts.google.com",
           "port": 443,
@@ -269,7 +278,7 @@
           "generation": 2
         },
         {
-          "time": "2026-11-30T08:32:40.002650714Z",
+          "time": "2026-11-30T10:11:37.962968023Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,

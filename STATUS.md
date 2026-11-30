@@ -12,10 +12,12 @@ Updated 2026-11-30.
 | `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
 
 Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (10/10) and isolation checks
-(18/18), with no sandbox process running as host root and no cgroup left behind. The latest run is after the density
-sweep and CPU cap (#13), with every earlier change merged; the egress caps were on at their defaults and never refused
-anything, and no CPU cap was set. Numbers in `results/README.md`: warm-pool reset to first page request p50 242 ms
-(runc), 239 ms (crun), 551 ms (gVisor); without a pool 489, 450 and 2054 ms. v0's run gave 241, 236 and 477 ms warm.
+(19/19, the escape probes among them: all 23 refused as expected), with no sandbox process running as host root and
+no cgroup left behind. The latest run is after the escape probes (#15), with every earlier change merged; the egress
+caps were on at their defaults and never refused anything, and no CPU cap was set. Numbers in `results/README.md`:
+warm-pool reset to first page request p50 271 ms (runc), 283 ms (crun), 311 ms (gVisor); without a pool 492, 446
+and 1227 ms. v0's run gave 241, 236 and 477 ms warm. gVisor's figures move the most with the Mac's load: the same
+commit gave 722 ms warm in a run at a higher load (`results/e2e-contended.txt`).
 An A/B on gVisor with the egress caps off and on shows no measurable cost from them (`results/README.md` reads it).
 Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
 of VM memory each.
@@ -53,6 +55,13 @@ of VM memory each.
   Chromium's file pages are shared between sandboxes under every runtime: the first sandbox's Pss_File falls as 1/n
   (runc 231 MiB alone, 11 MiB with 22 sessions; gVisor 286 and 19 MiB with 16). A gVisor session costs 74 MiB more
   than a runc one (`results/README.md`).
+- Escape probes: `deskbox verify --probes` runs `deskbox-guest probe` in a live sandbox. Its 23 probes try ptrace of
+  PID 1, mount and umount2, kernel keyrings, packet and raw sockets, io_uring, bpf, perf events, userfaultfd, new
+  namespaces and setns, kexec_load, init_module, open_by_handle_at, a device node, writes to /proc/sys and /sys,
+  /proc/kcore, chroot and setuid(0). Each names the errnos that count as its refusal; an escape, another errno or a
+  probe that could not run fails `verify`. In the VM all 23 were refused on runc, crun and gVisor
+  (`results/<runtime>/probes.json`). The VM runs with Yama ptrace scope 1, and the seccomp profile denies keyctl
+  (`DECISIONS.md` 21).
 - `deskbox agent --task ...` runs Claude's computer-use loop from the Mac (Claude Opus 5.5, the
   `computer_toolset_20260801` toolset) against a new session on the stand-in app, or `--session <id>`: screenshot,
   model, actions, repeat. The key comes from `ANTHROPIC_API_KEY` and goes only to Anthropic's API, never to deskboxd.
@@ -65,7 +74,7 @@ of VM memory each.
 ## Next
 
 0. Navigate without the keyboard: most of the warm reset time is keystroke navigation (DECISIONS.md 11).
-   Also pace pool refills behind active sessions (gVisor's warm p95 reached 4-7 s in v0's run, 0.7 s in the latest
+   Also pace pool refills behind active sessions (gVisor's warm p95 reached 4-7 s in v0's run, 0.4 s in the latest
    N=10 run; it looks like refill contention).
 1. Firecracker backend. Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed). Plan: the same
    guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
@@ -148,6 +157,18 @@ of VM memory each.
   one address space, so each gVisor address space was counted once per stub, and a gVisor sandbox's Pss came out 3.4
   times too high (49 processes on 15 address spaces). The probe now counts each address space once, found with
   kcmp(2) (`results/runsc/address-spaces.txt`).
+
+## Found and fixed during the escape probes (#15)
+
+- The VM's kernel ran at Yama ptrace scope 0, so a process in a runc or crun sandbox could ptrace the sandbox's PID 1,
+  the guest: seccomp allows ptrace, and PID 1 runs as the same uid and is dumpable. The VM now runs with scope 1
+  (`vm/provision.sh`). With scope 0 set back by hand, the probe seized PID 1 on runc and crun; gVisor refused it
+  either way (`results/ptrace-scope.txt`).
+- The seccomp profile allowed keyctl, which can create and join kernel keyrings. keyctl now gets ENOSYS
+  (`results/<runtime>/probes.json`).
+- The ptrace probe undid a success with `PTRACE_DETACH`, which failed with ESRCH on the PID 1 it had seized (with
+  scope 0): a seized tracee keeps running, and detach needs a stopped one. The probe now leaves the detach to the
+  kernel, which makes it when the probe exits.
 
 ## Blocked
 

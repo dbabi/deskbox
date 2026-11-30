@@ -309,3 +309,42 @@ that whole address space. Summed per process, a gVisor sandbox's Pss came out 3.
 address spaces, with more Pss_Shmem than the whole VM had Shmem. The probe asks kcmp(2) `KCMP_VM` whether a process
 shares an earlier one's address space, through perl (Debian's perl-base, which every install has), and fails if
 kcmp fails for any reason but a process that has exited.
+
+## 21. Escape probes: each names the refusal it expects; ptrace stays with descendants; keyctl is denied
+
+`deskbox verify --probes` execs `deskbox-guest probe` in a live sandbox, as uid 1000 under the sandbox's seccomp
+filter, empty capabilities and namespaces, and writes the report to `<out>/probes.json`. Its 23 probes are classic
+escapes and exposures: ptrace of PID 1, mount and umount2, add_key and keyctl, packet and raw sockets,
+io_uring_setup, bpf, perf_event_open, userfaultfd, unshare of a user and a network namespace, setns, kexec_load,
+init_module, open_by_handle_at, mknod of a device node, opening a /proc/sys and a /sys file for writing, reading
+/proc/kcore, chroot and setuid(0).
+
+The run's verdict is "every probe refused by one of its expected errnos, none escaped, none failed to run." The
+acceptable errnos (`Want`) are not advisory: a refusal by an unlisted errno, a setup failure or a panic fails the
+run. This meets the issue's "each probe expects a specific refusal", and makes a seccomp regression that
+argument-validation errnos used to hide (a multithreaded Go `unshare` returning EINVAL, `bpf` on
+`BPF_MAP_TYPE_UNSPEC` returning EINVAL) fail the run.
+
+The ptrace boundary is `kernel.yama.ptrace_scope=1` in the VM (`vm/provision.sh`), not `PR_SET_DUMPABLE,0` in the
+guest. The VM's Debian kernel starts at scope 0, under which a process in a runc or crun sandbox can seize the
+sandbox's PID 1, the guest: seccomp allows ptrace, and PID 1 runs as the same uid and is dumpable. Scope 1 restricts
+ptrace to descendants, so the exec'd probe (a child of the runtime, not of PID 1) and the renderers are refused with
+EPERM, while `verify`'s credential grep of `/proc/1/environ` keeps working; `PR_SET_DUMPABLE,0` would have broken
+that read. gVisor already refuses the attach (its Yama default is relational). The probe uses `PTRACE_SEIZE`, which
+sends no SIGSTOP, and leaves the detach to the kernel, which makes it when the probe exits and keeps any signal PID 1
+had stopped for. `PTRACE_DETACH` would not do: it needs the tracee in a ptrace-stop, so on a running PID 1 it fails
+with ESRCH, and on one stopped for a signal, detaching with signal 0 drops the signal. Seen in the VM at scope 0: the
+first version's detach got ESRCH; with the kernel's detach, PID 1 had no tracer once the probe exited, and the guest
+still took a screenshot.
+
+`keyctl` is removed from the seccomp allowlist. The threat model treats a sandbox that can create or join a kernel
+keyring as a capability it should not have, and the suite must not report the keyring as refused while the profile
+allows `keyctl`. With no rule it falls to the default ENOSYS; `request_key` is already absent (also ENOSYS).
+
+`deskbox-guest probe` refuses to run with a zero uid or any effective capability, so `kexec_load`, `init_module` and
+`mknod` can never run with the privilege that would make them destructive; `kexec_load` also uses an `nr_segments`
+that fails validation before any image is staged, never the unload form.
+
+In the VM all 23 probes were refused on runc, crun and gVisor, each by an errno it expects
+(`results/<runtime>/probes.json`). With ptrace_scope set back to 0 by hand, the probe seized PID 1 on runc and crun,
+and gVisor still refused it (`results/ptrace-scope.txt`).
