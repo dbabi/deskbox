@@ -181,6 +181,43 @@ func TestTraceWarmAndReset(t *testing.T) {
 	}
 }
 
+// A reset whose navigate fails has still swapped its sandbox in. Its generation is in the trace with the error, and a
+// page request that sandbox makes counts for it, not for the generation before.
+func TestTraceResetNavigateFails(t *testing.T) {
+	m, _ := newManager(t, 1, nil)
+	waitPool(t, m, 1)
+	s, _, err := m.Create(context.Background(), Spec{URL: "http://app.test/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := m.Trace(s.ID, nil)
+	waitPool(t, m, 1) // a warm claim doesn't look at the context, so navigate is the step that fails
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err = m.Reset(ctx, s.ID); !errors.Is(err, ErrGone) {
+		t.Fatalf("reset with an expired context: %v", err)
+	}
+	in, _ := m.Info(s.ID)
+	tr, _ := m.Trace(s.ID, []time.Time{time.Now()}) // the new sandbox's browser asks for the page
+	if in.Generation != 2 || len(tr.Generations) != 2 {
+		t.Fatalf("session on generation %d, trace %+v", in.Generation, tr.Generations)
+	}
+	if g := tr.Generations[0]; !slices.Equal(g.Spans, before.Generations[0].Spans) || g.Error != "" {
+		t.Errorf("generation 1 changed: %+v, was %+v", g, before.Generations[0])
+	}
+	g := tr.Generations[1]
+	sp := byName(t, g)
+	if g.Number != 2 || g.Op != SpanReset || g.Sandbox != in.Sandbox || g.Error != err.Error() || !sorted(g) {
+		t.Errorf("failed reset's generation %+v, reset error %v", g, err)
+	}
+	if nav, ok := sp[SpanNavigate]; !ok || !near(end(nav), end(sp[SpanReset])) {
+		t.Errorf("navigate doesn't run until the reset failed: %+v", g.Spans)
+	}
+	if _, ok := sp[SpanFirstPage]; !ok {
+		t.Errorf("the page request is not generation 2's: %+v", g.Spans)
+	}
+}
+
 func TestTraceFirstPage(t *testing.T) {
 	t0 := time.Now()
 	at := func(d time.Duration) time.Time { return t0.Add(d) }
@@ -223,7 +260,7 @@ func TestTraceKeepsLast(t *testing.T) {
 	sb := &sandbox{id: "dbx-1"}
 	now := time.Now()
 	for i := 1; i <= maxGenerations+8; i++ {
-		s.record(SpanReset, i, sb, true, now, now, now)
+		s.record(SpanReset, i, sb, true, now, now, now, nil)
 	}
 	gens := s.trace(nil).Generations
 	if len(gens) != maxGenerations || gens[0].Number != 9 || gens[len(gens)-1].Number != maxGenerations+8 {

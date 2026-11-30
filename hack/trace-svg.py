@@ -139,7 +139,8 @@ def panel(svg, g, y):
         facts.append(f"call {fmt_ms(call['duration_ms'])}")
     if page:
         facts.append(f"first page request at {fmt_ms(page['start_ms'])}")
-    svg.text(PAD, y + 14, f"Generation {g.get('generation', '?')}: {g['op']}", size=13, weight=600)
+    failed = " (failed)" if g.get("error") else ""  # a reset whose navigate failed: its sandbox is the session's anyway
+    svg.text(PAD, y + 14, f"Generation {g.get('generation', '?')}: {g['op']}{failed}", size=13, weight=600)
     svg.text(PAD, y + 31, " · ".join(facts), cls="ink2")
     y += 44
     if ax.split:

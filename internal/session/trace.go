@@ -41,12 +41,14 @@ type Trace struct {
 
 // Generation is the timeline of the create or reset that gave a session one sandbox. Every span's StartMS is an offset
 // from Start, when the call began. A warm sandbox's boot spans are negative: it booted in the pool, before the call.
+// A reset whose navigate failed is a generation too, with Error set: its sandbox had already become the session's.
 type Generation struct {
 	Number  int       `json:"generation"`
 	Op      string    `json:"op"` // SpanCreate or SpanReset
 	Sandbox string    `json:"sandbox"`
 	Warm    bool      `json:"warm"`
-	Start   time.Time `json:"start"` // UTC, which drops the monotonic reading; start keeps it for offsets
+	Start   time.Time `json:"start"`           // UTC, which drops the monotonic reading; start keeps it for offsets
+	Error   string    `json:"error,omitempty"` // what the call returned, if it failed
 	Spans   []Span    `json:"spans"`
 	start   time.Time
 	// attached is when the sandbox got the session's credential: a page request carrying it is this generation's.
@@ -104,9 +106,12 @@ func (sb *sandbox) claimed(t0 time.Time) float64 {
 }
 
 // record keeps a finished create or reset that made sb generation gen: start is when the call began, attached when
-// sb got the session's credential (navigation starts there), end when the call returned.
-func (s *Session) record(op string, gen int, sb *sandbox, warm bool, start, attached, end time.Time) {
+// sb got the session's credential (navigation starts there), end when the call returned, err what it returned.
+func (s *Session) record(op string, gen int, sb *sandbox, warm bool, start, attached, end time.Time, err error) {
 	g := Generation{Number: gen, Op: op, Sandbox: sb.id, Warm: warm, Start: start.UTC(), start: start, attached: attached}
+	if err != nil {
+		g.Error = err.Error()
+	}
 	add := func(m mark) {
 		g.Spans = append(g.Spans, Span{Name: m.name, Source: m.source, StartMS: ms(m.start.Sub(start)), DurationMS: ms(m.end.Sub(m.start))})
 	}

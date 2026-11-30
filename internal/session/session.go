@@ -500,7 +500,7 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Session, Timing, erro
 	t2 := time.Now()
 	tm.NavigateMS = ms(t2.Sub(t1))
 	tm.TotalMS = ms(t2.Sub(t0))
-	s.record(SpanCreate, gen, sb, tm.Warm, t0, t1, t2)
+	s.record(SpanCreate, gen, sb, tm.Warm, t0, t1, t2, nil)
 	return s, tm, nil
 }
 
@@ -640,13 +640,15 @@ func (m *Manager) Reset(ctx context.Context, id string) (Timing, error) {
 	s.policy.Store(pol)
 	gen := m.attach(s, sb, token)
 	t1 := time.Now()
-	if err := m.open(ctx, s); err != nil {
+	err = m.open(ctx, s)
+	t2 := time.Now()
+	// Recorded even if navigate failed: sb is the session's now, and the trace credits page requests by generation.
+	s.record(SpanReset, gen, sb, tm.Warm, t0, t1, t2, err)
+	if err != nil {
 		return Timing{}, err
 	}
-	t2 := time.Now()
 	tm.NavigateMS = ms(t2.Sub(t1))
 	tm.TotalMS = ms(t2.Sub(t0))
-	s.record(SpanReset, gen, sb, tm.Warm, t0, t1, t2)
 	m.wg.Add(1)
 	go func() { defer m.wg.Done(); m.destroy(old) }()
 	return tm, nil

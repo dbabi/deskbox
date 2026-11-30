@@ -155,8 +155,18 @@ func TestTraceSVG(t *testing.T) {
 	if d, err := draw(bench, "--run", "0"); err != nil || !strings.Contains(d.text, "session s-slow") {
 		t.Errorf("--run 0: %v %q", err, d.text)
 	}
-	if d, err := draw(one); err != nil || !strings.Contains(d.text, "session s-fast") || len(d.bars) != len(bars) {
+	if d, err := draw(one); err != nil || !strings.Contains(d.text, "session s-fast") || len(d.bars) != len(bars) ||
+		strings.Contains(d.text, "(failed)") {
 		t.Errorf("single trace: %v %q", err, d.text)
+	}
+	failed := sampleTrace("s-failed", 400)
+	failed.Generations[1].Error = "sandbox exited: i/o timeout"
+	if err := writeJSON(one, failed); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := draw(one); err != nil || !strings.Contains(d.text, "Generation 2: reset (failed)") ||
+		strings.Contains(d.text, "create (failed)") {
+		t.Errorf("failed reset: %v %q", err, d.text)
 	}
 	if _, err := draw(bench, "--run", "3"); err == nil {
 		t.Error("--run past the last run: no error")

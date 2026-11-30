@@ -28,6 +28,7 @@ type Runtime struct {
 	Killed   []string
 	Navs     map[string][]string // sandbox id -> URLs navigated to
 	FailNext bool
+	Browse   bool // navigate also fetches the URL through the egress socket, as the guest's browser would
 }
 
 // New returns a fake runtime.
@@ -74,7 +75,11 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 			case "navigate":
 				f.Mu.Lock()
 				f.Navs[id] = append(f.Navs[id], req.Action.URL)
+				browse := f.Browse
 				f.Mu.Unlock()
+				if browse {
+					f.get(id, req.Action.URL) // like a browser it takes whatever comes back: tests check what the upstream saw
+				}
 			case "bad":
 				resp.Error = "unknown action"
 			}
@@ -102,19 +107,27 @@ func (f *Runtime) Exec(_ context.Context, id string, argv []string) ([]byte, err
 // Get fetches url through sandbox id's egress socket, as the guest's forwarder would.
 func (f *Runtime) Get(t testing.TB, id, url string) (int, string) {
 	t.Helper()
+	code, body, err := f.get(id, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return code, body
+}
+
+func (f *Runtime) get(id, url string) (int, string, error) {
 	f.Mu.Lock()
 	sock := f.dirs[id]
 	f.Mu.Unlock()
 	c, err := net.Dial("unix", filepath.Join(sock, "egress.sock"))
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	defer c.Close()
 	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", url)
 	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
+	return resp.StatusCode, string(b), nil
 }
