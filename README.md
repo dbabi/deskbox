@@ -81,7 +81,7 @@ credential handling, start and reset latency, density), with every claim backed 
 
 ## Status
 
-v0: see [STATUS.md](STATUS.md). Not published.
+v0, early alpha: see [STATUS.md](STATUS.md).
 
 Apache-2.0. Some code and data come from [agentbox](https://github.com/dbabi/agentbox) (same owner, Apache-2.0):
 podman's seccomp profile and the seccomp tightening, and the special-purpose address ranges; each file says so.

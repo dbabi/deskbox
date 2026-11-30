@@ -5,7 +5,7 @@ Each entry: what was decided, and why. Newest last.
 ## 1. Host: one Lima VM (vz, nested virtualization), Debian 13
 
 The Mac has no /dev/kvm and sandboxes need Linux. One Lima VM named `deskbox` (`vm/deskbox.yaml`): vz, nested
-virtualization on, 4 vCPUs, 6 GiB, 20 GiB sparse disk, inside the caps in BRIEF.md rule 3. Its ssh port is pinned to
+virtualization on, 4 vCPUs, 6 GiB, 20 GiB sparse disk, a fixed resource budget on a Mac other VMs share. Its ssh port is pinned to
 18179 and it forwards only 18170 (the API) to the Mac's 127.0.0.1; every other guest port is ignored, so it can never
 take ports other workflows use. Debian 13 because chromium is a real .deb there (Ubuntu ships it as a snap, which does
 not run in a container), and the VM and the sandbox image can share one distro. `/dev/kvm` exists in the VM; whether

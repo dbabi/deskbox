@@ -46,7 +46,7 @@ warm-pool reset to first page request p50 241 ms (runc), 236 ms (crun), 477 ms (
 
 ## Blocked
 
-Nothing. Publishing (GitHub repo, push) waits for the owner.
+Nothing.
 
 ## Runs for the x86 PC later
 

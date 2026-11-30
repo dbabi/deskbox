@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates (first time) and starts the deskbox Lima VM. Runs on the Mac.
-# Waits while free memory is under 25% (BRIEF.md rule 3).
+# Waits while free memory is under 25%, since the Mac runs other VMs too.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
