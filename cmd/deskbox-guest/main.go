@@ -194,6 +194,20 @@ type devtools struct {
 	c *cdp.Client
 }
 
+// reattach attaches to the browser's tab again within wait, as desktop does at boot. A guest restored from a snapshot
+// does it before its new hello: its browser's first DevTools exchange after a restore took longer than navigate's
+// 2 s under nested virtualization, and the URL typed instead was lost (results/firecracker/snapshot/).
+func (d devtools) reattach(wait time.Duration) {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	t0 := time.Now()
+	if err := d.c.Attach(ctx); err != nil {
+		log.Printf("devtools: after the restore: %v", err)
+		return
+	}
+	log.Printf("devtools: attached again after the restore in %v", time.Since(t0).Round(time.Microsecond))
+}
+
 // Navigate opens url over DevTools. An error sends the navigate action to the keyboard.
 func (d devtools) Navigate(url string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), guest.DevToolsWait)
@@ -421,7 +435,8 @@ func dropCtl() {
 
 // serve dials the host, says hello and runs the host's requests in order until the host hangs up. In a microVM that
 // may be snapshotted (restored is not nil), a restore resets the connection, and a clone's would be its template's
-// anyway: serve waits until the host has restored this guest, then dials again and says hello again.
+// anyway: serve waits until the host has restored this guest, attaches to the browser again, then dials again and
+// says hello again.
 func serve(d guest.Desktop, hello proto.Hello, restored <-chan struct{}) error {
 	for {
 		err := serveConn(d, hello)
@@ -430,6 +445,9 @@ func serve(d guest.Desktop, hello proto.Hello, restored <-chan struct{}) error {
 		}
 		log.Printf("ctl: %v; waiting for a restore", err)
 		<-restored
+		if dt, ok := d.(devtools); ok {
+			dt.reattach(guest.DevToolsStart)
+		}
 	}
 }
 

@@ -378,9 +378,9 @@ func TestApplyRestore(t *testing.T) {
 	}
 }
 
-// After a restore, serve dials the host again and says hello again, whether the old connection ended on its own or a
-// restore dropped it. Without a restore channel, as in a container or a microVM that is never snapshotted, serve
-// returns once the host hangs up.
+// After a restore, serve attaches to the browser again, then dials the host again and says hello again, whether the
+// old connection ended on its own or a restore dropped it. Without a restore channel, as in a container or a microVM
+// that is never snapshotted, serve returns once the host hangs up.
 func TestServeAfterRestore(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "ctl.sock")
 	l, err := net.Listen("unix", sock)
@@ -404,15 +404,26 @@ func TestServeAfterRestore(t *testing.T) {
 		}
 		return c, h
 	}
+	seen := make(chan string, 16)
+	d := desktop(nil, fakeBrowser(t, true, seen), 5*time.Second)
+	for len(seen) > 0 {
+		<-seen // the attach at boot
+	}
 	restored := make(chan struct{}, 1)
-	go serve(nil, proto.Hello{Width: 1280, Height: 800}, restored)
+	go serve(d, proto.Hello{Width: 1280, Height: 800}, restored)
 	c1, h1 := hello()
 	c1.Close() // as a restore resets it
+	if len(seen) != 0 {
+		t.Errorf("a DevTools exchange before the restore: %s", <-seen)
+	}
 	restored <- struct{}{}
 	c2, h2 := hello()
 	defer c2.Close()
 	if h2.Width != 1280 || h2.HelloMS < h1.HelloMS {
 		t.Errorf("hellos %+v then %+v", h1, h2)
+	}
+	if len(seen) != 1 || <-seen != "Target.getTargets" {
+		t.Error("no DevTools exchange between the restore and the hello")
 	}
 	dropCtl() // the restore message came first: the connection is still up
 	restored <- struct{}{}

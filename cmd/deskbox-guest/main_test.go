@@ -39,8 +39,8 @@ func TestBrowserArgs(t *testing.T) {
 }
 
 // fakeBrowser holds the browser's ends of a cdp.Pipe. It answers as chromium does with one tab open if answer is
-// set, and reads without ever answering if not.
-func fakeBrowser(t *testing.T, answer bool) *cdp.Client {
+// set, and reads without ever answering if not. Each method it reads goes to seen, if not nil.
+func fakeBrowser(t *testing.T, answer bool, seen chan<- string) *cdp.Client {
 	t.Helper()
 	c, files, err := cdp.Pipe()
 	if err != nil {
@@ -65,6 +65,9 @@ func fakeBrowser(t *testing.T, answer bool) *cdp.Client {
 				Method    string `json:"method"`
 			}
 			json.Unmarshal(b[:len(b)-1], &m)
+			if seen != nil {
+				seen <- m.Method
+			}
 			if !answer {
 				continue
 			}
@@ -88,7 +91,7 @@ func fakeBrowser(t *testing.T, answer bool) *cdp.Client {
 }
 
 func TestDesktop(t *testing.T) {
-	b, ok := desktop(nil, fakeBrowser(t, true), 5*time.Second).(guest.Browser)
+	b, ok := desktop(nil, fakeBrowser(t, true, nil), 5*time.Second).(guest.Browser)
 	if !ok {
 		t.Fatal("the browser attached, but navigate does not use devtools")
 	}
@@ -96,7 +99,7 @@ func TestDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A browser that never answers on the pipe: navigate types URLs from the start.
-	if _, ok := desktop(nil, fakeBrowser(t, false), 100*time.Millisecond).(guest.Browser); ok {
+	if _, ok := desktop(nil, fakeBrowser(t, false, nil), 100*time.Millisecond).(guest.Browser); ok {
 		t.Fatal("navigate uses devtools on a browser that never answered")
 	}
 }
