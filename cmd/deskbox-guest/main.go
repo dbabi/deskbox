@@ -116,7 +116,9 @@ func main() {
 				log.Fatal(err)
 			}
 			restored = make(chan struct{}, 1)
-			go serveRestore(l, restored)
+			go serveRestore(func() (net.Conn, error) { return l.Accept() }, func(raw json.RawMessage, m proto.Restore) error {
+				return applyRestore(os.Getenv("HOME"), raw, m, runCertutil, restored)
+			})
 		}
 	}
 	watch := reaper()

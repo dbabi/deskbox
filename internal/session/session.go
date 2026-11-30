@@ -64,7 +64,8 @@ type Config struct {
 	EgressBytes int64             // bytes a session's egress may carry, both ways, across resets (0: no cap)
 	// Snapshot starts every sandbox from a snapshot (Runtime must be a Snapshotter). The snapshot is of a template: a
 	// sandbox booted in full, under the pool's deny-all policy, snapshotted once its guest has said hello and then
-	// destroyed, so no session ever used it and its CA's key goes with it. It is retaken once SnapshotAge old.
+	// destroyed, so no session ever used it and its CA's key goes with it. It is retaken in the background once half
+	// SnapshotAge old, so boots go on restoring from the one before meanwhile, and none restores from one older.
 	Snapshot    bool
 	SnapshotAge time.Duration // 0: 30 minutes
 	Logf        func(format string, a ...any)
@@ -204,9 +205,15 @@ type Manager struct {
 	wg        sync.WaitGroup
 	stop      chan struct{}
 	refill    chan struct{}
+	// ctx is for the boots no caller waits on, the pool's and the templates': Close cancels it, so it need not wait
+	// out a boot in flight.
+	ctx    context.Context
+	cancel context.CancelFunc
 
-	snapMu sync.Mutex // held while a template boots and is snapshotted, so no other sandbox boots meanwhile
-	snapAt time.Time  // when the runtime's snapshot was taken; zero for none
+	snapMu   sync.Mutex
+	snapAt   time.Time     // when the runtime's snapshot was taken; zero for none yet
+	snapErr  error         // why the latest attempt to take one failed, until the next begins
+	snapDone chan struct{} // closed, and replaced, as each attempt ends
 }
 
 // New starts a manager and begins filling its pool.
@@ -249,21 +256,16 @@ func New(cfg Config) (*Manager, error) {
 	}
 	m := &Manager{cfg: cfg, sc: sc, deny: &egress.Policy{}, sessions: map[string]*Session{}, tokens: map[string]string{},
 		slots: make([]bool, cfg.MaxSessions+cfg.PoolSize+cfg.MaxSessions), pool: make(chan *sandbox, max(cfg.PoolSize, 1)),
-		stop: make(chan struct{}), refill: make(chan struct{}, 1)}
+		stop: make(chan struct{}), refill: make(chan struct{}, 1), snapDone: make(chan struct{})}
+	m.ctx, m.cancel = context.WithCancel(context.Background())
 	if cfg.PoolSize > 0 {
 		m.wg.Add(1)
 		go m.filler()
 		m.kick()
 	}
 	if cfg.Snapshot {
-		// Now, so that without a pool the first create need not wait for the template too.
 		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
-			if err := m.snapshot(context.Background()); err != nil {
-				m.cfg.Logf("%v", err)
-			}
-		}()
+		go m.snapshotter()
 	}
 	return m, nil
 }
@@ -294,7 +296,7 @@ func (m *Manager) filler() {
 			if !m.pace() {
 				return
 			}
-			sb, err := m.boot(context.Background(), true)
+			sb, err := m.boot(m.ctx, true)
 			if err != nil {
 				m.cfg.Logf("pool: boot: %v", err)
 				select {
@@ -364,48 +366,106 @@ const (
 
 // boot starts one sandbox and waits for its guest's hello: from the snapshot, if the manager takes snapshots.
 func (m *Manager) boot(ctx context.Context, pool bool) (*sandbox, error) {
-	if err := m.snapshot(ctx); err != nil {
+	if err := m.snapshotReady(ctx); err != nil {
 		return nil, err
 	}
-	return m.start(ctx, pool)
+	return m.start(ctx, pool, m.cfg.Runtime.Start)
 }
 
-// snapshot makes sure the runtime has a snapshot younger than SnapshotAge, if the manager takes snapshots: else it
-// boots a template in full, at the pool's CPU weight, has the runtime snapshot it, and destroys it. A failure leaves
-// no snapshot, so the next boot tries again.
-func (m *Manager) snapshot(ctx context.Context) error {
+// snapshotReady waits, if the manager takes snapshots, until the runtime has one younger than SnapshotAge: while the
+// first is taken, or if retakes have failed for half of SnapshotAge. It fails with the latest attempt's error until
+// the next attempt begins.
+func (m *Manager) snapshotReady(ctx context.Context) error {
 	if !m.cfg.Snapshot {
 		return nil
 	}
-	m.snapMu.Lock()
-	defer m.snapMu.Unlock()
-	if !m.snapAt.IsZero() && time.Since(m.snapAt) < m.cfg.SnapshotAge {
-		return nil
+	for {
+		m.snapMu.Lock()
+		fresh := !m.snapAt.IsZero() && time.Since(m.snapAt) < m.cfg.SnapshotAge
+		err, done := m.snapErr, m.snapDone
+		m.snapMu.Unlock()
+		if fresh {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	rt := m.cfg.Runtime.(Snapshotter)
-	rt.DropSnapshot()
-	m.snapAt = time.Time{}
-	t0 := time.Now()
-	sb, err := m.start(ctx, true)
-	if err != nil {
-		return fmt.Errorf("snapshot: template: %w", err)
-	}
-	booted := time.Now()
-	err = rt.Snapshot(ctx, sb.id)
-	at := time.Now()
-	m.destroy(sb)
-	if err != nil {
-		return fmt.Errorf("snapshot of %s: %w", sb.id, err)
-	}
-	m.snapAt = at
-	m.cfg.Logf("snapshot: template %s booted in %v, snapshotted in %v", sb.id, booted.Sub(t0).Round(time.Millisecond),
-		at.Sub(booted).Round(time.Millisecond))
-	return nil
 }
 
-// start starts one sandbox and waits for its guest's hello. A pool sandbox starts at the pool's CPU weight if deskboxd
-// manages the cgroups, since only then can a claim raise it.
-func (m *Manager) start(ctx context.Context, pool bool) (*sandbox, error) {
+// snapshotRetry is how long the snapshotter waits to try again after a failure.
+const snapshotRetry = 2 * time.Second
+
+// snapshotter keeps the runtime's snapshot fresh: it takes one at once, then again each time the one it took is half
+// SnapshotAge old, so no boot waits for a retake. A failed attempt leaves the snapshot before, and is retried.
+func (m *Manager) snapshotter() {
+	defer m.wg.Done()
+	for {
+		wait := m.cfg.SnapshotAge / 2
+		if err := m.takeSnapshot(m.ctx); err != nil {
+			m.cfg.Logf("%v", err)
+			wait = snapshotRetry
+		}
+		select {
+		case <-m.stop:
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// takeSnapshot has the runtime snapshot a new template, and tells the boots waiting for a snapshot how it went.
+func (m *Manager) takeSnapshot(ctx context.Context) error {
+	m.snapMu.Lock()
+	m.snapErr = nil // a boot that finds no fresh snapshot now waits for this attempt
+	m.snapMu.Unlock()
+	at, err := m.template(ctx)
+	m.snapMu.Lock()
+	defer m.snapMu.Unlock()
+	if err == nil {
+		m.snapAt = at
+	}
+	m.snapErr = err
+	close(m.snapDone)
+	m.snapDone = make(chan struct{})
+	return err
+}
+
+// template boots a template in full, as a pool sandbox (the deny-all policy, the pool's CPU weight), has the runtime
+// snapshot it once its guest has said hello, and destroys it. It returns when the snapshot was taken.
+func (m *Manager) template(ctx context.Context) (time.Time, error) {
+	rt := m.cfg.Runtime.(Snapshotter)
+	t0 := time.Now()
+	sb, err := m.start(ctx, true, rt.StartTemplate)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("snapshot: template: %w", err)
+	}
+	defer m.destroy(sb)
+	booted := time.Now()
+	// At the pool's weight a template gets the CPU live sessions leave it, not what it wants: starved, one whose
+	// browser is still starting would pass the runtime's check that it is idle. So it waits at a session's weight.
+	if err := m.ready(sb); err != nil {
+		return time.Time{}, fmt.Errorf("snapshot: template %s: %w", sb.id, err)
+	}
+	if err := rt.Snapshot(ctx, sb.id); err != nil {
+		return time.Time{}, fmt.Errorf("snapshot of %s: %w", sb.id, err)
+	}
+	at := time.Now()
+	m.cfg.Logf("snapshot: template %s booted in %v, snapshotted in %v", sb.id, booted.Sub(t0).Round(time.Millisecond),
+		at.Sub(booted).Round(time.Millisecond))
+	return at, nil
+}
+
+// start starts one sandbox with run, the runtime's Start or a Snapshotter's StartTemplate, and waits for its guest's
+// hello. A pool sandbox starts at the pool's CPU weight if deskboxd manages the cgroups, since only then can a claim
+// raise it.
+func (m *Manager) start(ctx context.Context, pool bool,
+	run func(ctx context.Context, id, bundle string, log io.Writer) error) (*sandbox, error) {
 	slot, err := m.slot()
 	if err != nil {
 		return nil, err
@@ -500,7 +560,7 @@ func (m *Manager) start(ctx context.Context, pool bool) (*sandbox, error) {
 		}
 	}()
 	rtStart := time.Now()
-	if err := m.cfg.Runtime.Start(ctx, sb.id, bundle, logf); err != nil {
+	if err := run(ctx, sb.id, bundle, logf); err != nil {
 		return fail(fmt.Errorf("%w: %s", err, tail(filepath.Join(sb.dir, "guest.log"), 600)))
 	}
 	rtEnd := time.Now()
@@ -965,6 +1025,7 @@ func (m *Manager) Close() {
 	}
 	m.mu.Unlock()
 	close(m.stop)
+	m.cancel()
 	for _, id := range ids {
 		m.Delete(id)
 	}

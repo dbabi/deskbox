@@ -3,7 +3,8 @@
 # Evidence goes to results/<runtime>/. Runs on the Mac.
 #   hack/e2e.sh [runtime...]     runc, crun, runsc (containers) or firecracker (microVMs); default: runc
 # firecracker-snapshot is Firecracker with every microVM restored from one snapshot (deskboxd --snapshot); its evidence
-# goes to results/firecracker/snapshot/.
+# goes to results/firecracker/snapshot/, and its bench gives each page 10 minutes, not 30 s: under a loaded Mac a
+# clone's first page has taken minutes (results/README.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/sdk/go1.26.11/bin:$PATH" GOPROXY=direct
@@ -29,9 +30,9 @@ warm() {
 direct="$(vm sh -c "ip -4 -o addr show scope global | awk '{print \$4}' | cut -d/ -f1 | head -1"):22"
 
 for rt in "${runtimes[@]}"; do
-  out="results/$rt" bin=$rt flags=(--runtime "$rt")
+  out="results/$rt" bin=$rt flags=(--runtime "$rt") page_wait=30s
   if [ "$rt" = firecracker-snapshot ]; then
-    out=results/firecracker/snapshot bin=firecracker flags=(--runtime firecracker --snapshot)
+    out=results/firecracker/snapshot bin=firecracker flags=(--runtime firecracker --snapshot) page_wait=10m
   fi
   mkdir -p "$out"
   echo "== $rt: demo and isolation checks"
@@ -44,10 +45,10 @@ for rt in "${runtimes[@]}"; do
   vm sudo /deskbox/hack/host-uids.sh >"$out/host-uids.txt"
   echo "== $rt: timings, warm pool"
   vm sudo /deskbox/vm/deskboxd.sh start "${flags[@]}" --pool 1
-  ./bin/deskbox bench --out "$out" --n "$n" --label pool1 --trace
+  ./bin/deskbox bench --out "$out" --n "$n" --label pool1 --trace --page-wait "$page_wait"
   echo "== $rt: timings, no pool (cold)"
   vm sudo /deskbox/vm/deskboxd.sh start "${flags[@]}" --pool 0
-  ./bin/deskbox bench --out "$out" --n "$n" --label pool0 --trace
+  ./bin/deskbox bench --out "$out" --n "$n" --label pool0 --trace --page-wait "$page_wait"
   vm sudo /deskbox/vm/deskboxd.sh stop
   # The median run of each configuration as a timeline.
   for f in "$out"/trace-pool0.json "$out"/trace-pool1.json; do

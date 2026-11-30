@@ -286,6 +286,53 @@ func TestRestore(t *testing.T) {
 	}
 }
 
+// fromCID is a connection as a vsock listener would give it, from a peer on cid.
+type fromCID struct {
+	net.Conn
+	cid uint32
+}
+
+func (c fromCID) RemoteAddr() net.Addr { return vsock.Addr{CID: c.cid, Port: 52394} }
+
+// The restore port serves only the host. A guest process can reach it over the local transport where the guest kernel
+// has one; it is hung up on, and nothing is applied. The host's message, on the next connection, is.
+func TestServeRestoreHostOnly(t *testing.T) {
+	conns := make(chan net.Conn, 2)
+	dial := func(cid uint32) net.Conn {
+		peer, g := net.Pipe()
+		t.Cleanup(func() { peer.Close() })
+		peer.SetDeadline(time.Now().Add(5 * time.Second))
+		conns <- fromCID{g, cid}
+		return peer
+	}
+	applied := make(chan proto.Restore, 2)
+	go serveRestore(func() (net.Conn, error) {
+		c, ok := <-conns
+		if !ok {
+			return nil, net.ErrClosed
+		}
+		return c, nil
+	}, func(_ json.RawMessage, m proto.Restore) error { applied <- m; return nil })
+	defer close(conns)
+
+	local := dial(vsock.Local)
+	go proto.WriteMsg(local, proto.Restore{CA: []byte("local")})
+	var res proto.Restored
+	if err := proto.ReadMsg(local, &res, 4096); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("a peer on CID %d: %+v %v, want a hang-up", vsock.Local, res, err)
+	}
+	host := dial(vsock.Host)
+	if err := proto.WriteMsg(host, proto.Restore{CA: []byte("host")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.ReadMsg(host, &res, 4096); err != nil || res.Error != "" {
+		t.Fatalf("the host: %+v %v", res, err)
+	}
+	if m := <-applied; string(m.CA) != "host" || len(applied) != 0 {
+		t.Errorf("applied %q, then %d more", m.CA, len(applied))
+	}
+}
+
 // Applied, a restore swaps the CA in the browser's store, keeps the message as it came, drops the connection to the
 // template's host and tells serve to dial again. A swap that fails does none of the rest.
 func TestApplyRestore(t *testing.T) {

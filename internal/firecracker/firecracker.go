@@ -93,9 +93,11 @@ type Config struct {
 	// manager raises a claimed sandbox's CPU weight and removes the cgroup after Kill.
 	Cgroups   string
 	AllowExec bool // start guests with their exec port open (isolation tests only)
-	// SnapshotDir is where Snapshot keeps the snapshot it takes, and it is emptied at New: on disk, not tmpfs, so the
-	// memory file is page cache that clones share and the kernel can reclaim. Empty: no snapshots, and every VMM runs
-	// without its API.
+	// SnapshotDir is where Snapshot keeps its snapshots, in a dir of this Runtime's own that Close removes: a deskboxd
+	// that is still shutting down when the next one starts removes only its own. New empties SnapshotDir first, since
+	// an earlier deskboxd's snapshots may be of a guest that is no longer the installed one. On disk, not tmpfs, so the
+	// memory file is page cache that clones share and the kernel can reclaim. Empty: no snapshots, and VMMs that boot
+	// in full run without their API.
 	SnapshotDir string
 	Logf        func(format string, a ...any) // what each snapshot and restore took, if set
 }
@@ -104,10 +106,18 @@ type Config struct {
 type Runtime struct {
 	cfg    Config
 	initrd string
+	snaps  string // this Runtime's dir under SnapshotDir; "" without one
 
 	mu   sync.Mutex
 	vms  map[string]*vm
-	snap string // the snapshot's dir; "" for none
+	snap *snapshot // the one Start restores from; nil for none
+}
+
+// snapshot is a snapshot's dir and how many restores are loading from it: the files of one a newer snapshot has
+// replaced go once none is.
+type snapshot struct {
+	dir     string
+	loading int
 }
 
 type vm struct {
@@ -160,19 +170,39 @@ func New(cfg Config) (*Runtime, error) {
 		return nil, fmt.Errorf("firecracker: initrd: %w", err)
 	}
 	if cfg.SnapshotDir != "" {
-		// A snapshot an earlier deskboxd left is of a guest that may no longer be the installed one. 0711: each VMM
-		// passes through to its snapshot's dir, whatever the umask.
 		if err := os.RemoveAll(cfg.SnapshotDir); err != nil {
 			return nil, err
 		}
-		if err := os.MkdirAll(cfg.SnapshotDir, 0o711); err != nil {
-			return nil, err
-		}
-		if err := os.Chmod(cfg.SnapshotDir, 0o711); err != nil {
+		// Named for this process: the only other dirs under SnapshotDir are those of deskboxds still running.
+		r.snaps = filepath.Join(cfg.SnapshotDir, "run-"+strconv.Itoa(os.Getpid()))
+		if err := r.snapshotDirs(); err != nil {
 			return nil, err
 		}
 	}
 	return r, nil
+}
+
+// snapshotDirs makes SnapshotDir and this Runtime's dir in it, again if a newer deskboxd has emptied it. 0711 whatever
+// the umask: each VMM passes through both to its snapshot's dir.
+func (r *Runtime) snapshotDirs() error {
+	if err := os.MkdirAll(r.snaps, 0o711); err != nil {
+		return err
+	}
+	for _, d := range []string{r.cfg.SnapshotDir, r.snaps} {
+		if err := os.Chmod(d, 0o711); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Close removes this Runtime's snapshots. Clones still running keep their memory: each VMM has its memory file mapped
+// until it exits.
+func (r *Runtime) Close() error {
+	if r.snaps == "" {
+		return nil
+	}
+	return os.RemoveAll(r.snaps)
 }
 
 func (r *Runtime) Name() string { return "firecracker" }
@@ -186,34 +216,33 @@ func (r *Runtime) SocketNames() (ctl, egress string) { return CtlSocket, EgressS
 // guest kernel's and the guest's own output) and Firecracker's warnings go to log. bundle sits beside the sandbox's
 // sock dir, which holds the session manager's listeners.
 func (r *Runtime) Start(ctx context.Context, id, bundle string, log io.Writer) error {
+	return r.start(ctx, id, bundle, log, false)
+}
+
+// StartTemplate boots sandbox id in full, as Start does without a snapshot, with its guest ready to be snapshotted
+// (session.Snapshotter).
+func (r *Runtime) StartTemplate(ctx context.Context, id, bundle string, log io.Writer) error {
+	if r.snaps == "" {
+		return errors.New("firecracker: snapshots need a snapshot dir")
+	}
+	return r.start(ctx, id, bundle, log, true)
+}
+
+func (r *Runtime) start(ctx context.Context, id, bundle string, log io.Writer, template bool) error {
 	sb, err := readBundle(filepath.Join(bundle, "config.json"))
 	if err != nil {
 		return err
 	}
 	sock := filepath.Join(filepath.Dir(bundle), "sock")
-	r.mu.Lock()
-	snap := r.snap
-	r.mu.Unlock()
-	args := []string{"--id", id, "--level", "Warning"}
-	if r.cfg.SnapshotDir == "" {
-		args = append(args, "--no-api")
-	} else {
-		// Snapshots and restores go through the VMM's API. Only the VMM and root can reach its socket: the sock dir
-		// is the VMM's uid's, mode 0700.
-		args = append(args, "--api-sock", filepath.Join(sock, apiName))
+	var snap *snapshot
+	if !template {
+		snap = r.hold()
 	}
-	var ca []byte
-	if snap == "" {
-		boot, err := bootArgs(sb, r.cfg.AllowExec, r.cfg.SnapshotDir != "")
-		if err != nil {
-			return err
-		}
-		cfgPath, err := writeConfig(sock, r.vmConfig(sb, sock, boot))
-		if err != nil {
-			return err
-		}
-		args = append(args, "--config-file", cfgPath)
-	} else if ca, err = caArg(sb.Args); err != nil {
+	if snap != nil {
+		defer r.loaded(snap)
+	}
+	args, ca, err := r.vmm(id, sb, sock, snap, template)
+	if err != nil {
 		return err
 	}
 	cg := filepath.Join(r.cfg.Cgroups, id)
@@ -230,10 +259,62 @@ func (r *Runtime) Start(ctx context.Context, id, bundle string, log io.Writer) e
 	r.mu.Lock()
 	r.vms[id] = v
 	r.mu.Unlock()
-	if snap != "" {
-		return v.restore(ctx, snap, ca, r.cfg.Logf)
+	if snap != nil {
+		return v.restore(ctx, snap.dir, ca, r.cfg.Logf)
 	}
 	return v.up(ctx, filepath.Join(sock, udsName), 10*time.Second)
+}
+
+// hold is the snapshot Start is to restore from, kept from removal until loaded; nil for none.
+func (r *Runtime) hold() *snapshot {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.snap != nil {
+		r.snap.loading++
+	}
+	return r.snap
+}
+
+// loaded ends a restore's hold on snap: if a newer snapshot has replaced it and no other restore is loading from it,
+// its files go. A VMM that has loaded it keeps the memory file mapped.
+func (r *Runtime) loaded(snap *snapshot) {
+	r.mu.Lock()
+	snap.loading--
+	gone := snap.loading == 0 && r.snap != snap
+	r.mu.Unlock()
+	if gone {
+		os.RemoveAll(snap.dir)
+	}
+}
+
+// vmm is Firecracker's command line for sandbox sb as id, and the CA a guest restored from snap is to get. To boot in
+// full (snap nil), the VMM reads the VM's config, which vmm writes into the sock dir, and the guest is ready to be
+// snapshotted if template. To restore there is no config, and the CA is the one in sb's own arguments: the guest's
+// are its template's. Only a VMM that takes a snapshot or loads one gets an API socket, in the sock dir, which is the
+// VMM's uid's and mode 0700, so only the VMM and root can reach it.
+func (r *Runtime) vmm(id string, sb sandbox, sock string, snap *snapshot, template bool) (args []string, ca []byte,
+	err error) {
+	args = []string{"--id", id, "--level", "Warning"}
+	if snap != nil {
+		if ca, err = caArg(sb.Args); err != nil {
+			return nil, nil, err
+		}
+		return append(args, "--api-sock", filepath.Join(sock, apiName)), ca, nil
+	}
+	boot, err := bootArgs(sb, r.cfg.AllowExec, template)
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg, err := writeConfig(sock, r.vmConfig(sb, sock, boot))
+	if err != nil {
+		return nil, nil, err
+	}
+	if template {
+		args = append(args, "--api-sock", filepath.Join(sock, apiName))
+	} else {
+		args = append(args, "--no-api")
+	}
+	return append(args, "--config-file", cfg), nil, nil
 }
 
 // restore loads the snapshot in dir snap into v's VMM and resumes it, with v's own vsock socket in place of the
@@ -301,10 +382,11 @@ func caArg(args []string) ([]byte, error) {
 	return nil, errors.New("firecracker: the bundle gives the guest no CA")
 }
 
-// Snapshot pauses sandbox id's microVM and saves its state and all of its memory to a dir of its own under
-// SnapshotDir, in place of any earlier snapshot; from then on Start restores from it. The VM stays paused.
+// Snapshot pauses sandbox id's microVM, which StartTemplate booted, and saves its state and all of its memory to a
+// dir of its own in this Runtime's dir under SnapshotDir. From then on Start restores from it, in place of the
+// snapshot before, whose files go once no restore is loading from them. The VM stays paused.
 func (r *Runtime) Snapshot(ctx context.Context, id string) error {
-	if r.cfg.SnapshotDir == "" {
+	if r.snaps == "" {
 		return errors.New("firecracker: snapshots need a snapshot dir")
 	}
 	r.mu.Lock()
@@ -327,7 +409,10 @@ func (r *Runtime) Snapshot(ctx context.Context, id string) error {
 		return err
 	}
 	// The VMM writes the files as the template's uid, into a dir only that uid and root can reach.
-	dir := filepath.Join(r.cfg.SnapshotDir, id)
+	if err := r.snapshotDirs(); err != nil {
+		return err
+	}
+	dir := filepath.Join(r.snaps, id)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return err
 	}
@@ -352,10 +437,11 @@ func (r *Runtime) Snapshot(ctx context.Context, id string) error {
 	}
 	r.mu.Lock()
 	old := r.snap
-	r.snap = dir
+	r.snap = &snapshot{dir: dir}
+	gone := old != nil && old.loading == 0 // else the last restore from it removes it
 	r.mu.Unlock()
-	if old != "" {
-		os.RemoveAll(old)
+	if gone {
+		os.RemoveAll(old.dir)
 	}
 	if r.cfg.Logf != nil {
 		r.cfg.Logf("firecracker: %s idle after %v, paused and saved in %v", id, idle.Round(time.Millisecond),
@@ -410,18 +496,6 @@ func cpuUsage(cg string) (time.Duration, error) {
 		}
 	}
 	return 0, fmt.Errorf("%s/cpu.stat: no usage_usec", cg)
-}
-
-// DropSnapshot makes Start boot in full again and removes the snapshot's files. Its clones keep their memory: each
-// VMM has the memory file mapped until it exits.
-func (r *Runtime) DropSnapshot() {
-	r.mu.Lock()
-	old := r.snap
-	r.snap = ""
-	r.mu.Unlock()
-	if old != "" {
-		os.RemoveAll(old)
-	}
 }
 
 // publish gives a snapshot's dir and files from the template's uid to deskboxd's, readable by /dev/kvm's group: every

@@ -330,12 +330,12 @@ func (c *capped) Bytes() []byte { return c.buf.Bytes() }
 // reads there which CA the guest was given, since the guest's own arguments are its template's.
 const restoreRecord = ".pki/deskbox-restore.json"
 
-// serveRestore takes the host's restore message, one per connection, from the host only, and applies it
-// (applyRestore). It answers once the message is applied, so the host learns of a failed swap before it waits for a
-// hello that would not come.
-func serveRestore(l *vsock.Listener, restored chan<- struct{}) {
+// serveRestore takes the host's restore message, one per connection that accept gives it, from the host only, and
+// applies it with apply (applyRestore). It answers once the message is applied, so the host learns of a failed swap
+// before it waits for a hello that would not come.
+func serveRestore(accept func() (net.Conn, error), apply func(raw json.RawMessage, m proto.Restore) error) {
 	for {
-		c, err := l.Accept()
+		c, err := accept()
 		if err != nil {
 			log.Printf("restore: %v", err)
 			return
@@ -344,9 +344,7 @@ func serveRestore(l *vsock.Listener, restored chan<- struct{}) {
 			c.Close()
 			continue
 		}
-		restore(c, func(raw json.RawMessage, m proto.Restore) error {
-			return applyRestore(os.Getenv("HOME"), raw, m, runCertutil, restored)
-		})
+		restore(c, apply)
 		c.Close()
 	}
 }

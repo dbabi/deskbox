@@ -216,8 +216,8 @@ func main() {
 	sis.Shutdown(ctx)
 	sts.Shutdown(ctx)
 	m.Close()
-	if snapDir != "" {
-		os.RemoveAll(snapDir) // a snapshot is this run's: its memory file is a microVM's whole memory, on disk
+	if fc, ok := r.(*firecracker.Runtime); ok {
+		fc.Close() // this run's snapshots: each memory file is a microVM's whole memory, on disk
 	}
 }
 
