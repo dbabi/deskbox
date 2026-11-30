@@ -1,15 +1,15 @@
 {
-  "started": "2026-11-30T01:57:19.281277Z",
+  "started": "2026-11-30T11:12:40.188168Z",
   "checks": [
     {
       "name": "create session",
       "pass": true,
       "detail": {
         "session": {
-          "id": "s-d3413d978b789ba9",
-          "created": "2026-11-30T01:57:19.443876451Z",
+          "id": "s-4ca097b906a1ec75",
+          "created": "2026-11-30T11:12:41.67710895Z",
           "generation": 1,
-          "sandbox": "dbx-94bd878c7c44",
+          "sandbox": "dbx-532d6cb1c7fc",
           "width": 1280,
           "height": 800,
           "allow": [
@@ -21,10 +21,10 @@
           "resets": 0
         },
         "timing": {
-          "total_ms": 242.5,
+          "total_ms": 244.216,
           "warm": true,
-          "claim_ms": 0.001,
-          "navigate_ms": 242.498
+          "claim_ms": 0.066,
+          "navigate_ms": 244.148
         }
       }
     },
@@ -43,8 +43,8 @@
       "name": "screenshot",
       "pass": true,
       "detail": {
-        "bytes": 35294,
-        "ms": 75.828
+        "bytes": 34319,
+        "ms": 82.149
       }
     },
     {
@@ -52,9 +52,9 @@
       "pass": true,
       "detail": {
         "action_ms": [
-          5.02,
-          3.565,
-          170.747
+          4.441,
+          9.197,
+          155.074
         ],
         "page_saw": "hello from deskbox"
       }
@@ -88,10 +88,10 @@
       "pass": true,
       "detail": {
         "session": {
-          "id": "s-d3413d978b789ba9",
-          "created": "2026-11-30T01:57:19.443876451Z",
+          "id": "s-4ca097b906a1ec75",
+          "created": "2026-11-30T11:12:41.67710895Z",
           "generation": 2,
-          "sandbox": "dbx-a3a248179ddd",
+          "sandbox": "dbx-d3d3fda8af9b",
           "width": 1280,
           "height": 800,
           "allow": [
@@ -103,10 +103,10 @@
           "resets": 1
         },
         "timing": {
-          "total_ms": 296.629,
+          "total_ms": 250.409,
           "warm": true,
-          "claim_ms": 0,
-          "navigate_ms": 296.617
+          "claim_ms": 0.254,
+          "navigate_ms": 250.144
         }
       }
     },
@@ -135,7 +135,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T01:57:19.738464434Z",
+          "time": "2026-11-30T11:12:41.799067099Z",
           "method": "CONNECT",
           "host": "accounts.google.com",
           "port": 443,
@@ -144,7 +144,25 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:19.742049474Z",
+          "time": "2026-11-30T11:12:41.828826909Z",
+          "method": "CONNECT",
+          "host": "duckduckgo.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T11:12:41.936445787Z",
+          "method": "CONNECT",
+          "host": "duckduckgo.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T11:12:42.01704346Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -154,7 +172,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.122344196Z",
+          "time": "2026-11-30T11:12:42.490595342Z",
           "method": "CONNECT",
           "host": "content-autofill.googleapis.com",
           "port": 443,
@@ -163,7 +181,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.246176091Z",
+          "time": "2026-11-30T11:12:42.515976459Z",
           "method": "CONNECT",
           "host": "update.googleapis.com",
           "port": 443,
@@ -172,7 +190,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.290459362Z",
+          "time": "2026-11-30T11:12:42.60103529Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -182,7 +200,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.392219294Z",
+          "time": "2026-11-30T11:12:42.665379465Z",
           "method": "POST",
           "host": "update.googleapis.com",
           "port": 80,
@@ -191,7 +209,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.645406345Z",
+          "time": "2026-11-30T11:12:42.848895391Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -201,7 +219,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.657491048Z",
+          "time": "2026-11-30T11:12:42.859502921Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -211,7 +229,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.663077441Z",
+          "time": "2026-11-30T11:12:42.861390856Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -221,7 +239,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.687436782Z",
+          "time": "2026-11-30T11:12:42.912466649Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -231,7 +249,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.6951795Z",
+          "time": "2026-11-30T11:12:42.9146691Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -241,7 +259,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.723175136Z",
+          "time": "2026-11-30T11:12:42.916334107Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -251,7 +269,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.725664117Z",
+          "time": "2026-11-30T11:12:42.921818861Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -261,7 +279,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.752303628Z",
+          "time": "2026-11-30T11:12:42.935533058Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -271,7 +289,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.76426957Z",
+          "time": "2026-11-30T11:12:42.950886843Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -281,7 +299,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.768608931Z",
+          "time": "2026-11-30T11:12:42.965093025Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -291,7 +309,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.770710751Z",
+          "time": "2026-11-30T11:12:42.968903605Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -301,7 +319,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.790487126Z",
+          "time": "2026-11-30T11:12:42.977122714Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -311,7 +329,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.800289826Z",
+          "time": "2026-11-30T11:12:42.993650438Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -321,7 +339,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.812856449Z",
+          "time": "2026-11-30T11:12:42.996211659Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -331,7 +349,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.815521696Z",
+          "time": "2026-11-30T11:12:42.999032811Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -341,7 +359,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.825839236Z",
+          "time": "2026-11-30T11:12:43.004812623Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -351,7 +369,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.837899562Z",
+          "time": "2026-11-30T11:12:43.024610523Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -361,7 +379,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.847613129Z",
+          "time": "2026-11-30T11:12:43.026782265Z",
           "method": "POST",
           "host": "app.deskbox.test",
           "port": 80,
@@ -371,7 +389,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.859932062Z",
+          "time": "2026-11-30T11:12:43.061140241Z",
           "method": "CONNECT",
           "host": "accounts.google.com",
           "port": 443,
@@ -380,7 +398,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:20.982415707Z",
+          "time": "2026-11-30T11:12:43.119469593Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -390,7 +408,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:21.02155417Z",
+          "time": "2026-11-30T11:12:43.2134542Z",
           "method": "CONNECT",
           "host": "content-autofill.googleapis.com",
           "port": 443,
@@ -399,7 +417,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:21.09135723Z",
+          "time": "2026-11-30T11:12:43.335033252Z",
           "method": "CONNECT",
           "host": "content-autofill.googleapis.com",
           "port": 443,
@@ -408,7 +426,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:21.347678765Z",
+          "time": "2026-11-30T11:12:43.480171323Z",
           "method": "CONNECT",
           "host": "duckduckgo.com",
           "port": 443,
@@ -417,7 +435,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:21.451248167Z",
+          "time": "2026-11-30T11:12:43.581791425Z",
           "method": "CONNECT",
           "host": "duckduckgo.com",
           "port": 443,
@@ -426,7 +444,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:21.55405654Z",
+          "time": "2026-11-30T11:12:43.692148497Z",
           "method": "CONNECT",
           "host": "duckduckgo.com",
           "port": 443,
@@ -435,7 +453,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:21.680035063Z",
+          "time": "2026-11-30T11:12:43.7774083Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -444,7 +462,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:21.889778942Z",
+          "time": "2026-11-30T11:12:43.876341298Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -453,44 +471,16 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:22.16651493Z",
-          "method": "CONNECT",
-          "host": "duckduckgo.com",
-          "port": 443,
-          "allowed": false,
-          "reason": "not_allowlisted",
-          "generation": 2
-        },
-        {
-          "time": "2026-11-30T01:57:22.274040877Z",
-          "method": "CONNECT",
-          "host": "duckduckgo.com",
-          "port": 443,
-          "allowed": false,
-          "reason": "not_allowlisted",
-          "generation": 2
-        },
-        {
-          "time": "2026-11-30T01:57:22.375809664Z",
-          "method": "GET",
-          "host": "app.deskbox.test",
-          "port": 80,
-          "allowed": true,
-          "reason": "ok",
-          "injected": "Authorization",
-          "generation": 2
-        },
-        {
-          "time": "2026-11-30T01:57:22.595775764Z",
+          "time": "2026-11-30T11:12:45.002855533Z",
           "method": "CONNECT",
           "host": "content-autofill.googleapis.com",
           "port": 443,
           "allowed": false,
           "reason": "not_allowlisted",
-          "generation": 2
+          "generation": 1
         },
         {
-          "time": "2026-11-30T01:57:22.607464684Z",
+          "time": "2026-11-30T11:12:45.619891775Z",
           "method": "CONNECT",
           "host": "accounts.google.com",
           "port": 443,
@@ -499,7 +489,53 @@
           "generation": 2
         },
         {
-          "time": "2026-11-30T01:57:22.650713284Z",
+          "time": "2026-11-30T11:12:45.645994183Z",
+          "method": "CONNECT",
+          "host": "accounts.google.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T11:12:45.672979264Z",
+          "method": "CONNECT",
+          "host": "duckduckgo.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T11:12:45.774882719Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T11:12:46.133559862Z",
+          "method": "CONNECT",
+          "host": "content-autofill.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T11:12:46.158705969Z",
+          "method": "CONNECT",
+          "host": "update.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T11:12:46.268106915Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -509,6 +545,30 @@
           "generation": 2
         }
       ]
+    },
+    {
+      "name": "session recorded: recording.gif, trace.jsonl",
+      "pass": true,
+      "detail": {
+        "fps": 4,
+        "achieved_fps": 4.08,
+        "max_gap_ms": 343.04,
+        "duration_ms": 4415.196,
+        "truncated": false,
+        "shots": 18,
+        "frames": 9,
+        "dropped": 0,
+        "steps": 19,
+        "steps_cut": 0
+      }
+    },
+    {
+      "name": "recording held its rate: no gap over 1000 ms",
+      "pass": true,
+      "detail": {
+        "achieved_fps": 4.08,
+        "max_gap_ms": 343.04
+      }
     }
   ],
   "pass": true

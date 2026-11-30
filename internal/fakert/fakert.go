@@ -4,6 +4,7 @@ package fakert
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +30,14 @@ type Runtime struct {
 	Killed   []string
 	Navs     map[string][]string // sandbox id -> URLs navigated to
 	FailNext bool
-	Browse   bool // navigate also fetches the URL through the egress socket, as the guest's browser would
+	// CgroupRoot, if set before the first Start, gets a stand-in cgroup dir per sandbox, made at Start and removed at
+	// Kill, holding the cpu.weight a real runtime would set from the bundle.
+	CgroupRoot string
+	// Browse makes navigate fetch the URL through the sandbox's egress socket, as the browser would. Set it only
+	// when the session policy maps the URL's host to a local upstream (Static), so no fetch leaves the machine.
+	Browse bool
+	// Shot is what screenshot returns for a sandbox; nil means "png:<sandbox id>".
+	Shot func(id string) []byte
 }
 
 // New returns a fake runtime.
@@ -50,8 +59,14 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 	sock := filepath.Join(filepath.Dir(bundle), "sock")
 	f.dirs[id] = sock
 	f.Mu.Unlock()
-	if _, err := os.Stat(filepath.Join(bundle, "config.json")); err != nil {
+	spec, err := os.ReadFile(filepath.Join(bundle, "config.json"))
+	if err != nil {
 		return err
+	}
+	if f.CgroupRoot != "" {
+		if err := f.cgroup(id, spec); err != nil {
+			return err
+		}
 	}
 	c, err := net.Dial("unix", filepath.Join(sock, "ctl.sock"))
 	if err != nil {
@@ -71,14 +86,22 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 			resp := proto.Response{ID: req.ID}
 			switch req.Action.Action {
 			case "screenshot":
+				f.Mu.Lock()
+				shot := f.Shot
+				f.Mu.Unlock()
 				resp.Image = []byte("png:" + id)
+				if shot != nil {
+					resp.Image = shot(id)
+				}
+			case "cursor_position":
+				resp.Cursor = []int{640, 400}
 			case "navigate":
 				f.Mu.Lock()
 				f.Navs[id] = append(f.Navs[id], req.Action.URL)
 				browse := f.Browse
 				f.Mu.Unlock()
 				if browse {
-					f.get(id, req.Action.URL) // like a browser it takes whatever comes back: tests check what the upstream saw
+					fetch(sock, req.Action.URL) // a page that fails to load doesn't fail the navigation
 				}
 			case "bad":
 				resp.Error = "unknown action"
@@ -89,6 +112,38 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 	return nil
 }
 
+// cgroup makes sandbox id's cgroup dir with the cpu.weight runc 1.1, crun 1.21 and runsc derive from the spec's
+// cpu.shares on cgroup v2, or the kernel's default of 100 when the spec sets none.
+func (f *Runtime) cgroup(id string, spec []byte) error {
+	var s struct {
+		Linux struct {
+			Resources struct {
+				CPU *struct {
+					Shares uint64 `json:"shares"`
+				} `json:"cpu"`
+			} `json:"resources"`
+		} `json:"linux"`
+	}
+	if err := json.Unmarshal(spec, &s); err != nil {
+		return err
+	}
+	weight := uint64(100)
+	if c := s.Linux.Resources.CPU; c != nil && c.Shares != 0 {
+		weight = 1 + (c.Shares-2)*9999/262142
+	}
+	dir := filepath.Join(f.CgroupRoot, id)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "cpu.weight"), []byte(strconv.FormatUint(weight, 10)+"\n"), 0o644)
+}
+
+// Weight is sandbox id's cpu.weight under CgroupRoot, or "" if it has none.
+func (f *Runtime) Weight(id string) string {
+	b, _ := os.ReadFile(filepath.Join(f.CgroupRoot, id, "cpu.weight"))
+	return strings.TrimSpace(string(b))
+}
+
 func (f *Runtime) Kill(id string) error {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -97,6 +152,9 @@ func (f *Runtime) Kill(id string) error {
 		delete(f.Conns, id)
 	}
 	f.Killed = append(f.Killed, id)
+	if f.CgroupRoot != "" {
+		os.RemoveAll(filepath.Join(f.CgroupRoot, id))
+	}
 	return nil
 }
 
@@ -107,17 +165,18 @@ func (f *Runtime) Exec(_ context.Context, id string, argv []string) ([]byte, err
 // Get fetches url through sandbox id's egress socket, as the guest's forwarder would.
 func (f *Runtime) Get(t testing.TB, id, url string) (int, string) {
 	t.Helper()
-	code, body, err := f.get(id, url)
+	f.Mu.Lock()
+	sock := f.dirs[id]
+	f.Mu.Unlock()
+	code, body, err := fetch(sock, url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return code, body
 }
 
-func (f *Runtime) get(id, url string) (int, string, error) {
-	f.Mu.Lock()
-	sock := f.dirs[id]
-	f.Mu.Unlock()
+// fetch GETs url through the egress socket in sock.
+func fetch(sock, url string) (int, string, error) {
 	c, err := net.Dial("unix", filepath.Join(sock, "egress.sock"))
 	if err != nil {
 		return 0, "", err

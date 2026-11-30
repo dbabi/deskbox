@@ -1,6 +1,7 @@
-// Package api is deskboxd's HTTP API. It listens on loopback only (cmd/deskboxd refuses anything else) and has no
-// authentication of its own: anyone who can reach the port can drive the sandboxes, which hold only fake
-// credentials. See DECISIONS.md.
+// Package api is deskboxd's HTTP API. On TCP it listens on loopback only (cmd/deskboxd refuses anything else) and has
+// no authentication of its own: anyone who can reach the port can drive the sandboxes, which hold only fake
+// credentials. PeerServer serves the same API on a Unix socket to the callers the kernel names as allowed. See
+// DECISIONS.md.
 package api
 
 import (
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"deskbox/internal/proto"
@@ -22,6 +24,14 @@ type Server struct {
 }
 
 const maxBody = 1 << 20
+
+// The dropped-event headers are on both formats of a session's egress log: how many of its oldest allowed and refused
+// events the per-session caps (1000 of each) have dropped. Headers, because a JSON Lines body has no place for
+// anything but events.
+const (
+	DroppedAllowedHeader = "Deskbox-Egress-Dropped-Allowed"
+	DroppedRefusedHeader = "Deskbox-Egress-Dropped-Refused"
+)
 
 // Handler is the API's routes.
 func (s *Server) Handler() http.Handler {
@@ -51,14 +61,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/sessions/{id}/actions", s.act)
 	mux.HandleFunc("GET /v1/sessions/{id}/screenshot", s.screenshot)
 	mux.HandleFunc("POST /v1/sessions/{id}/reset", s.reset)
-	mux.HandleFunc("GET /v1/sessions/{id}/egress", func(w http.ResponseWriter, r *http.Request) {
-		ev, err := s.M.Events(r.PathValue("id"))
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		reply(w, 200, map[string]any{"events": ev})
-	})
+	mux.HandleFunc("GET /v1/sessions/{id}/egress", s.egress)
 	mux.HandleFunc("GET /v1/sessions/{id}/trace", s.trace)
 	mux.HandleFunc("GET /v1/sessions/{id}/standin", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -176,6 +179,34 @@ func (s *Server) trace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, tr)
+}
+
+// egress is a session's egress log: one JSON object by default, or with ?format=jsonl JSON Lines, one event per line,
+// which an audit file can append and a reader can stream.
+func (s *Server) egress(w http.ResponseWriter, r *http.Request) {
+	format := r.URL.Query().Get("format")
+	if format != "" && format != "json" && format != "jsonl" {
+		reply(w, http.StatusBadRequest, map[string]string{"error": "format must be json or jsonl"})
+		return
+	}
+	ev, dropped, err := s.M.Events(r.PathValue("id"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set(DroppedAllowedHeader, strconv.Itoa(dropped.Allowed))
+	w.Header().Set(DroppedRefusedHeader, strconv.Itoa(dropped.Refused))
+	if format != "jsonl" {
+		reply(w, 200, map[string]any{"events": ev})
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	enc := json.NewEncoder(w) // Encode ends each event with a newline and escapes any inside it
+	for _, e := range ev {
+		if enc.Encode(e) != nil {
+			return // the client went away
+		}
+	}
 }
 
 func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
