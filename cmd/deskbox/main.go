@@ -29,8 +29,8 @@ func main() {
 	n := fs.Int("n", 10, "bench: runs per measurement")
 	direct := fs.String("direct", "", "verify: an IP:port on the VM the sandbox must not reach directly")
 	label := fs.String("label", "", "bench, density: label for this configuration, in the output file's name")
-	sessions := fs.Int("sessions", maxDensity, "density: most sessions to start (at most 12)")
-	floor := fs.Float64("floor", 20, "density: stop once the VM's available memory is under this percent")
+	sessions := fs.Int("sessions", maxDensity, fmt.Sprintf("density: most sessions to start (at most %d)", maxDensity))
+	floor := fs.Float64("floor", 20, "density: stop before the VM's available memory falls under this percent")
 	settle := fs.Duration("settle", 3*time.Second, "density: wait after each page paints, before measuring")
 	fs.Parse(os.Args[2:])
 	if err := os.MkdirAll(*out, 0o755); err != nil {

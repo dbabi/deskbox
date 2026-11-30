@@ -21,14 +21,15 @@ import (
 	"deskbox/internal/session"
 )
 
-// maxDensity caps a sweep. At the sizes measured so far (200 to 260 MiB a session) twelve fit the VM's 6 GiB with
-// room to spare; the memory floor stops a sweep sooner if they don't.
-const maxDensity = 12
+// maxDensity caps a sweep whose memory floor never stops it. It sits above where the floor should: at the sizes
+// measured so far (about 200 MiB a runc session, 260 MiB a gVisor one) the VM's 6 GiB is down to 20% available near
+// 22 runc and 17 gVisor sessions, so a sweep ends at the floor and measures how many sessions fit, not the cap.
+const maxDensity = 32
 
 // densityOpts are a sweep's settings.
 type densityOpts struct {
 	Sessions int           // most sessions to start, 1 to maxDensity
-	Floor    float64       // stop once the VM's available memory is under this percent of its total
+	Floor    float64       // stop before the VM's available memory falls under this percent of its total
 	Settle   time.Duration // wait after a page paints, before measuring
 	Load     time.Duration // how long a session may take to load
 	Label    string        // names the output file
@@ -109,7 +110,13 @@ type densitySummary struct {
 	MemoryCurrentMiB float64 `json:"memory_current_mib_per_sandbox"` // this and Rss and Pss: means at the last step
 	RssMiB           float64 `json:"rss_mib_per_sandbox"`
 	PssMiB           float64 `json:"pss_mib_per_sandbox"`
-	PssAloneMiB      float64 `json:"pss_mib_alone"` // the first sandbox's Pss while it ran alone
+	// Page sharing: the sweep's first sandbox's Pss_File while it ran alone, and the same sandbox's at the last step.
+	// The drop is file pages (the rootfs's binaries and libraries in the page cache) it shares with the sandboxes
+	// started after it. One sandbox at two times, so neither its own anon growth nor the others' ages can hide the
+	// drop, as they can in a mean over sandboxes of different ages. Each is left out when zero, as when the probe
+	// didn't see that sandbox at that step.
+	FirstPssFileAloneMiB float64 `json:"first_pss_file_mib_alone,omitempty"`
+	FirstPssFileLastMiB  float64 `json:"first_pss_file_mib_last,omitempty"`
 }
 
 // densitySpec is the session every step starts: the stand-in page, with a credential so the stand-in can tell which
@@ -117,10 +124,10 @@ type densitySummary struct {
 var densitySpec = session.Spec{Allow: []string{"app.deskbox.test"},
 	Credentials: []session.CredSpec{{Host: "app.deskbox.test"}}, URL: appURL}
 
-// density starts sessions one at a time, each with the stand-in page open, until o.Sessions have loaded or the VM's
-// available memory is under o.Floor percent. It runs the probe before the first and after each one, so every step
-// has the VM's memory, every sandbox's memory, and how long the new session took to load. It deletes its sessions
-// when it ends, and writes what it measured even when a session fails to load.
+// density starts sessions one at a time, each with the stand-in page open, until o.Sessions have loaded or one more
+// would take the VM's available memory under o.Floor percent. It runs the probe before the first and after each one,
+// so every step has the VM's memory, every sandbox's memory, and how long the new session took to load. It deletes
+// its sessions when it ends, and writes what it measured even when a session fails to load.
 func density(ctx context.Context, c *client.Client, out string, o densityOpts) error {
 	if o.Sessions < 1 || o.Sessions > maxDensity {
 		return fmt.Errorf("density: --sessions %d: want 1 to %d", o.Sessions, maxDensity)
@@ -161,13 +168,7 @@ func density(ctx context.Context, c *client.Client, out string, o densityOpts) e
 	}
 	err := measure(nil, nil)
 	for err == nil {
-		avail := r.Steps[len(r.Steps)-1].VM.AvailablePct
-		if r.Sessions == o.Sessions {
-			r.Stop = fmt.Sprintf("reached %d sessions", r.Sessions)
-			break
-		}
-		if avail < o.Floor {
-			r.Stop = fmt.Sprintf("VM memory available %.1f%% is under %g%%", avail, o.Floor)
+		if r.Stop = o.stop(r.Sessions, r.Steps); r.Stop != "" {
 			break
 		}
 		lt, lerr := loadSession(ctx, c, o.Load)
@@ -195,6 +196,25 @@ func density(ctx context.Context, c *client.Client, out string, o densityOpts) e
 		name = "density-sweep-" + o.Label + ".json"
 	}
 	return errors.Join(err, os.WriteFile(filepath.Join(out, name), append(b, '\n'), 0o644))
+}
+
+// stop says why a sweep with loaded sessions and these steps measured starts no more, or "" to go on. Besides the
+// floor itself, it stops when one more session costing what the last step did would take the VM under the floor, so
+// a sweep ends just above the floor rather than one session below it.
+func (o densityOpts) stop(loaded int, steps []densityStep) string {
+	now := steps[len(steps)-1].VM.AvailablePct
+	switch {
+	case loaded == o.Sessions:
+		return fmt.Sprintf("reached %d sessions", loaded)
+	case now < o.Floor:
+		return fmt.Sprintf("VM memory available %.1f%% is under %g%%", now, o.Floor)
+	case len(steps) > 1:
+		if took := steps[len(steps)-2].VM.AvailablePct - now; now-took < o.Floor {
+			return fmt.Sprintf("VM memory available %.1f%% would fall under %g%% with one more session (the last took %.1f%%)",
+				now, o.Floor, took)
+		}
+	}
+	return ""
 }
 
 // loadSession creates one session and times it from the create call: until the stand-in sees its browser's request
@@ -371,14 +391,16 @@ func (p vmProbe) ordered(started []loadTime) []sandboxMem {
 func summarizeSweep(steps []densityStep) densitySummary {
 	var s densitySummary
 	var page, painted []float64
-	alone := false
+	var firstSB string // the sweep's first sandbox, which ran alone at the step with one session
 	for _, st := range steps {
-		if st.New != nil && st.Error == "" {
-			page = append(page, st.New.PageRequestMS)
-			painted = append(painted, st.New.PaintedMS)
+		if st.New == nil || st.Error != "" {
+			continue
 		}
-		if st.Sessions == 1 && len(st.Sandboxes) > 0 && !alone {
-			s.PssAloneMiB, alone = round1(mib(st.Sandboxes[0].Pss)), true
+		page = append(page, st.New.PageRequestMS)
+		painted = append(painted, st.New.PaintedMS)
+		if st.Sessions == 1 {
+			firstSB = st.New.Sandbox
+			s.FirstPssFileAloneMiB = pssFileMiB(st, firstSB)
 		}
 	}
 	s.PageRequestMS, s.PaintedMS = summarize(page), summarize(painted)
@@ -398,7 +420,17 @@ func summarizeSweep(steps []densityStep) densitySummary {
 		}
 		s.MemoryCurrentMiB, s.RssMiB, s.PssMiB = round1(mib(cur)/n), round1(mib(rss)/n), round1(mib(pss)/n)
 	}
+	s.FirstPssFileLastMiB = pssFileMiB(last, firstSB)
 	return s
+}
+
+// pssFileMiB is sandbox id's Pss_File at a step, 0 if the probe didn't see it there.
+func pssFileMiB(st densityStep, id string) float64 {
+	i := slices.IndexFunc(st.Sandboxes, func(sb sandboxMem) bool { return sb.Sandbox == id })
+	if id == "" || i < 0 {
+		return 0
+	}
+	return round1(mib(st.Sandboxes[i].PssFile))
 }
 
 func mib(b int64) float64 { return float64(b) / (1 << 20) }

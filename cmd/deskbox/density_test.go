@@ -25,7 +25,7 @@ import (
 // fakeDeskboxd is just enough of deskboxd's API for a sweep: sessions with a sandbox each, a stand-in that saw every
 // page, and screenshots with the text box painted. Its probe reports a VM of 1000 MiB with 900 available, less
 // perSandbox MiB for every live sandbox, and per sandbox 100 MiB of cgroup memory, 200 MiB of Rss and a Pss of 40
-// MiB of its own plus 120 MiB it shares with the other sandboxes.
+// MiB of its own plus 120 MiB of file pages it shares with the other sandboxes (its Pss_File).
 type fakeDeskboxd struct {
 	mu         sync.Mutex
 	creates    int
@@ -97,7 +97,7 @@ func (f *fakeDeskboxd) probe(context.Context) (vmProbe, error) {
 		1000<<10, (900-f.perSandbox*n)<<10)
 	for _, sb := range f.live {
 		fmt.Fprintf(&b, "cg %s memory.current %d\ncg %s cpu.max max 100000\nproc %s pid 1\n", sb, 100<<20, sb, sb)
-		fmt.Fprintf(&b, "smaps %s Rss %d\nsmaps %s Pss %d\n", sb, 200<<10, sb, (40+120/n)<<10)
+		fmt.Fprintf(&b, "smaps %s Rss %d\nsmaps %s Pss %d\nsmaps %s Pss_File %d\n", sb, 200<<10, sb, (40+120/n)<<10, sb, (120/n)<<10)
 	}
 	return parseProbe([]byte(b.String()))
 }
@@ -139,17 +139,18 @@ func readSweep(t *testing.T, path string) densityResult {
 func TestDensityStopsAtMemoryFloor(t *testing.T) {
 	f, c := newFakeDeskboxd(t)
 	out := t.TempDir()
-	// Available memory: 90% before the first session, then 65, 40 and 15%; the floor is 20.
-	err := density(context.Background(), c, out, densityOpts{Sessions: 12, Floor: 20, Load: time.Second, Label: "cpus1.5",
+	// Available memory: 90% before the first session, then 65 and 40%. A third session would take it to 15%, under the
+	// floor of 20, so the sweep stops at two.
+	err := density(context.Background(), c, out, densityOpts{Sessions: maxDensity, Floor: 20, Load: time.Second, Label: "cpus1.5",
 		Probe: f.probe})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := readSweep(t, filepath.Join(out, "density-sweep-cpus1.5.json"))
-	if r.Sessions != 3 || len(r.Steps) != 4 || !strings.Contains(r.Stop, "15.0% is under 20%") {
+	if r.Sessions != 2 || len(r.Steps) != 3 || !strings.Contains(r.Stop, "40.0% would fall under 20%") {
 		t.Fatalf("sessions %d, %d steps, stop %q", r.Sessions, len(r.Steps), r.Stop)
 	}
-	if r.Deskboxd != "deskboxd --runtime fake --pool 0" || r.MaxSessions != 12 || r.FloorPct != 20 || r.Label != "cpus1.5" {
+	if r.Deskboxd != "deskboxd --runtime fake --pool 0" || r.MaxSessions != maxDensity || r.FloorPct != 20 || r.Label != "cpus1.5" {
 		t.Errorf("header %+v", r)
 	}
 	if st := r.Steps[0]; st.Sessions != 0 || st.New != nil || len(st.Sandboxes) != 0 || st.VM.AvailablePct != 90 {
@@ -167,12 +168,67 @@ func TestDensityStopsAtMemoryFloor(t *testing.T) {
 		}
 	}
 	s := r.Summary
-	if s.PaintedMS.N != 3 || s.PageRequestMS.N != 3 || s.AvailablePct != 15 || s.VMUsedMiB != 250 ||
-		s.MemoryCurrentMiB != 100 || s.RssMiB != 200 || s.PssAloneMiB != 160 || s.PssMiB != 80 {
+	if s.PaintedMS.N != 2 || s.PageRequestMS.N != 2 || s.AvailablePct != 40 || s.VMUsedMiB != 250 ||
+		s.MemoryCurrentMiB != 100 || s.RssMiB != 200 || s.PssMiB != 100 || s.FirstPssFileAloneMiB != 120 ||
+		s.FirstPssFileLastMiB != 60 {
 		t.Errorf("summary %+v", s)
 	}
-	if live, deleted := f.state(); len(live) != 0 || len(deleted) != 3 {
+	if live, deleted := f.state(); len(live) != 0 || len(deleted) != 2 {
 		t.Errorf("after the sweep: live %v, deleted %v", live, deleted)
+	}
+}
+
+func TestDensityStop(t *testing.T) {
+	at := func(pcts ...float64) []densityStep {
+		var steps []densityStep
+		for _, p := range pcts {
+			steps = append(steps, densityStep{VM: vmMem{AvailablePct: p}})
+		}
+		return steps
+	}
+	o := densityOpts{Sessions: 4, Floor: 20}
+	for _, c := range []struct {
+		loaded int
+		steps  []densityStep
+		want   string
+	}{
+		{0, at(90), ""},
+		{0, at(15), "VM memory available 15.0% is under 20%"},
+		{1, at(90, 70), ""},
+		{2, at(90, 60, 30), "VM memory available 30.0% would fall under 20% with one more session (the last took 30.0%)"},
+		{2, at(90, 60, 40), ""}, // one more at the last one's 20% lands on the floor, not under it
+		{2, at(50, 30, 35), ""}, // memory came back; the floor still holds
+		{2, at(90, 60, 19), "VM memory available 19.0% is under 20%"},
+		{4, at(90, 80, 70, 60, 10), "reached 4 sessions"},
+	} {
+		if got := o.stop(c.loaded, c.steps); got != c.want {
+			t.Errorf("%d sessions, steps %v: got %q, want %q", c.loaded, c.steps, got, c.want)
+		}
+	}
+}
+
+// The sharing figure follows the first sandbox by id, in whatever order the probe lists it, and is left out rather
+// than taken from another sandbox.
+func TestSummarizeSweepSharing(t *testing.T) {
+	sb := func(id string, pssFile int64) sandboxMem {
+		return sandboxMem{Sandbox: id, PssFile: pssFile << 20, Pss: 400 << 20}
+	}
+	steps := []densityStep{
+		{Sessions: 0},
+		{Sessions: 1, New: &loadTime{Sandbox: "dbx-a"}, Sandboxes: []sandboxMem{sb("dbx-a", 120)}},
+		{Sessions: 2, New: &loadTime{Sandbox: "dbx-b"}, Sandboxes: []sandboxMem{sb("dbx-b", 60), sb("dbx-a", 61)}},
+		{Sessions: 3, New: &loadTime{Sandbox: "dbx-c"}, Sandboxes: []sandboxMem{sb("dbx-c", 40), sb("dbx-b", 41), sb("dbx-a", 42)}},
+	}
+	if s := summarizeSweep(steps); s.FirstPssFileAloneMiB != 120 || s.FirstPssFileLastMiB != 42 {
+		t.Errorf("summary %+v", s)
+	}
+	steps[3].Sandboxes = steps[3].Sandboxes[:2] // the probe no longer sees dbx-a
+	if s := summarizeSweep(steps); s.FirstPssFileAloneMiB != 120 || s.FirstPssFileLastMiB != 0 {
+		t.Errorf("first sandbox gone: %+v", s)
+	}
+	steps[1].Error = "s-1: no page request after 1m0s" // nothing loaded, so nothing ran alone
+	if s := summarizeSweep(steps[:2]); s.FirstPssFileAloneMiB != 0 || s.FirstPssFileLastMiB != 0 {
+		t.Errorf("first session failed: %+v", s)
 	}
 }
 
