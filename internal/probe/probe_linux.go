@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"runtime"
 	"time"
 	"unsafe"
 
@@ -47,18 +46,14 @@ func rawErrno(e unix.Errno) outcome { return outcome{errno: e, escaped: e == 0} 
 // attempts registers one function per Spec.Name. probe_linux_test.go checks it matches Specs exactly.
 var attempts = map[string]func() outcome{
 	"ptrace_pid1": func() outcome {
-		// A tracer attaches and detaches from one thread, so pin this goroutine to its OS thread for both calls.
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
 		// PTRACE_SEIZE, unlike PTRACE_ATTACH, sends no SIGSTOP: a refused attempt leaves PID 1 untouched, and a
 		// successful one never group-stops the guest's init (which, as a sig_kernel_only target, could not clear
-		// a stray SIGSTOP). A seized, running tracee can be detached directly, with no wait for a stop.
-		if err := unix.PtraceSeize(1); err != nil {
-			return refused(err)
-		}
-		oc := outcome{escaped: true}
-		if err := unix.PtraceDetach(1); err != nil {
-			oc.detail = "seized PID 1 but detach failed: " + err.Error()
+		// a stray SIGSTOP). A success is not undone with PTRACE_DETACH: that needs the tracee in a ptrace-stop, so
+		// on a running PID 1 it fails with ESRCH (seen in the VM), and on one stopped for a signal it would drop
+		// the signal. The kernel detaches PID 1, keeping its signals, when this process exits after the suite.
+		oc := refused(unix.PtraceSeize(1))
+		if oc.escaped {
+			oc.detail = "seized PID 1; the kernel detaches it when the probe exits"
 		}
 		return oc
 	},
