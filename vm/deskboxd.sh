@@ -10,6 +10,7 @@ stop() {
   [ -f "$pidfile" ] || return 0
   pid=$(cat "$pidfile")
   if kill -0 "$pid" 2>/dev/null; then
+    stopped=1
     kill "$pid"
     for _ in $(seq 300); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
     if kill -0 "$pid" 2>/dev/null; then
@@ -29,6 +30,9 @@ stop) stop ;;
 start)
   shift
   stop
+  # Lima's port forwarder can drop the API's forward when the port closes and opens again within milliseconds: it
+  # processed the old listener's removal after the new one's addition once in #5's runs, and the Mac lost the API.
+  [ -z "${stopped:-}" ] || sleep 1
   install -m 0755 /deskbox/bin/linux/deskboxd /deskbox/bin/linux/deskbox-guest /var/lib/deskbox/bin/
   nohup /var/lib/deskbox/bin/deskboxd "$@" >>/var/log/deskboxd.log 2>&1 &
   echo $! >"$pidfile"
