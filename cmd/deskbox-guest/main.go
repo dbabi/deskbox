@@ -194,6 +194,11 @@ type devtools struct {
 	c *cdp.Client
 }
 
+// restoreAttach bounds the attach after a restore. A clone runs its vCPUs flat out for its first seconds, a minute on a
+// loaded host, and its browser answers DevTools late until then: waiting for the answer before the hello keeps that
+// wait out of the session's first navigate. It stays well inside the host's 60 s for the hello.
+const restoreAttach = 30 * time.Second
+
 // reattach attaches to the browser's tab again within wait, as desktop does at boot. A guest restored from a snapshot
 // does it before its new hello: its browser's first DevTools exchange after a restore took longer than navigate's
 // 2 s under nested virtualization, and the URL typed instead was lost (results/firecracker/snapshot/).
@@ -446,7 +451,7 @@ func serve(d guest.Desktop, hello proto.Hello, restored <-chan struct{}) error {
 		log.Printf("ctl: %v; waiting for a restore", err)
 		<-restored
 		if dt, ok := d.(devtools); ok {
-			dt.reattach(guest.DevToolsStart)
+			dt.reattach(restoreAttach)
 		}
 	}
 }
