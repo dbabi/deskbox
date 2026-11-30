@@ -13,12 +13,12 @@ Updated 2026-11-30.
 
 Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (12/12, the session recording among
 them) and isolation checks (19/19, the escape probes among them: all 23 refused as expected), with no sandbox process
-running as host root and no cgroup left behind. The latest run is after the session recording (#11), with every
+running as host root and no cgroup left behind. The latest run (N=20) is after the pool pacing (#2), with every
 earlier change merged; the egress caps were on at their defaults and never refused anything, and no CPU cap was set.
-Numbers in `results/README.md`: warm-pool reset to first page request p50 252 ms (runc), 243 ms (crun), 620 ms
-(gVisor); without a pool 487, 446 and 2115 ms. v0's run gave 241, 236 and 477 ms warm. gVisor's figures move the most
-with the Mac's load: with the same deskboxd and guest, #15's run gave 311 ms warm, and a run of #15's commit at a
-higher load 722 ms (`results/e2e-contended.txt`).
+Numbers in `results/README.md`: warm-pool reset to first page request p50 234 ms (runc), 235 ms (crun), 350 ms
+(gVisor), and gVisor's p95 468 ms; without a pool 484, 450 and 2346 ms p50. v0's run gave 241, 236 and 477 ms warm,
+and a gVisor p95 of 7318 ms. gVisor's figures move the most with the Mac's load: with the same deskboxd and guest,
+#15's run gave 311 ms warm, and a run of #15's commit at a higher load 722 ms (`results/e2e-contended.txt`).
 An A/B on gVisor with the egress caps off and on shows no measurable cost from them (`results/README.md` reads it).
 Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
 of VM memory each.
@@ -45,6 +45,13 @@ of VM memory each.
   group only as a supplementary one were served; a uid outside the group failed at connect(2), and with the socket
   chmod 0666 by hand it got 403 and one log line per request, `OPTIONS *` included (`results/api-socket.txt`).
 - Reset swaps in a warm sandbox and revokes the old credential.
+- Warm-pool pacing: a refill boots `--refill-delay` after the latest claim began (default 2 s under runsc, 0 under
+  runc and crun), at `cpu.weight` 1, and the claim raises the sandbox to 100; one whose weight can't be raised is
+  dropped, never handed out. A sandbox booted for a waiting session keeps the kernel's default of 100. In the VM,
+  gVisor's warm reset to page is 350 ms p50 and 468 ms p95 over 20 runs (v0: 477 and 7318), with no create, reset or
+  screenshot over 0.53 s; runc's and crun's warm reset p50s are 234 and 235 ms (v0: 241 and 236). A live look showed
+  the warm sandbox at 1 and the claimed one at 100 under all three runtimes, and under runsc the refill 2.16 s after
+  the claim (`results/pool-weights.txt`, `DECISIONS.md` 23).
 - Per-sandbox CPU cap: `deskboxd --cpus C` gives every sandbox a CFS quota of C CPUs (C × 100 ms per 100 ms, in its
   cgroup's `cpu.max`); 0, the default, writes no quota and leaves the spec as it was. In the VM at 1.5 CPUs, every
   runc, crun and gVisor sandbox read `150000 100000` and was throttled while chromium started, and not after. A capped
@@ -73,16 +80,15 @@ of VM memory each.
   640x400 on a fixed palette, each frame only what changed; the trace has every action and reset, with its start on the
   GIF's clock and its duration. Both are bounded, since the guest is untrusted. The rate holds only between actions: a
   screenshot waits behind any action in flight, and the demo fails on a gap over 4 intervals. In the VM the recording
-  held 3.95-4.07 fps with no gap over 463 ms on runc, crun and gVisor (`results/<runtime>/demo/`, `DECISIONS.md` 22).
+  held 4.02-4.16 fps with no gap over 409 ms on runc, crun and gVisor (`results/<runtime>/demo/`, `DECISIONS.md` 22).
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
   runs each for 30 s on every pull request and weekly (`.github/workflows/fuzz.yml`).
 
 ## Next
 
-0. Navigate without the keyboard: most of the warm reset time is keystroke navigation (DECISIONS.md 11).
-   Also pace pool refills behind active sessions (gVisor's warm p95 reached 4-7 s in v0's run, 0.6 s in the latest
-   N=10 run; it looks like refill contention).
+0. Navigate without the keyboard: most of the warm reset time is keystroke navigation (DECISIONS.md 11): 177 ms of
+   runc's 234, and 244 of gVisor's 350, at p50.
 1. Firecracker backend. Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed). Plan: the same
    guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
    on), boot once, snapshot after the browser is up, restore per session. Expected win: reset as a memory-snapshot
@@ -94,7 +100,8 @@ of VM memory each.
    fixed rate, independent of the action slot, is open (the owner's call); mp4 once sessions get long (`deskbox
    agent` doesn't record yet). Found while building it: deskboxd passes the guest's error text through unbounded (up
    to 32 MiB per 400 answer; cap it in `sandbox.do`), and `demo`'s `dark` decodes the guest's PNG with no size check.
-   Under gVisor, the demo's fixed 300 ms wait after F5 took `03-reloaded.png` before the reload painted.
+   In #11's run under gVisor, the demo's fixed 300 ms wait after F5 took `03-reloaded.png` before the reload painted
+   (in #2's run it had painted).
 5. Density follow-ups. Under a 1.5 CPU cap a gVisor guest sees 2 CPUs (runsc's `--cpu-num-from-quota`, on by
    default) but a runc guest still sees all 4 (`results/cpu-cap-nproc.txt`), so chromium sizes its thread pools for
    CPUs it can't use at once; measure whether showing a capped runc or crun guest fewer CPUs speeds its start. One
@@ -113,6 +120,11 @@ of VM memory each.
    the socket. `vm/deskboxd.sh` waits on the TCP `/healthz`, so a socket-only start (`--listen=`) through it reports
    a failure. Every allowed caller can drive every session: if callers ever distrust each other, record the creating
    uid on the session and check it on every `/v1/sessions/{id}` route.
+10. Pool pacing follow-ups (#2). A refill at `cpu.weight` 1 can starve while live sessions keep every vCPU busy, and
+    run past the guest's 20 s X wait or the 60 s ready wait; the filler then retries every 2 s, and claims boot cold
+    meanwhile. At a reset the old sandbox's teardown still runs at normal weight beside the new page. The bench waits
+    for a warm pool before every claim, so it can't show how the pool keeps up with claims closer together than the
+    delay; only `TestSteadyClaimsDoNotStarveRefill` covers that.
 
 ## Found and fixed during v0
 
@@ -180,6 +192,15 @@ of VM memory each.
 - The ptrace probe undid a success with `PTRACE_DETACH`, which failed with ESRCH on the PID 1 it had seized (with
   scope 0): a seized tracee keeps running, and detach needs a stopped one. The probe now leaves the detach to the
   kernel, which makes it when the probe exits.
+
+## Found and fixed during the pool pacing (#2)
+
+- Every sandbox's spec asked for 1024 `cpu.shares`, which runc 1.1, crun 1.21 and runsc convert to `cpu.weight` 39,
+  not the kernel's default of 100. A sandbox booted for a waiting session now sets no shares, and read 100 in the VM
+  under all three runtimes (`results/pool-weights.txt`).
+- `hack/e2e.sh` ran `host-uids.sh` right after verify, when only the pool's sandbox was left to read, and relied on
+  the refill being up already. Under runsc's 2 s delay it was not ("processes in sandbox cgroups: 0"), and the first
+  N=20 pass failed. `hack/e2e.sh` now waits for a warm sandbox first (`results/e2e.txt`'s header).
 
 ## Blocked
 
