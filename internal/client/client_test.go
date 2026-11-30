@@ -3,8 +3,10 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +32,13 @@ func TestClient(t *testing.T) {
 	srv := httptest.NewServer((&api.Server{M: m, S: standin.New(m.Whose)}).Handler())
 	defer srv.Close()
 	c := New(srv.URL)
+	var acts []string
+	c.OnAct = func(a proto.Action, start time.Time, d time.Duration, err error) {
+		if start.IsZero() || d <= 0 {
+			t.Errorf("%s: start %v, took %v", a.Action, start, d)
+		}
+		acts = append(acts, fmt.Sprintf("%s failed=%v", a.Action, err != nil))
+	}
 	ctx := context.Background()
 	if err := c.WaitWarm(ctx, 1, 5*time.Second); err != nil {
 		t.Fatal(err)
@@ -67,6 +76,10 @@ func TestClient(t *testing.T) {
 	}
 	if _, err := c.Info(ctx, cr.Session.ID); err == nil {
 		t.Fatal("info after delete")
+	}
+	// Actions and resets reach OnAct; reads, exec and lifecycle calls don't.
+	if got, want := strings.Join(acts, ", "), "screenshot failed=false, bad failed=true, reset failed=false"; got != want {
+		t.Fatalf("OnAct saw %q, want %q", got, want)
 	}
 	if err := New(srv.URL).WaitWarm(ctx, 99, 100*time.Millisecond); err == nil {
 		t.Fatal("WaitWarm: want timeout")

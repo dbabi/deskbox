@@ -9,6 +9,7 @@ import (
 
 	"deskbox/internal/client"
 	"deskbox/internal/proto"
+	"deskbox/internal/record"
 	"deskbox/internal/session"
 	"deskbox/internal/standin"
 )
@@ -22,7 +23,8 @@ const (
 // The stand-in page's text box, in screen coordinates at 1280x800.
 var inputBox = []int{400, 314}
 
-func demo(ctx context.Context, c *client.Client, out string) error {
+// demo runs the scripted session. With fps > 0 it also records it at that rate, from just after create to the end.
+func demo(ctx context.Context, c *client.Client, out string, fps int) error {
 	r := &report{Started: time.Now().UTC()}
 	if err := c.WaitWarm(ctx, 1, 90*time.Second); err != nil {
 		return err
@@ -35,6 +37,16 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 	id := cr.Session.ID
 	defer c.Delete(ctx, id)
 	r.add("create session", true, cr)
+	var recording *record.Recorder
+	if fps > 0 {
+		cam := client.New(c.Base) // a client of its own: the recorder's screenshots are not the demo's actions
+		recording = record.Start(ctx, func(ctx context.Context) ([]byte, error) {
+			res, err := cam.Screenshot(ctx, id)
+			return res.Image, err
+		}, fps)
+		c.OnAct = recording.Trace
+		defer recording.Stop(out) // a run that fails part way keeps the recording of how it failed
+	}
 
 	var rec standin.Record
 	loaded := poll(10*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits >= 1 })
@@ -121,6 +133,13 @@ func demo(ctx context.Context, c *client.Client, out string) error {
 
 	ev, _ := c.Egress(ctx, id)
 	r.add("egress log", true, ev)
+	if recording != nil {
+		st, err := recording.Stop(out)
+		if err != nil {
+			return err
+		}
+		r.add("session recorded: recording.gif, trace.jsonl", st.Frames > 1 && st.Steps > 0, st)
+	}
 	return r.write(out + "/demo.json")
 }
 

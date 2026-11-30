@@ -1,6 +1,7 @@
 // Command deskbox drives a deskboxd from outside the VM. "demo" is the scripted computer-use driver (no model): it
-// opens a page, clicks, types, takes screenshots, hits the egress policy and resets. "verify" runs the isolation
-// checks (deskboxd needs --allow-exec). "bench" times session start and reset. Each writes its evidence to --out.
+// opens a page, clicks, types, takes screenshots, hits the egress policy and resets; with --record it also keeps the
+// session as an animated GIF and an action trace. "verify" runs the isolation checks (deskboxd needs --allow-exec).
+// "bench" times session start and reset. Each writes its evidence to --out.
 package main
 
 import (
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"deskbox/internal/client"
+	"deskbox/internal/record"
 )
 
 func main() {
@@ -27,6 +29,8 @@ func main() {
 	n := fs.Int("n", 10, "bench: runs per measurement")
 	direct := fs.String("direct", "", "verify: an IP:port on the VM the sandbox must not reach directly")
 	label := fs.String("label", "", "bench: label for this configuration")
+	rec := fs.Bool("record", false, "demo: also write recording.gif and trace.jsonl to --out")
+	fps := fs.Int("fps", record.DefaultFPS, fmt.Sprintf("demo --record: screenshots per second, at most %d", record.MaxFPS))
 	fs.Parse(os.Args[2:])
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
@@ -36,7 +40,11 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "demo":
-		err = demo(ctx, c, *out)
+		rate := 0 // no recording
+		if *rec {
+			rate = max(*fps, 1)
+		}
+		err = demo(ctx, c, *out, rate)
 	case "verify":
 		err = verify(ctx, c, *out, *direct)
 	case "bench":
