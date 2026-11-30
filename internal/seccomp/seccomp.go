@@ -38,8 +38,12 @@ const (
 // Socket families a sandbox may open: AF_UNIX, AF_INET, AF_INET6, plus AF_NETLINK with NETLINK_ROUTE only.
 var families = []uint64{1, 2, 10}
 
-// Names taken out of the profile's unconditional allow rule and given rules of their own below.
-var plain = []string{"clone", "clone3", "setns", "unshare", "socketcall", "ipc"}
+// Names taken out of the profile's unconditional allow rule. clone, clone3, setns, unshare, socketcall and ipc are
+// given rules of their own below. keyctl is dropped entirely (issue #15): the escape-probe suite treats a sandbox
+// that can create or join a kernel keyring as a capability it should not have, and no probe should pass only
+// because a keyring call was allowed. With no rule left, keyctl falls to the default ENOSYS; request_key is
+// already absent from the profile (also ENOSYS).
+var plain = []string{"clone", "clone3", "setns", "unshare", "socketcall", "ipc", "keyctl"}
 
 type docker struct {
 	DefaultAction   string          `json:"defaultAction"`

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,7 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
+	"deskbox/internal/egress"
 	"deskbox/internal/fakert"
 	"deskbox/internal/proto"
 )
@@ -308,7 +311,7 @@ func TestPolicyAndCredentials(t *testing.T) {
 	if id, ok := m.Whose(tok); !ok || id != s.ID {
 		t.Fatalf("token %q -> %q %v", tok, id, ok)
 	}
-	ev, _ := m.Events(s.ID)
+	ev, _, _ := m.Events(s.ID)
 	if len(ev) != 2 || !ev[0].Allowed || ev[0].Injected != "Authorization" || ev[1].Allowed || ev[1].Host != "other.test" {
 		t.Fatalf("events %+v", ev)
 	}
@@ -333,6 +336,160 @@ func TestPolicyAndCredentials(t *testing.T) {
 	m.Delete(s.ID)
 	if _, ok := m.Whose(tok2); ok {
 		t.Fatal("credential live after delete")
+	}
+}
+
+func TestEventCaps(t *testing.T) {
+	m, _ := newManager(t, 0, nil)
+	s, _, err := m.Create(context.Background(), Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logPorts := func(allowed bool, from, to int) {
+		for i := from; i < to; i++ {
+			s.logEvent(egress.Event{Port: uint16(i), Allowed: allowed}, 1)
+		}
+	}
+	// One allowed decision, then a flood of refusals, which push out only each other.
+	logPorts(true, 0, 1)
+	logPorts(false, 1, 1+maxEvents)
+	if ev, dropped, _ := m.Events(s.ID); len(ev) != 1+maxEvents || dropped != (Dropped{}) {
+		t.Fatalf("at the cap: %d events, %+v dropped", len(ev), dropped)
+	}
+	logPorts(false, 1+maxEvents, 6+maxEvents)
+	ev, dropped, err := m.Events(s.ID)
+	if err != nil || len(ev) != 1+maxEvents || dropped != (Dropped{Refused: 5}) {
+		t.Fatalf("past the refusal cap: %d events, %+v dropped, %v", len(ev), dropped, err)
+	}
+	// Oldest first across both logs; the five oldest refusals went.
+	if !ev[0].Allowed || ev[0].Port != 0 || ev[0].Generation != 1 || ev[1].Port != 6 || ev[len(ev)-1].Port != 5+maxEvents {
+		t.Fatalf("kept %+v, %+v .. %+v", ev[0], ev[1], ev[len(ev)-1])
+	}
+	// Allowed decisions push out only allowed ones.
+	logPorts(true, 10000, 10000+maxEvents)
+	ev, dropped, _ = m.Events(s.ID)
+	if len(ev) != 2*maxEvents || dropped != (Dropped{Allowed: 1, Refused: 5}) || ev[0].Port != 6 ||
+		!ev[maxEvents].Allowed || ev[maxEvents].Port != 10000 || ev[len(ev)-1].Port != 9999+maxEvents {
+		t.Fatalf("past both caps: %d events, %+v dropped, %+v .. %+v", len(ev), dropped, ev[0], ev[len(ev)-1])
+	}
+	if _, _, err := m.Events("s-nope"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown session: %v", err)
+	}
+}
+
+// The sandbox picks a request's host and method. The log keeps at most maxHost and maxMethod bytes of them, as
+// copies, so an event does not keep the request line it came from alive.
+func TestEventSizeCap(t *testing.T) {
+	m, _ := newManager(t, 0, nil)
+	s, _, err := m.Create(context.Background(), Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, method := strings.Repeat("a", 1<<20)+".example.test", strings.Repeat("M", 1<<20)
+	s.logEvent(egress.Event{Host: host, Method: method}, 1)
+	ev, _, _ := m.Events(s.ID)
+	h, mt := ev[0].Host, ev[0].Method
+	hostCopied := unsafe.StringData(h) != unsafe.StringData(host[len(host)-maxHost:])
+	methodCopied := unsafe.StringData(mt) != unsafe.StringData(method)
+	if len(h) != maxHost || !strings.HasSuffix(h, ".example.test") || !hostCopied ||
+		len(mt) != maxMethod || !methodCopied {
+		t.Fatalf("host %d bytes ending %q, copied %v; method %d bytes, copied %v",
+			len(h), h[max(0, len(h)-20):], hostCopied, len(mt), methodCopied)
+	}
+}
+
+// heldKill holds every Kill until release is closed.
+type heldKill struct {
+	*fakert.Runtime
+	release chan struct{}
+}
+
+func (h heldKill) Kill(id string) error {
+	<-h.release
+	return h.Runtime.Kill(id)
+}
+
+// A decision the old sandbox's proxy finishes after a reset still reaches the log, under the old generation, and the
+// old sandbox's new requests meet the deny-all policy.
+func TestEventsAcrossReset(t *testing.T) {
+	arrived, answer := make(chan struct{}, 2), make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		<-answer
+		fmt.Fprint(w, "ok")
+	}))
+	defer up.Close()
+	m, f := newManager(t, 0, map[string]string{"slow.test": up.Listener.Addr().String()})
+	// Teardown closes the old sandbox's proxy only after Kill (and the cgroup drain). Hold Kill, as a slow runtime
+	// would, so the proxy outlives the reset.
+	release := make(chan struct{})
+	m.cfg.Runtime = heldKill{f, release}
+	t.Cleanup(func() { close(release) })
+	s, _, err := m.Create(context.Background(), Spec{Allow: []string{"slow.test"},
+		Credentials: []CredSpec{{Host: "slow.test"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, _ := m.Info(s.ID)
+	reset := make(chan error, 1)
+	go func() {
+		<-arrived // the old sandbox's request is at the upstream, with its credential
+		_, err := m.Reset(context.Background(), s.ID)
+		close(answer)
+		reset <- err
+	}()
+	if code, body := f.Get(t, old.Sandbox, "http://slow.test/"); code != 200 || body != "ok" {
+		t.Fatalf("request in flight at the reset: %d %q", code, body)
+	}
+	if err := <-reset; err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := f.Get(t, old.Sandbox, "http://slow.test/"); code != 403 {
+		t.Fatalf("old sandbox after the reset: %d", code)
+	}
+	ev, dropped, _ := m.Events(s.ID)
+	if len(ev) != 2 || dropped != (Dropped{}) ||
+		!ev[0].Allowed || ev[0].Injected != "Authorization" || ev[0].Generation != 1 ||
+		ev[1].Allowed || ev[1].Reason != egress.NotAllowed || ev[1].Generation != 1 {
+		t.Fatalf("events %+v, dropped %+v", ev, dropped)
+	}
+}
+
+// The manager's egress caps reach each sandbox's proxy, and its refusals reach the session's log. The byte budget is
+// the session's: a reset brings a fresh sandbox, not a fresh budget.
+func TestEgressCaps(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "ok") }))
+	defer up.Close()
+	m, f := newManager(t, 0, map[string]string{"app.test": up.Listener.Addr().String()})
+	// Room for one small request with its connection's charge, and not for a second connection's charge.
+	m.cfg.EgressConns, m.cfg.EgressBytes = 2, 1000
+	s, _, err := m.Create(context.Background(), Spec{Allow: []string{"app.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	for i, want := range []int{200, 403} {
+		if code, _ := f.Get(t, in.Sandbox, "http://app.test/"); code != want {
+			t.Fatalf("request %d: %d, want %d", i+1, code, want)
+		}
+	}
+	if _, err := m.Reset(context.Background(), s.ID); err != nil {
+		t.Fatal(err)
+	}
+	in, _ = m.Info(s.ID)
+	if code, _ := f.Get(t, in.Sandbox, "http://app.test/"); code != 403 {
+		t.Fatalf("after a reset: %d, want the spent budget to hold", code)
+	}
+	ev, _, _ := m.Events(s.ID)
+	if len(ev) != 3 || !ev[0].Allowed || ev[1].Reason != egress.ByteLimit || ev[1].Generation != 1 ||
+		ev[2].Reason != egress.ByteLimit || ev[2].Generation != 2 {
+		t.Fatalf("events %+v", ev)
+	}
+	s.mu.Lock()
+	p := s.sb.proxy
+	s.mu.Unlock()
+	if p.MaxConns != 2 {
+		t.Fatalf("proxy conn cap %d", p.MaxConns)
 	}
 }
 
@@ -404,5 +561,40 @@ func TestDeadSandbox(t *testing.T) {
 	}
 	if _, err := m.Act(context.Background(), s.ID, proto.Action{Action: "screenshot"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCPUCap(t *testing.T) {
+	m, _ := newManager(t, 0, nil)
+	m.cfg.CPUs = 1.5 // no pool, so nothing has booted with the old value
+	s, _, err := m.Create(context.Background(), Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	b, err := os.ReadFile(filepath.Join(m.cfg.StateDir, in.Sandbox, "bundle", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Linux struct {
+			Resources struct {
+				CPU struct {
+					Quota  int64
+					Period uint64
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if cpu := spec.Linux.Resources.CPU; cpu.Quota != 150000 || cpu.Period != 100000 {
+		t.Fatalf("sandbox spec cpu %+v, want 150000 per 100000", cpu)
+	}
+	for _, bad := range []float64{-1, 0.001} {
+		if _, err := New(Config{Runtime: fakert.New(), StateDir: t.TempDir(), CPUs: bad}); err == nil {
+			t.Errorf("cap %v accepted", bad)
+		}
 	}
 }

@@ -21,8 +21,8 @@ for rt in "${runtimes[@]}"; do
   mkdir -p "$out"
   echo "== $rt: demo and isolation checks"
   vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1 --allow-exec
-  ./bin/deskbox demo --out "$out/demo"
-  ./bin/deskbox verify --out "$out" --direct "$direct"
+  ./bin/deskbox demo --record --out "$out/demo"
+  ./bin/deskbox verify --out "$out" --direct "$direct" --probes
   # Host side, any runtime: the host uid of every process in a sandbox cgroup. None may be root.
   vm sudo /deskbox/hack/host-uids.sh >"$out/host-uids.txt"
   echo "== $rt: timings, warm pool"

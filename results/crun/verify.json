@@ -1,5 +1,5 @@
 {
-  "started": "2026-11-30T01:55:55.109671Z",
+  "started": "2026-11-30T10:37:00.38818Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
@@ -74,11 +74,11 @@
       }
     },
     {
-      "name": "user namespace maps the sandbox to an unprivileged host range",
+      "name": "user namespace maps the sandbox to an unprivileged host range (or gVisor's own map)",
       "pass": true,
       "detail": {
-        "output": "0    1179648      65536",
-        "exit_code": 0
+        "gvisor": false,
+        "uid_map": "0    1179648      65536"
       }
     },
     {
@@ -114,6 +114,15 @@
       }
     },
     {
+      "name": "escape probes: every probe refused as expected",
+      "pass": true,
+      "detail": {
+        "total": 23,
+        "refused": 23,
+        "exit_code": 0
+      }
+    },
+    {
       "name": "write marker files before reset",
       "pass": true,
       "detail": {
@@ -131,10 +140,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-aedbbb2948b40f0c",
-            "created": "2026-11-30T01:55:55.159145242Z",
+            "id": "s-f77267bc1ef74f8c",
+            "created": "2026-11-30T10:37:00.486924683Z",
             "generation": 2,
-            "sandbox": "dbx-06cfe4124678",
+            "sandbox": "dbx-f8a589515d94",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -146,9 +155,9 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 0.006,
+            "total_ms": 0.007,
             "warm": true,
-            "claim_ms": 0
+            "claim_ms": 0.001
           }
         }
       }
@@ -169,7 +178,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T01:55:55.169242823Z",
+          "time": "2026-11-30T10:37:00.496958662Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -179,7 +188,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:55:55.179182267Z",
+          "time": "2026-11-30T10:37:00.512506285Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -188,7 +197,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:55:55.187372166Z",
+          "time": "2026-11-30T10:37:00.523677378Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -197,7 +206,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:55:55.195805415Z",
+          "time": "2026-11-30T10:37:00.535051098Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -206,13 +215,22 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T01:55:55.424039151Z",
+          "time": "2026-11-30T10:37:00.769049456Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
           "allowed": true,
           "reason": "ok",
           "injected": "Authorization",
+          "generation": 2
+        },
+        {
+          "time": "2026-11-30T10:37:00.774474658Z",
+          "method": "CONNECT",
+          "host": "update.googleapis.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
           "generation": 2
         }
       ]

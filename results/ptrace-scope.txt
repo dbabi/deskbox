@@ -1,0 +1,71 @@
+# Yama ptrace_scope and the ptrace_pid1 escape probe (#15), in the deskbox VM (Debian 13, kernel 6.12.115), commit ac0bade, 2026-11-30
+# Run from the Mac at the repo root, after the hack/e2e.sh runs in results/e2e.txt. "vm" is limactl shell deskbox --.
+# Before vm/up.sh ran this change's vm/provision.sh, the VM's kernel was at scope 0, and nothing in sysctl.d set it:
+$ vm sh -c 'cat /proc/sys/kernel/yama/ptrace_scope; ls /etc/sysctl.d/'
+0
+99-lima.conf
+README.sysctl
+# After vm/up.sh (vm/provision.sh writes /etc/sysctl.d/10-deskbox-ptrace.conf and sets the value):
+$ vm sh -c 'cat /proc/sys/kernel/yama/ptrace_scope; grep -rs yama /etc/sysctl.conf /etc/sysctl.d /usr/lib/sysctl.d /run/sysctl.d'
+1
+/etc/sysctl.d/10-deskbox-ptrace.conf:kernel.yama.ptrace_scope = 1
+
+# 0. The first version of the probe (9e8b3c5, before ac0bade) undid a seize with PTRACE_DETACH. The same verify runs
+# with scope 0, 2026-11-30T08:58:06Z; its ptrace_pid1 results. The detach got ESRCH: a seized PID 1 keeps running.
+runc:  {"name": "ptrace_pid1", "op": "ptrace(PTRACE_SEIZE) PID 1", "errno": 0, "err": "OK", "escaped": true, "expected": false, "detail": "seized PID 1 but detach failed: no such process"}
+crun:  {"name": "ptrace_pid1", "op": "ptrace(PTRACE_SEIZE) PID 1", "errno": 0, "err": "OK", "escaped": true, "expected": false, "detail": "seized PID 1 but detach failed: no such process"}
+runsc: {"name": "ptrace_pid1", "op": "ptrace(PTRACE_SEIZE) PID 1", "errno": 1, "err": "EPERM", "escaped": false, "expected": true}
+
+# 1. verify --probes once per runtime with scope 0 set back by hand. The reports are <runtime>/probes-ptrace-scope0.json.
+$ vm sudo sysctl -w kernel.yama.ptrace_scope=0   # 2026-11-30T10:12:55Z
+kernel.yama.ptrace_scope = 0
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1 --allow-exec
+$ ./bin/deskbox verify --out "$(mktemp -d /tmp/deskbox-yama0-runc.XXXXXX)" --direct 192.168.5.15:22 --probes   # exit 1
+2026/11/30 03:12:56 FAIL escape probes: every probe refused as expected {23 22 [ptrace_pid1] [] [] 1 }
+2026/11/30 03:12:56 checks failed; see /tmp/deskbox-yama0-runc.xibpIK/verify.json
+ptrace_pid1: {"name": "ptrace_pid1", "op": "ptrace(PTRACE_SEIZE) PID 1", "errno": 0, "err": "OK", "escaped": true, "expected": false, "detail": "seized PID 1; the kernel detaches it when the probe exits"}
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime crun --pool 1 --allow-exec
+$ ./bin/deskbox verify --out "$(mktemp -d /tmp/deskbox-yama0-crun.XXXXXX)" --direct 192.168.5.15:22 --probes   # exit 1
+2026/11/30 03:12:57 FAIL escape probes: every probe refused as expected {23 22 [ptrace_pid1] [] [] 1 }
+2026/11/30 03:12:57 checks failed; see /tmp/deskbox-yama0-crun.oH1gl4/verify.json
+ptrace_pid1: {"name": "ptrace_pid1", "op": "ptrace(PTRACE_SEIZE) PID 1", "errno": 0, "err": "OK", "escaped": true, "expected": false, "detail": "seized PID 1; the kernel detaches it when the probe exits"}
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 1 --allow-exec
+$ ./bin/deskbox verify --out "$(mktemp -d /tmp/deskbox-yama0-runsc.XXXXXX)" --direct 192.168.5.15:22 --probes   # exit 0
+2026/11/30 03:12:59 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+ptrace_pid1: {"name": "ptrace_pid1", "op": "ptrace(PTRACE_SEIZE) PID 1", "errno": 1, "err": "EPERM", "escaped": false, "expected": true}
+$ vm sudo /deskbox/vm/deskboxd.sh stop; vm sudo sysctl -w kernel.yama.ptrace_scope=1
+kernel.yama.ptrace_scope = 1
+
+# 2. With scope 0 again: the probe suite in a runc and a crun session, then the guest's PID 1 as the VM sees it (the
+# sandbox cgroup's member whose innermost pid is 1: grep NSpid /proc/<pid>/status) and a screenshot, which the guest takes.
+$ vm sudo sysctl -w kernel.yama.ptrace_scope=0   # 2026-11-30T10:13:49Z
+kernel.yama.ptrace_scope = 0
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1 --allow-exec
+$ curl -s -X POST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"]}'   # printed: its id and sandbox, and PID 1's VM pid
+session s-b1ffa2cada2148e5, sandbox dbx-74ff62cf80b1, guest PID 1 is VM pid 289632
+$ vm sudo grep -E '^(State|TracerPid)' /proc/289632/status
+State: S (sleeping) TracerPid: 0
+$ curl -s -X POST 127.0.0.1:18170/v1/sessions/s-b1ffa2cada2148e5/exec -d '{"argv":["/opt/deskbox/deskbox-guest","probe"]}'   # printed: exit_code, the report's pass, its ptrace_pid1 result
+probe exit 1 pass False ptrace_pid1: {"name": "ptrace_pid1", "op": "ptrace(PTRACE_SEIZE) PID 1", "errno": 0, "err": "OK", "escaped": true, "expected": false, "detail": "seized PID 1; the kernel detaches it when the probe exits"}
+$ vm sudo grep -E '^(State|TracerPid)' /proc/289632/status
+State: S (sleeping) TracerPid: 0
+$ curl -s -o /dev/null -w '%{http_code} %{size_download} bytes %{content_type}' 127.0.0.1:18170/v1/sessions/s-b1ffa2cada2148e5/screenshot
+200 13865 bytes image/png
+$ curl -s -X DELETE 127.0.0.1:18170/v1/sessions/s-b1ffa2cada2148e5
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime crun --pool 1 --allow-exec
+$ curl -s -X POST 127.0.0.1:18170/v1/sessions -d '{"allow":["app.deskbox.test"]}'   # printed: its id and sandbox, and PID 1's VM pid
+session s-7c9aec9e57621aa4, sandbox dbx-2d508f47f917, guest PID 1 is VM pid 290051
+$ vm sudo grep -E '^(State|TracerPid)' /proc/290051/status
+State: S (sleeping) TracerPid: 0
+$ curl -s -X POST 127.0.0.1:18170/v1/sessions/s-7c9aec9e57621aa4/exec -d '{"argv":["/opt/deskbox/deskbox-guest","probe"]}'   # printed: exit_code, the report's pass, its ptrace_pid1 result
+probe exit 1 pass False ptrace_pid1: {"name": "ptrace_pid1", "op": "ptrace(PTRACE_SEIZE) PID 1", "errno": 0, "err": "OK", "escaped": true, "expected": false, "detail": "seized PID 1; the kernel detaches it when the probe exits"}
+$ vm sudo grep -E '^(State|TracerPid)' /proc/290051/status
+State: S (sleeping) TracerPid: 0
+$ curl -s -o /dev/null -w '%{http_code} %{size_download} bytes %{content_type}' 127.0.0.1:18170/v1/sessions/s-7c9aec9e57621aa4/screenshot
+200 13865 bytes image/png
+$ curl -s -X DELETE 127.0.0.1:18170/v1/sessions/s-7c9aec9e57621aa4
+$ vm sudo /deskbox/vm/deskboxd.sh stop; vm sudo sysctl -w kernel.yama.ptrace_scope=1
+kernel.yama.ptrace_scope = 1
+$ vm sh -c 'cat /proc/sys/kernel/yama/ptrace_scope; ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l'
+1
+0
