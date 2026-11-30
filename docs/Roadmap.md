@@ -18,7 +18,8 @@ what is true when it is done and which test proves it. Measured results go in [r
 ## 1. Faster, steadier reset
 
 Most of a warm reset is the keyboard: ctrl+L, a 100 ms pause, typed URL. And gVisor's warm p95 reached 4-7 s in v0's
-run, with the pool refilling while a session loaded; paced refills (#2) brought it under 0.5 s.
+run, with the pool refilling while a session loaded; paced refills (#2) brought it under 0.5 s (0.78 s in #14's run, at
+a higher load).
 
 | Task | Done when |
 |---|---|
@@ -57,6 +58,6 @@ Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed).
 | Task | Done when |
 |---|---|
 | Density sweep: **built** (#13) | Sessions per VM until memory runs out, per runtime, with page-sharing measured; per-session CPU caps. Built: `hack/density.sh` adds cold sessions until one more would take the VM under 20% available memory: 22 runc or crun sessions fit in the VM's 6 GiB, and 16 gVisor ones, at 198, 202 and 272 MiB each. Page sharing is measured with Pss, once per address space: under every runtime the first sandbox's file-backed Pss falls as 1/n (runc 231 MiB alone, 11 MiB with 22 sessions; gVisor 286 and 19 MiB with 16), so chromium's files are one copy in the page cache, and a gVisor session costs 74 MiB more than a runc one. `deskboxd --cpus` caps each sandbox with a CFS quota; at 1.5 CPUs every sandbox read `150000 100000` and was throttled while chromium started, which then reached its page 127-149 ms later on runc and crun and 360 ms later on gVisor (`DECISIONS.md` 20). With no cap, demo passes 10/10 and verify 18/18 on runc, crun and gVisor (`results/`). |
-| Session tracing | A timeline per session (boot, X ready, browser, navigate, first page) exported as JSON, drawn in results. |
+| Session tracing: **built** (#14) | A timeline per session (boot, X ready, browser, navigate, first page) exported as JSON, drawn in results. Built: `GET /v1/sessions/{id}/trace` keeps a timeline per create and reset on deskboxd's clock: the claim, the boot as prepare, runtime start and guest hello, X ready and the browser window as the guest reported them, navigate, and the stand-in's first page request. `deskbox bench --trace` saves every run, and `hack/trace-svg.py` draws the median one as an SVG timeline (`DECISIONS.md` 24). In the VM with N=20, all 240 traced creates and resets on runc, crun and gVisor had every span, the guest's times among them, and the API's timings equal to the spans. A warm reset reaches the page request in 205, 217 and 456 ms p50 on deskboxd's clock, 181, 181 and 314 ms of it keystrokes; an A/B on gVisor shows no measurable cost from tracing. demo passes 12/12 and verify 19/19 on runc, crun and gVisor (`results/`). |
 | Escape probe suite: **built** (#15) | ptrace, mount, keyctl, raw sockets, io_uring, /proc/sys writes and more, run per runtime, results stored. Built: `deskbox verify --probes` runs 23 probes in a live sandbox, each with the errnos that count as its refusal; an escape, an unexpected errno or a probe that could not run fails the run. In the VM all 23 were refused on runc, crun and gVisor. The VM's kernel starts at Yama ptrace scope 0, under which a runc or crun sandbox could seize its own PID 1 (measured), so the VM now runs with scope 1; and keyctl is out of the seccomp profile (`DECISIONS.md` 21). With both, demo passes 10/10 and verify 19/19 on runc, crun and gVisor (`results/`). |
 | Bare-metal runs | Firecracker and gVisor's KVM platform on an x86 PC with KVM, compared with the nested-virt numbers. |

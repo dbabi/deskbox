@@ -13,13 +13,16 @@ Updated 2026-11-30.
 
 Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (12/12, the session recording among
 them) and isolation checks (19/19, the escape probes among them: all 23 refused as expected), with no sandbox process
-running as host root and no cgroup left behind. The latest run (N=20) is after the pool pacing (#2), with every
+running as host root and no cgroup left behind. The latest run (N=20) is after per-session tracing (#14), with every
 earlier change merged; the egress caps were on at their defaults and never refused anything, and no CPU cap was set.
-Numbers in `results/README.md`: warm-pool reset to first page request p50 234 ms (runc), 235 ms (crun), 350 ms
-(gVisor), and gVisor's p95 468 ms; without a pool 484, 450 and 2346 ms p50. v0's run gave 241, 236 and 477 ms warm,
-and a gVisor p95 of 7318 ms. gVisor's figures move the most with the Mac's load: with the same deskboxd and guest,
-#15's run gave 311 ms warm, and a run of #15's commit at a higher load 722 ms (`results/e2e-contended.txt`).
-An A/B on gVisor with the egress caps off and on shows no measurable cost from them (`results/README.md` reads it).
+Numbers in `results/README.md`: warm-pool reset to first page request p50 236 ms (runc), 243 ms (crun), 461 ms
+(gVisor), and gVisor's p95 783 ms; without a pool 535, 527 and 2737 ms p50. #2's run gave 234, 235 and 350 ms warm
+and a gVisor p95 of 468 ms, and v0's 241, 236 and 477 ms warm and a gVisor p95 of 7318 ms. gVisor's figures move the
+most with the Mac's load: with the same deskboxd and guest, #15's run gave 311 ms warm, and a run of #15's commit at a
+higher load 722 ms (`results/e2e-contended.txt`). This run's load was 24-34, against 18-28 in #2's; deskboxd from
+main and from #14, alternated at a load of 15-20, gave gVisor warm resets of 332 and 343 ms (means, permutation
+p=0.72), so tracing costs nothing measurable. An A/B on gVisor with the egress caps off and on shows no measurable
+cost from them either (`results/README.md` reads both).
 Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
 of VM memory each.
 
@@ -81,14 +84,26 @@ of VM memory each.
   GIF's clock and its duration. Both are bounded, since the guest is untrusted. The rate holds only between actions: a
   screenshot waits behind any action in flight, and the demo fails on a gap over 4 intervals. In the VM the recording
   held 4.02-4.16 fps with no gap over 409 ms on runc, crun and gVisor (`results/<runtime>/demo/`, `DECISIONS.md` 22).
+- Per-session traces: `GET /v1/sessions/{id}/trace` gives a timeline per create and reset, on deskboxd's clock: the
+  call, the claim, the sandbox's boot (prepare, runtime start, guest hello), X ready and the browser window as the
+  guest reported them, navigate, and the stand-in's first page request. A warm sandbox's boot has negative offsets: it
+  happened in the pool. The guest's times are dropped, not clamped, if they don't fit between the runtime start and
+  the hello. A session keeps its last 32 generations, and a reset whose navigate failed is one too, with its error.
+  `deskbox bench --trace` saves every run's trace, and `hack/trace-svg.py` draws the median one as an SVG timeline.
+  In the VM all 240 traced creates and resets on runc, crun and gVisor had every span, the guest's two among them, and
+  the API's timings equal to the spans. On deskboxd's clock a warm reset reaches the page request in 205 ms on runc,
+  181 of them keystrokes; under gVisor in 456 ms, of which the keystrokes take 314 and the browser's request comes
+  163 ms after the last key. A cold gVisor boot is 2.2 s of guest, 2.0 s of it chromium's start
+  (`results/<runtime>/trace-pool{1,0}.{json,svg}`, `results/trace-check.txt`, `DECISIONS.md` 24).
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
   runs each for 30 s on every pull request and weekly (`.github/workflows/fuzz.yml`).
 
 ## Next
 
-0. Navigate without the keyboard: most of the warm reset time is keystroke navigation (DECISIONS.md 11): 177 ms of
-   runc's 234, and 244 of gVisor's 350, at p50.
+0. Navigate without the keyboard: most of the warm reset time is keystroke navigation (DECISIONS.md 11). The traces
+   put it at 181 ms of runc's 205 to the page request, at p50 on deskboxd's clock, and 314 of gVisor's 456, where the
+   browser's request then comes 163 ms after the last key.
 1. Firecracker backend. Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed). Plan: the same
    guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
    on), boot once, snapshot after the browser is up, restore per session. Expected win: reset as a memory-snapshot
@@ -125,6 +140,10 @@ of VM memory each.
     meanwhile. At a reset the old sandbox's teardown still runs at normal weight beside the new page. The bench waits
     for a warm pool before every claim, so it can't show how the pool keeps up with claims closer together than the
     delay; only `TestSteadyClaimsDoNotStarveRefill` covers that.
+11. Tracing follow-ups (#14). When navigate fails after a reset's swap, `Reset` returns before it schedules the old
+    sandbox's destroy, so the old sandbox and its slot leak (seen in #14's review, not changed there). A trace read
+    while a reset runs has no generation for it yet: it is recorded when the call returns. `first_page_request` needs
+    the stand-in and a credential for it in the session's spec; other sessions' traces have none.
 
 ## Found and fixed during v0
 
@@ -200,7 +219,8 @@ of VM memory each.
   under all three runtimes (`results/pool-weights.txt`).
 - `hack/e2e.sh` ran `host-uids.sh` right after verify, when only the pool's sandbox was left to read, and relied on
   the refill being up already. Under runsc's 2 s delay it was not ("processes in sandbox cgroups: 0"), and the first
-  N=20 pass failed. `hack/e2e.sh` now waits for a warm sandbox first (`results/e2e.txt`'s header).
+  N=20 pass failed. `hack/e2e.sh` now waits for a warm sandbox first (`git show 1460e23:results/e2e.txt`, its
+  header).
 
 ## Blocked
 
