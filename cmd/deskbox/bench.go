@@ -69,7 +69,7 @@ func bench(ctx context.Context, c *client.Client, out string, n int, label strin
 	pooled := c.WaitWarm(ctx, 1, 15*time.Second) == nil
 	var create, createPage, shot, reset, resetPage, claim, nav []float64
 	var traces []session.Trace
-	warm := map[string]int{}
+	warm, devtools := map[string]int{}, map[string]int{}
 	waitPage := func(id string, after int, t0 time.Time) (float64, error) {
 		var rec standin.Record
 		if !poll(30*time.Second, func() bool { rec, _ = c.Standin(ctx, id); return rec.FirstVisits > after }) {
@@ -89,6 +89,7 @@ func bench(ctx context.Context, c *client.Client, out string, n int, label strin
 		}
 		create = append(create, cr.Timing.TotalMS)
 		warm[fmt.Sprintf("create_warm_%v", cr.Timing.Warm)]++
+		devtools[fmt.Sprintf("create_devtools_%v", cr.Timing.DevTools)]++
 		p, err := waitPage(cr.Session.ID, 0, t0)
 		if err != nil {
 			return err
@@ -111,6 +112,7 @@ func bench(ctx context.Context, c *client.Client, out string, n int, label strin
 		claim = append(claim, rs.Timing.ClaimMS)
 		nav = append(nav, rs.Timing.NavigateMS)
 		warm[fmt.Sprintf("reset_warm_%v", rs.Timing.Warm)]++
+		devtools[fmt.Sprintf("reset_devtools_%v", rs.Timing.DevTools)]++
 		p, err = waitPage(cr.Session.ID, 1, t0)
 		if err != nil {
 			return err
@@ -131,6 +133,7 @@ func bench(ctx context.Context, c *client.Client, out string, n int, label strin
 		"label":                  label,
 		"when":                   when,
 		"warm_counts":            warm,
+		"devtools_counts":        devtools, // false: navigate typed the URL, so its timings are the keyboard's
 		"create_api":             summarize(create),
 		"create_to_page_request": summarize(createPage),
 		"screenshot":             summarize(shot),

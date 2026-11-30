@@ -45,10 +45,11 @@ func sorted(g Generation) bool {
 func TestGuestMarks(t *testing.T) {
 	rt := time.Now()
 	hello := rt.Add(150 * time.Millisecond)
-	got := guestMarks(proto.Hello{XReadyMS: 30, BrowserMS: 100}, rt, hello)
+	got := guestMarks(proto.Hello{XReadyMS: 30, BrowserMS: 100, HelloMS: 120}, rt, hello)
 	want := []mark{
-		{SpanXReady, SourceGuest, hello.Add(-100 * time.Millisecond), hello.Add(-70 * time.Millisecond)},
-		{SpanBrowser, SourceGuest, hello.Add(-70 * time.Millisecond), hello},
+		{SpanXReady, SourceGuest, hello.Add(-120 * time.Millisecond), hello.Add(-90 * time.Millisecond)},
+		{SpanBrowser, SourceGuest, hello.Add(-90 * time.Millisecond), hello.Add(-20 * time.Millisecond)},
+		{SpanDevTools, SourceGuest, hello.Add(-20 * time.Millisecond), hello},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)
@@ -59,16 +60,19 @@ func TestGuestMarks(t *testing.T) {
 			t.Errorf("mark %d: got %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if len(guestMarks(proto.Hello{XReadyMS: 150, BrowserMS: 150}, rt, hello)) != 2 {
+	if len(guestMarks(proto.Hello{XReadyMS: 150, BrowserMS: 150, HelloMS: 150}, rt, hello)) != 3 {
 		t.Error("a guest that took the whole window was dropped")
 	}
 	for _, h := range []proto.Hello{
-		{XReadyMS: -1, BrowserMS: 100},
-		{XReadyMS: 0, BrowserMS: -5},
-		{XReadyMS: 120, BrowserMS: 100},          // X ready after the browser window
-		{XReadyMS: 30, BrowserMS: 151},           // started before the runtime was asked to start it
-		{XReadyMS: 0, BrowserMS: math.MaxInt64},  // would overflow a Duration
-		{XReadyMS: math.MaxInt64, BrowserMS: -1}, // and the other way round
+		{XReadyMS: -1, BrowserMS: 100, HelloMS: 100},
+		{XReadyMS: 0, BrowserMS: -5, HelloMS: 100},
+		{XReadyMS: 120, BrowserMS: 100, HelloMS: 130},         // X ready after the browser window
+		{XReadyMS: 30, BrowserMS: 100, HelloMS: 90},           // the hello before the browser window
+		{XReadyMS: 30, BrowserMS: 100},                        // no hello time: an older guest's hello
+		{XReadyMS: 30, BrowserMS: 100, HelloMS: 151},          // started before the runtime was asked to start it
+		{XReadyMS: 0, BrowserMS: 0, HelloMS: math.MaxInt64},   // would overflow a Duration
+		{XReadyMS: math.MaxInt64, BrowserMS: -1, HelloMS: -1}, // and the other way round
+		{XReadyMS: 0, BrowserMS: math.MaxInt64, HelloMS: 100}, // a window after the hello
 	} {
 		if m := guestMarks(h, rt, hello); m != nil {
 			t.Errorf("%+v: kept %+v", h, m)
@@ -96,13 +100,13 @@ func TestTraceColdCreate(t *testing.T) {
 	}
 	sp := byName(t, g)
 	for _, n := range []string{SpanCreate, SpanClaim, SpanBoot, SpanPrepare, SpanRuntimeStart, SpanGuestHello, SpanXReady,
-		SpanBrowser, SpanNavigate} {
+		SpanBrowser, SpanDevTools, SpanNavigate} {
 		got, ok := sp[n]
 		if !ok {
 			t.Fatalf("no %s span in %+v", n, g.Spans)
 		}
 		want := SourceHost
-		if n == SpanXReady || n == SpanBrowser {
+		if n == SpanXReady || n == SpanBrowser || n == SpanDevTools {
 			want = SourceGuest
 		}
 		if got.Source != want || got.StartMS < 0 || got.DurationMS < 0 {
@@ -115,7 +119,8 @@ func TestTraceColdCreate(t *testing.T) {
 		t.Errorf("spans %+v, timing %+v", sp, tm)
 	}
 	for _, c := range [][2]string{{SpanClaim, SpanCreate}, {SpanBoot, SpanClaim}, {SpanRuntimeStart, SpanBoot},
-		{SpanGuestHello, SpanBoot}, {SpanXReady, SpanBoot}, {SpanBrowser, SpanBoot}, {SpanNavigate, SpanCreate}} {
+		{SpanGuestHello, SpanBoot}, {SpanXReady, SpanBoot}, {SpanBrowser, SpanBoot}, {SpanDevTools, SpanBoot},
+		{SpanNavigate, SpanCreate}} {
 		if !inside(sp[c[0]], sp[c[1]]) {
 			t.Errorf("%s %+v is not inside %s %+v", c[0], sp[c[0]], c[1], sp[c[1]])
 		}
@@ -123,7 +128,8 @@ func TestTraceColdCreate(t *testing.T) {
 	// The host's steps cover the boot end to end, and the guest's end with it.
 	if sp[SpanPrepare].StartMS != sp[SpanBoot].StartMS || !near(end(sp[SpanPrepare]), sp[SpanRuntimeStart].StartMS) ||
 		!near(sp[SpanGuestHello].StartMS, end(sp[SpanRuntimeStart])) || !near(end(sp[SpanGuestHello]), end(sp[SpanBoot])) ||
-		!near(end(sp[SpanXReady]), sp[SpanBrowser].StartMS) || !near(end(sp[SpanBrowser]), end(sp[SpanBoot])) {
+		!near(end(sp[SpanXReady]), sp[SpanBrowser].StartMS) || !near(end(sp[SpanBrowser]), sp[SpanDevTools].StartMS) ||
+		!near(end(sp[SpanDevTools]), end(sp[SpanBoot])) {
 		t.Errorf("boot steps don't line up: %+v", sp)
 	}
 	if sp[SpanXReady].StartMS < sp[SpanRuntimeStart].StartMS-eps || sp[SpanNavigate].StartMS < end(sp[SpanClaim])-eps {

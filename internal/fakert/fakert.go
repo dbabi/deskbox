@@ -77,7 +77,7 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 	f.Mu.Unlock()
 	go func() {
 		up := time.Since(started).Milliseconds()
-		proto.WriteMsg(c, proto.Hello{Width: 1280, Height: 800, XReadyMS: up / 2, BrowserMS: up})
+		proto.WriteMsg(c, proto.Hello{Width: 1280, Height: 800, XReadyMS: up / 3, BrowserMS: up / 2, HelloMS: up})
 		for {
 			var req proto.Request
 			if err := proto.ReadMsg(c, &req, 1<<20); err != nil {
@@ -100,6 +100,7 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 				f.Navs[id] = append(f.Navs[id], req.Action.URL)
 				browse := f.Browse
 				f.Mu.Unlock()
+				resp.DevTools = true // as deskbox-guest answers when the browser took the URL over DevTools
 				if browse {
 					fetch(sock, req.Action.URL) // a page that fails to load doesn't fail the navigation
 				}

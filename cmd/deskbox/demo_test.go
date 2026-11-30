@@ -125,7 +125,7 @@ func TestDemoRecord(t *testing.T) {
 			t.Fatalf("want the browser checks to fail, got %v", err)
 		}
 		pass, rate, st := recorded(t, out)
-		if !pass || !rate || st.Error != "" || st.Frames < 2 || st.Steps != 12 || st.Truncated || st.StepsCut != 0 {
+		if !pass || !rate || st.Error != "" || st.Frames < 2 || st.Steps != 14 || st.Truncated || st.StepsCut != 0 {
 			t.Fatalf("recording checks: pass %v, rate %v, %+v", pass, rate, st)
 		}
 		// The trace is the demo's own actions in order; the recorder's screenshots stay out of it.
@@ -141,8 +141,8 @@ func TestDemoRecord(t *testing.T) {
 			}
 			acts = append(acts, s.Action.Action)
 		}
-		want := "screenshot mouse_move left_click type cursor_position screenshot key screenshot navigate screenshot " +
-			"reset screenshot"
+		want := "screenshot type mouse_move left_click key type cursor_position screenshot key screenshot navigate " +
+			"screenshot reset screenshot"
 		if got := strings.Join(acts, " "); got != want {
 			t.Fatalf("trace:\n%s\nwant:\n%s", got, want)
 		}

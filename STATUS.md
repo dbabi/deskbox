@@ -11,18 +11,18 @@ Updated 2026-11-30.
 | Reset returns the session to a clean state | `verify.json` (marker files gone, credential rotated), `demo.json` (cookie jar empty after reset) |
 | `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
 
-Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (12/12, the session recording among
-them) and isolation checks (19/19, the escape probes among them: all 23 refused as expected), with no sandbox process
-running as host root and no cgroup left behind. The latest run (N=20) is after per-session tracing (#14), with every
-earlier change merged; the egress caps were on at their defaults and never refused anything, and no CPU cap was set.
-Numbers in `results/README.md`: warm-pool reset to first page request p50 236 ms (runc), 243 ms (crun), 461 ms
-(gVisor), and gVisor's p95 783 ms; without a pool 535, 527 and 2737 ms p50. #2's run gave 234, 235 and 350 ms warm
-and a gVisor p95 of 468 ms, and v0's 241, 236 and 477 ms warm and a gVisor p95 of 7318 ms. gVisor's figures move the
-most with the Mac's load: with the same deskboxd and guest, #15's run gave 311 ms warm, and a run of #15's commit at a
-higher load 722 ms (`results/e2e-contended.txt`). This run's load was 24-34, against 18-28 in #2's; deskboxd from
-main and from #14, alternated at a load of 15-20, gave gVisor warm resets of 332 and 343 ms (means, permutation
-p=0.72), so tracing costs nothing measurable. An A/B on gVisor with the egress caps off and on shows no measurable
-cost from them either (`results/README.md` reads both).
+Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (15/15, the session recording and
+the DevTools path among them) and isolation checks (19/19, the escape probes among them: all 23 refused as expected),
+with no sandbox process running as host root and no cgroup left behind. The latest run (N=20) is after navigation over
+DevTools (#1), with every earlier change merged; the egress caps were on at their defaults and never refused anything,
+and no CPU cap was set. Numbers in `results/README.md`: warm-pool reset to first page request p50 23 ms (runc), 22 ms
+(crun), 198 ms (gVisor), and gVisor's p95 435 ms; without a pool 207, 299 and 2249 ms p50. #14's run, which typed
+URLs, gave 236, 243 and 461 ms warm and a gVisor p95 of 783 ms; #2's 234, 235 and 350 ms and 468 ms; v0's 241, 236
+and 477 ms and 7318 ms. gVisor's figures move the most with the Mac's load: with the same deskboxd and guest, #15's
+run gave 311 ms warm, and a run of #15's commit at a higher load 722 ms (`results/e2e-contended.txt`). This run's load
+was 12-24, against 24-34 in #14's, so its faster cold boots are not claimed for #1. #14's A/B shows tracing costs
+nothing measurable, and an A/B on gVisor with the egress caps off and on shows no measurable cost from them either
+(`results/README.md` reads both).
 Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
 of VM memory each.
 
@@ -48,6 +48,13 @@ of VM memory each.
   group only as a supplementary one were served; a uid outside the group failed at connect(2), and with the socket
   chmod 0666 by hand it got 403 and one log line per request, `OPTIONS *` included (`results/api-socket.txt`).
 - Reset swaps in a warm sandbox and revokes the old credential.
+- Navigation over chromium's DevTools pipe (`--remote-debugging-pipe`: two anonymous pipes on its fds 3 and 4, no TCP
+  port). `navigate` sends an http or https URL with `Page.navigate` to the browser's one tab and returns when the
+  page's response starts, at most 2 s; anything else, a browser with several tabs, and any DevTools failure are typed
+  as before. The browser starts on `data:,`, so after create and reset the page, not the address bar, has the
+  keyboard. In the VM every create and reset went over DevTools on runc, crun and gVisor, and a warm reset reaches the
+  page request in 23, 22 and 198 ms p50 (typed, in #14's run: 236, 243 and 461). In a live session only the guest and
+  chromium's browser process held the pipe (`results/devtools-path.txt`, `DECISIONS.md` 25).
 - Warm-pool pacing: a refill boots `--refill-delay` after the latest claim began (default 2 s under runsc, 0 under
   runc and crun), at `cpu.weight` 1, and the claim raises the sandbox to 100; one whose weight can't be raised is
   dropped, never handed out. A sandbox booted for a waiting session keeps the kernel's default of 100. In the VM,
@@ -85,25 +92,30 @@ of VM memory each.
   screenshot waits behind any action in flight, and the demo fails on a gap over 4 intervals. In the VM the recording
   held 4.02-4.16 fps with no gap over 409 ms on runc, crun and gVisor (`results/<runtime>/demo/`, `DECISIONS.md` 22).
 - Per-session traces: `GET /v1/sessions/{id}/trace` gives a timeline per create and reset, on deskboxd's clock: the
-  call, the claim, the sandbox's boot (prepare, runtime start, guest hello), X ready and the browser window as the
-  guest reported them, navigate, and the stand-in's first page request. A warm sandbox's boot has negative offsets: it
-  happened in the pool. The guest's times are dropped, not clamped, if they don't fit between the runtime start and
-  the hello. A session keeps its last 32 generations, and a reset whose navigate failed is one too, with its error.
-  `deskbox bench --trace` saves every run's trace, and `hack/trace-svg.py` draws the median one as an SVG timeline.
-  In the VM all 240 traced creates and resets on runc, crun and gVisor had every span, the guest's two among them, and
-  the API's timings equal to the spans. On deskboxd's clock a warm reset reaches the page request in 205 ms on runc,
-  181 of them keystrokes; under gVisor in 456 ms, of which the keystrokes take 314 and the browser's request comes
-  163 ms after the last key. A cold gVisor boot is 2.2 s of guest, 2.0 s of it chromium's start
-  (`results/<runtime>/trace-pool{1,0}.{json,svg}`, `results/trace-check.txt`, `DECISIONS.md` 24).
+  call, the claim, the sandbox's boot (prepare, runtime start, guest hello), X ready, the browser window and the
+  DevTools attach as the guest reported them, navigate, and the stand-in's first page request. A warm sandbox's boot
+  has negative offsets: it happened in the pool. The guest's times are dropped, not clamped, if they are out of order
+  or don't fit between the runtime start and the hello. A session keeps its last 32 generations, and a reset whose
+  navigate failed is one too, with its error. `deskbox bench --trace` saves every run's trace, and
+  `hack/trace-svg.py` draws the median one as an SVG timeline. In the VM all 240 traced creates and resets on runc,
+  crun and gVisor had every span, the guest's three among them, and the API's timings equal to the spans. On
+  deskboxd's clock a warm reset reaches the page request in 17 ms on runc, 3 ms before the call returns; under gVisor
+  in 115 ms, and the browser answers `Page.navigate` 69 ms after that. A cold gVisor boot is 1.9 s of guest: 1.5 s of
+  chromium's start and 195 ms of DevTools attach (`results/<runtime>/trace-pool{1,0}.{json,svg}`,
+  `results/trace-check.txt`, `DECISIONS.md` 24).
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
   runs each for 30 s on every pull request and weekly (`.github/workflows/fuzz.yml`).
 
 ## Next
 
-0. Navigate without the keyboard: most of the warm reset time is keystroke navigation (DECISIONS.md 11). The traces
-   put it at 181 ms of runc's 205 to the page request, at p50 on deskboxd's clock, and 314 of gVisor's 456, where the
-   browser's request then comes 163 ms after the last key.
+0. Navigate without the keyboard: done (#1, `DECISIONS.md` 25). A warm reset reaches the page request in 17 ms on runc
+   at p50 on deskboxd's clock, against 205 typed in #14's run. Left: gVisor, where it takes 115 ms (456 typed) and
+   navigate 195, since the browser answers `Page.navigate` 69 ms after the stand-in has the request. Each navigate the
+   bench times is a freshly started chromium's first (it claims the pool about 20 ms after the hello); in one live
+   session a reset 1 s after the refill navigated in 22 ms. Measure a fresh gVisor chromium's first navigates against
+   later ones. Also from #1: a DevTools navigate leaves the keyboard focus where it was, so after an agent clicks the
+   address bar and calls navigate, keys still go to the address bar (the keyboard path moved focus to the page).
 1. Firecracker backend. Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed). Plan: the same
    guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
    on), boot once, snapshot after the browser is up, restore per session. Expected win: reset as a memory-snapshot
@@ -221,6 +233,13 @@ of VM memory each.
   the refill being up already. Under runsc's 2 s delay it was not ("processes in sandbox cgroups: 0"), and the first
   N=20 pass failed. `hack/e2e.sh` now waits for a warm sandbox first (`git show 1460e23:results/e2e.txt`, its
   header).
+
+## Found and fixed during DevTools navigation (#1)
+
+- The guest attaches to the browser before it sends its hello, but the trace counted back from the hello as if it had
+  left when the window mapped, so the guest's spans sat the attach's length too late: 13-40 ms under runc and crun and
+  about 127 ms under gVisor in the VM's first look, 12-29 and 183-205 ms p50 in the N=20 run. The hello now says when
+  it was sent, and the attach is a span of its own (`results/trace-check.txt`).
 
 ## Blocked
 

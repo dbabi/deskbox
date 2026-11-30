@@ -61,14 +61,16 @@ type Config struct {
 	Logf        func(format string, a ...any)
 }
 
-// Timing is how long a lifecycle step took, in milliseconds. Warm says the sandbox came from the pool.
+// Timing is how long a lifecycle step took, in milliseconds. Warm says the sandbox came from the pool. DevTools says
+// the guest reported opening the session's URL over the browser's DevTools pipe rather than the keyboard.
 type Timing struct {
 	TotalMS    float64 `json:"total_ms"`
 	Warm       bool    `json:"warm"`
 	ClaimMS    float64 `json:"claim_ms"`              // getting a ready sandbox: pool take, or a full boot
 	NavigateMS float64 `json:"navigate_ms,omitempty"` // sending the browser to the session's URL
-	BootMS     float64 `json:"boot_ms,omitempty"`     // sandbox start to guest hello (cold only)
-	BrowserMS  int64   `json:"browser_ms,omitempty"`  // guest's own start to browser window (cold only)
+	DevTools   bool    `json:"devtools,omitempty"`
+	BootMS     float64 `json:"boot_ms,omitempty"`    // sandbox start to guest hello (cold only)
+	BrowserMS  int64   `json:"browser_ms,omitempty"` // guest's own start to browser window (cold only)
 }
 
 // CredSpec asks for a per-session credential added to plain-HTTP requests for Host.
@@ -597,7 +599,7 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Session, Timing, erro
 	}
 	gen := m.attach(s, sb, token)
 	t1 := time.Now()
-	if err := m.open(ctx, s); err != nil {
+	if tm.DevTools, err = m.open(ctx, s); err != nil {
 		m.Delete(s.ID)
 		return nil, Timing{}, err
 	}
@@ -623,13 +625,13 @@ func (m *Manager) attach(s *Session, sb *sandbox, token string) int {
 	return gen
 }
 
-// open sends the browser to the session's start page.
-func (m *Manager) open(ctx context.Context, s *Session) error {
+// open sends the browser to the session's start page, and says whether the guest reported doing it over DevTools.
+func (m *Manager) open(ctx context.Context, s *Session) (devtools bool, err error) {
 	if s.Spec.URL == "" {
-		return nil
+		return false, nil
 	}
-	_, err := m.Act(ctx, s.ID, proto.Action{Action: "navigate", URL: s.Spec.URL})
-	return err
+	resp, err := m.Act(ctx, s.ID, proto.Action{Action: "navigate", URL: s.Spec.URL})
+	return resp.DevTools, err
 }
 
 func (m *Manager) get(id string) (*Session, error) {
@@ -745,7 +747,7 @@ func (m *Manager) Reset(ctx context.Context, id string) (Timing, error) {
 	s.policy.Store(pol)
 	gen := m.attach(s, sb, token)
 	t1 := time.Now()
-	err = m.open(ctx, s)
+	tm.DevTools, err = m.open(ctx, s)
 	t2 := time.Now()
 	// Recorded even if navigate failed: sb is the session's now, and the trace credits page requests by generation.
 	s.record(SpanReset, gen, sb, tm.Warm, t0, t1, t2, err)

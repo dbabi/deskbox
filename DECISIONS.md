@@ -73,8 +73,8 @@ spare keycode when the keymap lacks them. No xdotool, no shelling out per action
 `POST /v1/sessions/{id}/actions` takes the tool's own input: `action` (screenshot, left_click, type, key, scroll,
 left_click_drag, mouse_move, double/triple/right/middle click, left_mouse_down/up, hold_key, cursor_position, wait),
 `coordinate`, `start_coordinate`, `text`, `scroll_direction`, `scroll_amount`, `duration`. An agent loop can pass the
-model's tool_use input straight through. `navigate` is a deskbox extra (ctrl+L, type, Return). Screen is 1280x800, the
-size the computer-use docs recommend.
+model's tool_use input straight through. `navigate` is a deskbox extra: an http or https URL goes over the browser's
+DevTools pipe, anything else is ctrl+L, type, Return (25). Screen is 1280x800, the size the computer-use docs recommend.
 
 ## 8. Warm pool; reset claims a warm sandbox
 
@@ -104,7 +104,8 @@ Unix socket to the callers the kernel names as allowed (18).
 A 20 ms pause with no per-key delay saved about 150 ms per navigation on runc, but under gVisor chromium dropped the
 first keys ("http:" lost, `results/runsc/demo` on the first run). Correct beats fast: the pause is back to 100 ms,
 and the timings report navigation separately from the sandbox swap so the cost is visible. The real fix is not to
-navigate by keyboard at all (a guest-side control channel to the browser); listed in STATUS.md.
+navigate by keyboard at all: since 25 the guest opens http and https URLs over chromium's DevTools pipe, and the
+keyboard path, with these delays, is the fallback.
 
 ## 12. deskboxd removes sandbox cgroups itself, after they empty
 
@@ -427,8 +428,10 @@ Every create and reset records its steps as spans, served by `GET /v1/sessions/{
 the claim, the sandbox's boot (prepare, runtime start, waiting for the guest's hello) and navigate. Offsets are from
 the call, so a warm sandbox's boot is negative: it happened in the pool. The guest reports X-ready and browser-window
 as durations from its own start, and sends the hello as soon as the window maps. deskboxd places them by counting
-back from the hello's arrival. The guest is untrusted, so times that don't fit between the runtime start and the hello
-are dropped, not clamped. The first page request is the stand-in's first visit for the session. It is timed before
+back from the hello's arrival. (Since 25 the hello waits for the guest's DevTools attach and says when it was sent;
+deskboxd counts back from that, and the attach is a guest span of its own, `devtools_attach`.) The guest is untrusted,
+so times that don't fit between the runtime start and the hello are dropped, not clamped. The first page request is
+the stand-in's first visit for the session. It is timed before
 the credential check and matched to the generation whose sandbox held the credential then. The API joins the two, so
 the session manager stays independent of the stand-in. A reset whose navigate fails is recorded too, with its error:
 its sandbox is already the session's, and a page request it makes must count for it. A session keeps its last 32
@@ -441,3 +444,62 @@ rule dropped none, and the API's `claim_ms`, `navigate_ms` and totals equal the 
 main and from this change, alternated under gVisor, gave warm resets to the page request of 332 and 343 ms (means of
 20 runs each, permutation p=0.72): tracing has no measurable cost (`results/trace-check.txt`,
 `results/runsc/trace-ab/`).
+
+## 25. Navigate over chromium's DevTools pipe, not the keyboard
+
+deskbox-guest starts chromium with `--remote-debugging-pipe`: chromium reads DevTools commands on fd 3 and writes
+answers on fd 4, as NUL-terminated JSON, and the guest holds the other ends of both pipes (`internal/cdp`). `navigate`
+finds the browser's one tab (`Target.getTargets`), attaches to it with a flat session (kept for later navigates) and
+sends `Page.navigate`. That removes the 100 ms omnibox pause and the per-key typing (11) from every navigate, which
+were most of a warm reset.
+
+Why it is safe:
+
+- No network address. The channel is two anonymous pipes between the guest and its own child, with no TCP port and no
+  socket path, so no page and nothing outside the sandbox can connect to it. A `--remote-debugging-port` would be
+  reachable by any page in the browser, because chromium does not send loopback through the proxy. Inside the sandbox,
+  any process of the session user can reach both pipes through `/proc/<pid>/fd`: a compromised renderer or an exec
+  probe could send the browser any DevTools command, or forge answers to the guest. That is acceptable because that
+  user already controls the browser and the guest, the host trusts neither, and the guest bounds and parses everything
+  it reads from the pipe.
+- No new reach. It controls only the browser the guest already drives through XTEST, inside the same sandbox. The host
+  side is unchanged: deskboxd still speaks only the framed protocol on ctl.sock, and a DevTools navigation goes
+  through the egress proxy like any other request. The guest sends only `Target.getTargets`, `Target.attachToTarget`
+  and `Page.navigate`; the host cannot pass DevTools commands through.
+- Chromium is untrusted: it renders untrusted pages with `--no-sandbox`, and other processes of the session user can
+  write to the pipe. So the guest caps each message at 4 MiB (larger ones are read to their NUL and dropped), parses
+  into fixed structs, and matches answers by id and session. It also puts a deadline on every call and write, enables
+  no DevTools domains (so there is no event stream), and clips browser text before it reaches the guest's log.
+
+The browser starts on `data:,`, not `about:blank`. Chromium focuses the address bar when it starts on about:blank, and
+a DevTools navigation leaves focus where it is, so an agent's first keys after create or reset would go to the address
+bar. Started on data:, the page has focus and keeps it across DevTools navigations, as it did after the keyboard
+path's Return.
+
+Fallback: some URLs are still typed:
+
+- anything but an absolute http or https URL, because the omnibox decides what a bare host or a search means;
+- any URL while the browser has several tabs, because only the keyboard knows which one has focus;
+- any URL when DevTools fails in any way.
+
+If the first exchange after the window maps fails, the sandbox types URLs for its whole life rather than wait at every
+navigate on a browser that never answers. `navigate` returns when the browser answers `Page.navigate` (the page's
+response has started) or after 2 s, whichever comes first. The guest's answer says which path each navigate took;
+create and reset report it as `timing.devtools`, and `deskbox demo` fails when either one typed the URL, so a pipe
+that does not work under some runtime cannot pass unnoticed.
+
+The guest makes that first exchange before it sends its hello, so a sandbox is warm only once it can navigate, and a
+claim never waits for the attach. The hello says when the guest sent it (`hello_ms`), and the trace (24) counts back
+from that. Counting back from the browser window, as before, would have put the guest's spans as late as the attach is
+long: 12-29 ms on runc and crun and 183-205 ms under gVisor (p50s). The attach is a guest span of its own,
+`devtools_attach`, from the browser window to the hello, and the guest's three times must come in order (X ready,
+window, hello) or are all dropped.
+
+In the VM, with N=20 per runtime, every create and reset on runc, crun and gVisor went over DevTools
+(`devtools_counts`), and demo passes 15/15 and verify 19/19 on all three. A warm reset reaches the page request in 23,
+22 and 198 ms p50 by the bench, against 236, 243 and 461 ms typed in #14's run; on deskboxd's clock in 17, 15 and 115
+ms, before the call returns, since `Page.navigate` answers once the response starts. Navigate itself is 21, 19 and 195
+ms p50 (typed: 181, 181 and 314). In a live session on each runtime only the guest and chromium's browser process held
+the pipe: `/usr/bin/chromium`, Debian's shell wrapper, execs the real binary with fds 3 and 4 intact
+(`results/devtools-path.txt`). The Mac's load was lower than in #14's run (12-24 against 24-34), so the faster cold
+boots are not claimed for this change; a warm reset is almost all navigate, which is what changed.
