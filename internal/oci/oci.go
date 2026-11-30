@@ -21,8 +21,10 @@ type Options struct {
 	CgroupsPath string
 	MemoryBytes int64
 	Pids        int64
-	CPUWeight   uint64
-	Seccomp     *seccomp.Seccomp
+	// CPUShares is the spec's cpu.shares, in cgroup v1 units: on v2 the runtime converts it to cpu.weight. 0 sets
+	// none, and the cgroup keeps the kernel's default weight.
+	CPUShares uint64
+	Seccomp   *seccomp.Seccomp
 }
 
 // Guest paths and ids inside the sandbox.
@@ -73,6 +75,13 @@ func Spec(o Options) ([]byte, error) {
 		{SockMount, "none", o.SockDir, []string{"bind", "nosuid", "nodev", "noexec"}},
 		{GuestPath, "none", o.GuestBin, []string{"bind", "ro", "nosuid", "nodev"}},
 	}
+	resources := map[string]any{
+		"memory": map[string]any{"limit": o.MemoryBytes, "swap": o.MemoryBytes},
+		"pids":   map[string]any{"limit": o.Pids},
+	}
+	if o.CPUShares > 0 {
+		resources["cpu"] = map[string]any{"shares": o.CPUShares}
+	}
 	spec := map[string]any{
 		"ociVersion": "1.0.2",
 		"process": map[string]any{
@@ -95,12 +104,8 @@ func Spec(o Options) ([]byte, error) {
 				{"type": "mount"}, {"type": "user"}, {"type": "cgroup"},
 			},
 			"cgroupsPath": o.CgroupsPath,
-			"resources": map[string]any{
-				"memory": map[string]any{"limit": o.MemoryBytes, "swap": o.MemoryBytes},
-				"pids":   map[string]any{"limit": o.Pids},
-				"cpu":    map[string]any{"shares": o.CPUWeight},
-			},
-			"seccomp": o.Seccomp,
+			"resources":   resources,
+			"seccomp":     o.Seccomp,
 			"maskedPaths": []string{"/proc/acpi", "/proc/asound", "/proc/kcore", "/proc/keys", "/proc/latency_stats",
 				"/proc/timer_list", "/proc/timer_stats", "/proc/sched_debug", "/sys/firmware", "/proc/scsi", "/sys/kernel"},
 			"readonlyPaths": []string{"/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"},

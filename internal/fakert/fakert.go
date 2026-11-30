@@ -4,6 +4,7 @@ package fakert
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +29,9 @@ type Runtime struct {
 	Killed   []string
 	Navs     map[string][]string // sandbox id -> URLs navigated to
 	FailNext bool
+	// CgroupRoot, if set before the first Start, gets a stand-in cgroup dir per sandbox, made at Start and removed at
+	// Kill, holding the cpu.weight a real runtime would set from the bundle.
+	CgroupRoot string
 }
 
 // New returns a fake runtime.
@@ -47,8 +52,14 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 	sock := filepath.Join(filepath.Dir(bundle), "sock")
 	f.dirs[id] = sock
 	f.Mu.Unlock()
-	if _, err := os.Stat(filepath.Join(bundle, "config.json")); err != nil {
+	spec, err := os.ReadFile(filepath.Join(bundle, "config.json"))
+	if err != nil {
 		return err
+	}
+	if f.CgroupRoot != "" {
+		if err := f.cgroup(id, spec); err != nil {
+			return err
+		}
 	}
 	c, err := net.Dial("unix", filepath.Join(sock, "ctl.sock"))
 	if err != nil {
@@ -81,6 +92,38 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 	return nil
 }
 
+// cgroup makes sandbox id's cgroup dir with the cpu.weight runc 1.1, crun 1.21 and runsc derive from the spec's
+// cpu.shares on cgroup v2, or the kernel's default of 100 when the spec sets none.
+func (f *Runtime) cgroup(id string, spec []byte) error {
+	var s struct {
+		Linux struct {
+			Resources struct {
+				CPU *struct {
+					Shares uint64 `json:"shares"`
+				} `json:"cpu"`
+			} `json:"resources"`
+		} `json:"linux"`
+	}
+	if err := json.Unmarshal(spec, &s); err != nil {
+		return err
+	}
+	weight := uint64(100)
+	if c := s.Linux.Resources.CPU; c != nil && c.Shares != 0 {
+		weight = 1 + (c.Shares-2)*9999/262142
+	}
+	dir := filepath.Join(f.CgroupRoot, id)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "cpu.weight"), []byte(strconv.FormatUint(weight, 10)+"\n"), 0o644)
+}
+
+// Weight is sandbox id's cpu.weight under CgroupRoot, or "" if it has none.
+func (f *Runtime) Weight(id string) string {
+	b, _ := os.ReadFile(filepath.Join(f.CgroupRoot, id, "cpu.weight"))
+	return strings.TrimSpace(string(b))
+}
+
 func (f *Runtime) Kill(id string) error {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
@@ -89,6 +132,9 @@ func (f *Runtime) Kill(id string) error {
 		delete(f.Conns, id)
 	}
 	f.Killed = append(f.Killed, id)
+	if f.CgroupRoot != "" {
+		os.RemoveAll(filepath.Join(f.CgroupRoot, id))
+	}
 	return nil
 }
 

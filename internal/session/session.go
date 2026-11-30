@@ -2,7 +2,8 @@
 // event log; underneath it is one sandbox (an OCI container with Xvfb, a browser and deskbox-guest). Sandboxes start
 // from one read-only rootfs with fresh tmpfs, so every new sandbox is clean. A warm pool keeps sandboxes booted with
 // no session and a deny-all policy; creating or resetting a session claims one, so neither waits for a browser to
-// start. Reset throws the old sandbox away and revokes the old credential.
+// start. The pool refills behind the sessions: it waits RefillDelay after a claim, and boots at the lowest CPU weight,
+// which the claim raises. Reset throws the old sandbox away and revokes the old credential.
 package session
 
 import (
@@ -50,7 +51,8 @@ type Config struct {
 	Static      map[string]string // stand-in hosts: name -> loopback addr
 	AllowExec   bool              // tests only: run commands in a sandbox
 	ReadyWait   time.Duration     // how long a sandbox may take to say hello
-	CgroupRoot  string            // host dir of sandbox cgroups ("" skips removal); runtimes don't all remove them
+	CgroupRoot  string            // host dir of sandbox cgroups, for removal and pool CPU weights ("" skips both)
+	RefillDelay time.Duration     // after a claim, how long the pool waits to boot a replacement (0: no wait)
 	Logf        func(format string, a ...any)
 }
 
@@ -127,6 +129,7 @@ type sandbox struct {
 	owner   atomic.Pointer[Session]
 	dead    atomic.Bool
 	started time.Time
+	lowCPU  bool // booted at the pool's CPU weight; a claim must raise it
 }
 
 // Manager owns every session and the warm pool.
@@ -135,15 +138,16 @@ type Manager struct {
 	sc   *seccomp.Seccomp
 	deny *egress.Policy
 
-	mu       sync.Mutex
-	sessions map[string]*Session
-	tokens   map[string]string // live credential -> session id
-	slots    []bool
-	pool     chan *sandbox
-	closed   bool
-	wg       sync.WaitGroup
-	stop     chan struct{}
-	refill   chan struct{}
+	mu        sync.Mutex
+	sessions  map[string]*Session
+	tokens    map[string]string // live credential -> session id
+	slots     []bool
+	lastClaim time.Time // when a session last got a sandbox; refills wait RefillDelay from here
+	pool      chan *sandbox
+	closed    bool
+	wg        sync.WaitGroup
+	stop      chan struct{}
+	refill    chan struct{}
 }
 
 // New starts a manager and begins filling its pool.
@@ -204,7 +208,10 @@ func (m *Manager) filler() {
 		case <-m.refill:
 		}
 		for len(m.pool) < m.cfg.PoolSize {
-			sb, err := m.boot(context.Background())
+			if !m.pace() {
+				return
+			}
+			sb, err := m.boot(context.Background(), true)
 			if err != nil {
 				m.cfg.Logf("pool: boot: %v", err)
 				select {
@@ -220,6 +227,25 @@ func (m *Manager) filler() {
 				m.destroy(sb)
 				return
 			}
+		}
+	}
+}
+
+// pace holds a refill until RefillDelay has passed since the last claim, so a booting browser does not compete with
+// the page a new session is loading (under gVisor that contention made the warm p95 4-7 s). A claim during the wait
+// starts it over. It reports false if the manager is closing.
+func (m *Manager) pace() bool {
+	for {
+		m.mu.Lock()
+		wait := time.Until(m.lastClaim.Add(m.cfg.RefillDelay))
+		m.mu.Unlock()
+		if wait <= 0 {
+			return true
+		}
+		select {
+		case <-m.stop:
+			return false
+		case <-time.After(wait):
 		}
 	}
 }
@@ -242,13 +268,29 @@ func (m *Manager) freeSlot(i int) {
 	m.mu.Unlock()
 }
 
-// boot starts one sandbox and waits for its guest's hello.
-func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
+// CPU weights. A pool sandbox boots at the lowest weight, so a refill runs on CPU that live sessions leave idle; the
+// claim raises it to the kernel's default. The weight goes in through the spec, so it holds from the moment the
+// runtime makes the cgroup, before the guest runs. The spec takes cgroup v1 shares: runc 1.1, crun 1.21 and runsc
+// convert them as 1 + (shares-2)*9999/262142 and newer runc maps 2 or less to 1, so 2 shares is cpu.weight 1 on all of
+// them (Kubernetes' BestEffort pods use the same 2). A sandbox booted for a waiting session sets no shares and starts
+// at the default; 1024 shares would give it 39 on these runtimes.
+const (
+	poolCPUShares    = 2
+	claimedCPUWeight = 100
+)
+
+// boot starts one sandbox and waits for its guest's hello. A pool sandbox starts at the pool's CPU weight if deskboxd
+// manages the cgroups, since only then can a claim raise it.
+func (m *Manager) boot(ctx context.Context, pool bool) (*sandbox, error) {
 	slot, err := m.slot()
 	if err != nil {
 		return nil, err
 	}
-	sb := &sandbox{id: "dbx-" + randID(6), slot: slot, started: time.Now()}
+	sb := &sandbox{id: "dbx-" + randID(6), slot: slot, started: time.Now(), lowCPU: pool && m.cfg.CgroupRoot != ""}
+	var shares uint64
+	if sb.lowCPU {
+		shares = poolCPUShares
+	}
 	sb.dir = filepath.Join(m.cfg.StateDir, sb.id)
 	fail := func(err error) (*sandbox, error) {
 		m.destroy(sb)
@@ -290,7 +332,8 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 	spec, err := oci.Spec(oci.Options{
 		Rootfs: m.cfg.Rootfs, SockDir: sock, GuestBin: m.cfg.GuestBin, HostUID: hostUID,
 		Args:        []string{fmt.Sprintf("--width=%d", m.cfg.Width), fmt.Sprintf("--height=%d", m.cfg.Height)},
-		CgroupsPath: "/deskbox/" + sb.id, MemoryBytes: m.cfg.MemoryBytes, Pids: m.cfg.Pids, CPUWeight: 1024, Seccomp: m.sc,
+		CgroupsPath: "/deskbox/" + sb.id, MemoryBytes: m.cfg.MemoryBytes, Pids: m.cfg.Pids, CPUShares: shares,
+		Seccomp: m.sc,
 	})
 	if err != nil {
 		return fail(err)
@@ -392,22 +435,47 @@ func (m *Manager) claim(ctx context.Context) (*sandbox, Timing, error) {
 	for {
 		select {
 		case sb := <-m.pool:
-			m.kick()
-			if sb.dead.Load() {
+			if err := m.ready(sb); err != nil {
+				m.cfg.Logf("claim %s: %v", sb.id, err)
+				m.kick()
 				m.destroy(sb)
 				continue
 			}
+			m.claimed()
 			return sb, Timing{Warm: true, ClaimMS: ms(time.Since(t0))}, nil
 		default:
 		}
 		break
 	}
-	sb, err := m.boot(ctx)
+	sb, err := m.boot(ctx, false)
 	if err != nil {
 		return nil, Timing{}, err
 	}
-	m.kick()
+	m.claimed()
 	return sb, Timing{ClaimMS: ms(time.Since(t0)), BootMS: ms(time.Since(sb.started)), BrowserMS: sb.hello.BrowserMS}, nil
+}
+
+// ready gets a sandbox from the pool ready for a session: alive, and at a live session's CPU weight. One whose weight
+// can't be raised is not handed out, since it may still run at the pool's. CgroupRoot/<id> is the sandbox's cgroup
+// under runc, crun and runsc alike: runsc runs its Sentry, gofer and systrap stubs there (results/runsc/host-uids.txt),
+// and a weight on that dir also covers anything a runtime nests below it.
+func (m *Manager) ready(sb *sandbox) error {
+	if sb.dead.Load() {
+		return ErrGone
+	}
+	if !sb.lowCPU {
+		return nil
+	}
+	return setCPUWeight(filepath.Join(m.cfg.CgroupRoot, sb.id), claimedCPUWeight)
+}
+
+// claimed notes that a session just got a sandbox, then wakes the filler, which waits RefillDelay from now. In that
+// order: a filler woken first would see the previous claim and boot at once.
+func (m *Manager) claimed() {
+	m.mu.Lock()
+	m.lastClaim = time.Now()
+	m.mu.Unlock()
+	m.kick()
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

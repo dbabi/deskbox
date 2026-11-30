@@ -13,7 +13,7 @@ func TestSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := Spec(Options{Rootfs: "/r", SockDir: "/s", GuestBin: "/g", HostUID: 200000, Args: []string{"--url", "x"},
-		CgroupsPath: "/deskbox/a", MemoryBytes: 1 << 30, Pids: 512, CPUWeight: 1024, Seccomp: sc})
+		CgroupsPath: "/deskbox/a", MemoryBytes: 1 << 30, Pids: 512, CPUShares: 2, Seccomp: sc})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +33,7 @@ func TestSpec(t *testing.T) {
 			UIDMappings []idMap
 			Namespaces  []map[string]string
 			Seccomp     *seccomp.Seccomp
+			Resources   resources
 		}
 	}
 	if err := json.Unmarshal(b, &s); err != nil {
@@ -76,6 +77,34 @@ func TestSpec(t *testing.T) {
 	}
 	if s.Linux.Seccomp == nil || len(s.Linux.Seccomp.Syscalls) == 0 {
 		t.Error("no seccomp")
+	}
+	if r := s.Linux.Resources; r.Memory.Limit != 1<<30 || r.Pids.Limit != 512 || r.CPU == nil || r.CPU.Shares != 2 {
+		t.Errorf("resources %+v", r)
+	}
+}
+
+type resources struct {
+	Memory struct{ Limit int64 }
+	Pids   struct{ Limit int64 }
+	CPU    *struct{ Shares uint64 }
+}
+
+// With no shares the spec has no cpu section at all: the runtime then leaves cpu.weight at the kernel's default.
+func TestSpecNoCPUShares(t *testing.T) {
+	sc, _ := seccomp.Profile("arm64")
+	b, err := Spec(Options{Rootfs: "/r", SockDir: "/s", GuestBin: "/g", HostUID: 200000, MemoryBytes: 1 << 30,
+		Pids: 512, Seccomp: sc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Linux struct{ Resources map[string]any }
+	}
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Linux.Resources["cpu"]; ok || len(s.Linux.Resources) != 2 {
+		t.Errorf("resources %v, want memory and pids only", s.Linux.Resources)
 	}
 }
 

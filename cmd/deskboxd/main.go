@@ -35,6 +35,7 @@ func main() {
 	guest := flag.String("guest", "/var/lib/deskbox/bin/deskbox-guest", "deskbox-guest binary")
 	state := flag.String("state", "/run/deskbox", "state directory")
 	pool := flag.Int("pool", 1, "warm sandboxes to keep ready")
+	refillDelay := flag.Duration("refill-delay", 2*time.Second, "wait this long after a claim before refilling the pool")
 	maxS := flag.Int("max", 4, "most live sessions")
 	memMiB := flag.Int64("memory", 1024, "memory limit per sandbox, MiB")
 	pids := flag.Int64("pids", 1024, "process limit per sandbox")
@@ -74,7 +75,7 @@ func main() {
 	m, err := session.New(session.Config{
 		Runtime: o, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
 		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, Static: static,
-		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot,
+		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot, RefillDelay: *refillDelay,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -85,7 +86,8 @@ func main() {
 	errc := make(chan error, 2)
 	go func() { errc <- sis.ListenAndServe() }()
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d", *listen, *standinAddr, *rt, *pool)
+	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d, refill delay %v", *listen, *standinAddr, *rt, *pool,
+		*refillDelay)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
