@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -33,7 +34,8 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:18170", "API address: loopback only, no authentication; empty for none")
 	socket := flag.String("socket", "", "also serve the API on this Unix socket, to --allow-uid and --allow-gid only")
 	var allowUID, allowGID ids
-	flag.Var(&allowUID, "allow-uid", "numeric uid that may use --socket (repeatable); root too must be listed")
+	flag.Var(&allowUID, "allow-uid", "numeric uid that may use --socket (repeatable); root too must be listed, and "+
+		"any other uid opens the socket only as a member of --allow-gid")
 	flag.Var(&allowGID, "allow-gid", "numeric gid whose members may use --socket; the socket belongs to this group")
 	standinAddr := flag.String("standin", "127.0.0.1:18171", "stand-in upstream address (loopback only)")
 	rt := flag.String("runtime", "runc", "OCI runtime: runc, crun or runsc")
@@ -68,6 +70,11 @@ func main() {
 		log.Fatalf("unknown runtime %q", *rt)
 	}
 	if _, err := exec.LookPath(*rt); err != nil {
+		log.Fatal(err)
+	}
+	// Before the runtime first runs: runc and crun make their root's missing parents 0700, which would keep the
+	// --allow-gid group from a socket in the state dir.
+	if err := os.MkdirAll(*state, 0o711); err != nil {
 		log.Fatal(err)
 	}
 	sandboxes := filepath.Join(*state, "s")
@@ -165,6 +172,8 @@ func checkAPI(listen, socket string, uids, gids ids) error {
 		return errors.New("--socket needs --allow-uid or --allow-gid: it allows no caller by default")
 	case len(gids) > 1:
 		return errors.New("--allow-gid takes one group, the socket's own")
+	case len(gids) == 0 && slices.ContainsFunc(uids, func(u uint32) bool { return u != 0 }):
+		return errors.New("an --allow-uid other than 0 needs --allow-gid: only root and the socket's group can open it")
 	}
 	if listen != "" {
 		if err := loopback(listen); err != nil {
@@ -203,22 +212,18 @@ func (s *ids) Set(v string) error {
 }
 
 // listenSocket makes the API's Unix socket, mode 0660 with group gid (-1 keeps deskboxd's), in place of one a
-// previous deskboxd left behind. Its dir must belong to root or deskboxd's user and be writable by its owner only:
-// anyone else who could write there could swap the socket for a symlink between bind and chmod, and root's chmod
-// would follow the link.
+// previous deskboxd left behind, after checkPath has checked the dirs on the way to it.
 func listenSocket(path string, gid int) (net.Listener, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
 	dir := filepath.Dir(path)
 	if err := os.Mkdir(dir, 0o711); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
-	st, err := os.Stat(dir)
-	if err != nil {
+	if err := checkPath(dir, gid); err != nil {
 		return nil, err
-	}
-	o, ok := st.Sys().(*syscall.Stat_t)
-	if !ok || !st.IsDir() || st.Mode().Perm()&0o022 != 0 || (o.Uid != 0 && int(o.Uid) != os.Geteuid()) {
-		return nil, fmt.Errorf("%s: the socket's dir must belong to root or deskboxd's user, and only its owner may "+
-			"write it", dir)
 	}
 	if fi, err := os.Lstat(path); err == nil {
 		if fi.Mode().Type() != os.ModeSocket {
@@ -232,20 +237,52 @@ func listenSocket(path string, gid int) (net.Listener, error) {
 			return nil, err
 		}
 	}
+	// Made 0660 by bind itself, so it is never wider and root chmods no path. The umask is the whole process's:
+	// deskboxd calls this before it starts any goroutine that makes files.
+	old := syscall.Umask(0o117)
 	l, err := net.Listen("unix", path)
+	syscall.Umask(old)
 	if err != nil {
 		return nil, err
 	}
-	// Until the chmod the socket has the umask's mode; a caller who gets in then still meets the peer check.
-	err = os.Chmod(path, 0o660)
-	if err == nil && gid >= 0 {
-		err = os.Lchown(path, -1, gid)
-	}
-	if err != nil {
-		l.Close()
-		return nil, err
+	if gid >= 0 {
+		if err := os.Lchown(path, -1, gid); err != nil {
+			l.Close()
+			return nil, err
+		}
 	}
 	return l, nil
+}
+
+// checkPath checks every dir from dir up to /. Each must be a real dir, not a symlink, that only root or deskboxd's
+// user can change: anyone else could swap in a dir or symlink of their own between this check and bind, then take
+// the socket's place or point root's chown elsewhere. With a group (gid >= 0), each must also let the group's members
+// through, or they can't reach the socket.
+func checkPath(dir string, gid int) error {
+	for d := dir; ; d = filepath.Dir(d) {
+		fi, err := os.Lstat(d)
+		if err != nil {
+			return err
+		}
+		o, ok := fi.Sys().(*syscall.Stat_t)
+		perm := fi.Mode().Perm()
+		switch {
+		case !ok || !fi.IsDir():
+			return fmt.Errorf("%s: not a dir; the socket's path can't go through a symlink", d)
+		case o.Uid != 0 && int(o.Uid) != os.Geteuid():
+			return fmt.Errorf("%s: belongs to uid %d; the socket's path must belong to root or deskboxd's user", d,
+				o.Uid)
+		// Above the socket's own dir a sticky one like /tmp will do: others can add entries to it but not move ours.
+		case perm&0o022 != 0 && (d == dir || fi.Mode()&os.ModeSticky == 0):
+			return fmt.Errorf("%s: others can write it; only its owner may write a dir on the socket's path", d)
+		case gid >= 0 && perm&0o001 == 0 && (int(o.Gid) != gid || perm&0o010 == 0):
+			return fmt.Errorf("%s: mode %o keeps group %d out; the group must pass every dir on the socket's path", d,
+				perm, gid)
+		}
+		if d == filepath.Dir(d) {
+			return nil
+		}
+	}
 }
 
 // cleanup removes sandboxes a previous deskboxd left behind. The runtime root is deskboxd's own, so everything in it

@@ -59,7 +59,10 @@ func PeerServer(h http.Handler, a Allow, logf func(format string, args ...any)) 
 			p, err := peerCred(c)
 			return context.WithValue(ctx, peerKey{}, peerConn{p, err})
 		},
-		ReadHeaderTimeout: 10 * time.Second,
+		// Else net/http answers OPTIONS * itself: 200 to anyone, no log line, and the connection stays open.
+		DisableGeneralOptionsHandler: true,
+		ReadHeaderTimeout:            10 * time.Second,
+		IdleTimeout:                  2 * time.Minute, // an idle connection doesn't hold a file forever
 	}
 }
 

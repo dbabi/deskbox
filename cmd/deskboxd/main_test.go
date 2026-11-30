@@ -54,8 +54,11 @@ func TestCheckAPI(t *testing.T) {
 		{"127.0.0.1:18170", "", root, nil, "need --socket"},      // an allowlist protects nothing on TCP
 		{"", sock, nil, nil, "needs --allow-uid or --allow-gid"}, // a socket no one may use
 		{"", sock, root, ids{1001, 1002}, "takes one group"},     // the socket has one group
+		{"", sock, ids{1000}, nil, "needs --allow-gid"},          // uid 1000 can't open a root:root 0660 socket
+		{"", sock, ids{0, 1000}, nil, "needs --allow-gid"},
 		{"", sock, root, nil, ""},
 		{"", sock, nil, group, ""},
+		{"", sock, ids{0, 1000}, group, ""},
 		{"127.0.0.1:18170", sock, root, group, ""},
 	} {
 		want := c.err
@@ -70,18 +73,30 @@ func TestCheckAPI(t *testing.T) {
 }
 
 func TestListenSocket(t *testing.T) {
-	dir, err := os.MkdirTemp("/tmp", "deskbox-sock-") // short: macOS caps a socket path at 104 bytes
+	old := syscall.Umask(0o022) // the dir listenSocket makes is 0711 under the usual umask
+	t.Cleanup(func() { syscall.Umask(old) })
+	// Short (macOS caps a socket path at 104 bytes), with no symlink on the way (macOS's /tmp is one), and passable
+	// like /run.
+	tmp, err := os.MkdirTemp("/tmp", "deskbox-sock-")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	dir, err := filepath.EvalSymlinks(tmp)
+	if err == nil {
+		err = os.Chmod(dir, 0o711)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	gid := os.Getgid()
 	run := filepath.Join(dir, "run")
 	path := filepath.Join(run, "api.sock")
 	if _, err := listenSocket(filepath.Join(dir, "a", "b", "api.sock"), -1); err == nil {
 		t.Error("made a dir two levels deep")
 	}
 
-	l, err := listenSocket(path, os.Getgid())
+	l, err := listenSocket(path, gid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,8 +104,8 @@ func TestListenSocket(t *testing.T) {
 	if err != nil || fi.Mode().Type() != os.ModeSocket || fi.Mode().Perm() != 0o660 {
 		t.Fatalf("socket %v %v", fi.Mode(), err)
 	}
-	if g := fi.Sys().(*syscall.Stat_t).Gid; int(g) != os.Getgid() {
-		t.Errorf("socket group %d, want %d", g, os.Getgid())
+	if g := fi.Sys().(*syscall.Stat_t).Gid; int(g) != gid {
+		t.Errorf("socket group %d, want %d", g, gid)
 	}
 	if _, err := listenSocket(path, -1); err == nil {
 		t.Fatal("took over a live socket")
@@ -126,11 +141,61 @@ func TestListenSocket(t *testing.T) {
 	}
 	os.Remove(path)
 
-	// A dir someone else could write to: refused.
-	if err := os.Chmod(run, 0o777); err != nil {
+	// Who else can change the dirs on the way to the socket, and whether its group gets through them.
+	if err := os.Lchown(run, -1, gid); err != nil { // macOS gives a new dir its parent's group
 		t.Fatal(err)
 	}
-	if _, err := listenSocket(path, -1); err == nil {
-		t.Error("made a socket in a dir others can write")
+	for _, c := range []struct {
+		dir  string
+		mode os.FileMode
+		gid  int
+		ok   bool
+	}{
+		{run, 0o777, gid, false},                 // others could swap the socket for a symlink
+		{run, 0o777 | os.ModeSticky, gid, false}, // in the socket's own dir, sticky is not enough
+		{dir, 0o777, gid, false},                 // others could move the socket's dir away and put theirs there
+		{dir, 0o777 | os.ModeSticky, gid, true},  // like /tmp: others can't move ours
+		{run, 0o700, gid, false},                 // the group can't get to the socket (runc makes /run/deskbox so)
+		{dir, 0o700, gid, false},                 // nor through a dir above it
+		{run, 0o700, -1, true},                   // no group: only root and deskboxd's user, who get through anyway
+		{run, 0o710, gid, true},                  // the dir's own group is the socket's
+	} {
+		if err := os.Chmod(c.dir, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		l, err := listenSocket(path, c.gid)
+		if (err == nil) != c.ok {
+			t.Errorf("%s %v, gid %d: %v, want ok=%v", c.dir, c.mode, c.gid, err, c.ok)
+		}
+		if err == nil {
+			l.Close()
+		}
+		if err := os.Chmod(c.dir, 0o711); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A relative path is checked all the way up, not only to the working dir.
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(run)
+	if l, err := listenSocket("api.sock", gid); err == nil {
+		l.Close()
+		t.Error("relative path: made a socket below a dir others can write")
+	}
+	if err := os.Chmod(dir, 0o711); err != nil {
+		t.Fatal(err)
+	}
+
+	// No symlink anywhere on the way: one in a dir others can write could point elsewhere by the time of bind.
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(run, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(link, "api.sock"), filepath.Join(link, "sub", "api.sock")} {
+		if l, err := listenSocket(p, gid); err == nil {
+			l.Close()
+			t.Errorf("%s: made a socket through a symlink", p)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -115,13 +116,22 @@ func TestPeerServerRefusesTCP(t *testing.T) {
 		Allow{UIDs: []uint32{uint32(os.Geteuid())}, GIDs: []uint32{uint32(os.Getegid())}}, g.logf)
 	go srv.Serve(l)
 	defer srv.Close()
-	resp, err := http.Get("http://" + l.Addr().String() + "/healthz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if lines := g.take(); resp.StatusCode != http.StatusForbidden || len(lines) != 1 ||
-		!strings.Contains(lines[0], "did not name") {
-		t.Fatalf("TCP caller: %d, logged %q", resp.StatusCode, lines)
+	// OPTIONS * is the one request net/http answers on its own unless told not to.
+	for _, req := range []string{`GET /healthz`, `OPTIONS *`} {
+		c, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(c, "%s HTTP/1.1\r\nHost: deskbox\r\n\r\n", req)
+		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+		c.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", req, err)
+		}
+		resp.Body.Close()
+		if lines := g.take(); resp.StatusCode != http.StatusForbidden || !resp.Close || len(lines) != 1 ||
+			!strings.Contains(lines[0], "did not name") {
+			t.Errorf("TCP caller, %s: %d, close %v, logged %q", req, resp.StatusCode, resp.Close, lines)
+		}
 	}
 }
