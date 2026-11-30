@@ -11,13 +11,14 @@ Updated 2026-11-30.
 | Reset returns the session to a clean state | `verify.json` (marker files gone, credential rotated), `demo.json` (cookie jar empty after reset) |
 | `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
 
-Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (10/10) and isolation checks
-(19/19, the escape probes among them: all 23 refused as expected), with no sandbox process running as host root and
-no cgroup left behind. The latest run is after the escape probes (#15), with every earlier change merged; the egress
-caps were on at their defaults and never refused anything, and no CPU cap was set. Numbers in `results/README.md`:
-warm-pool reset to first page request p50 271 ms (runc), 283 ms (crun), 311 ms (gVisor); without a pool 492, 446
-and 1227 ms. v0's run gave 241, 236 and 477 ms warm. gVisor's figures move the most with the Mac's load: the same
-commit gave 722 ms warm in a run at a higher load (`results/e2e-contended.txt`).
+Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (12/12, the session recording among
+them) and isolation checks (19/19, the escape probes among them: all 23 refused as expected), with no sandbox process
+running as host root and no cgroup left behind. The latest run is after the session recording (#11), with every
+earlier change merged; the egress caps were on at their defaults and never refused anything, and no CPU cap was set.
+Numbers in `results/README.md`: warm-pool reset to first page request p50 252 ms (runc), 243 ms (crun), 620 ms
+(gVisor); without a pool 487, 446 and 2115 ms. v0's run gave 241, 236 and 477 ms warm. gVisor's figures move the most
+with the Mac's load: with the same deskboxd and guest, #15's run gave 311 ms warm, and a run of #15's commit at a
+higher load 722 ms (`results/e2e-contended.txt`).
 An A/B on gVisor with the egress caps off and on shows no measurable cost from them (`results/README.md` reads it).
 Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
 of VM memory each.
@@ -67,6 +68,12 @@ of VM memory each.
   model, actions, repeat. The key comes from `ANTHROPIC_API_KEY` and goes only to Anthropic's API, never to deskboxd.
   `agent.json` in `--out` keeps each step, its screenshots and what the stand-in page received. Tested against a fake
   Messages API and the real API handler on a fake runtime; it has not run against the real API yet.
+- Session recording: `deskbox demo --record` screenshots the session through the API at a fixed rate (`--fps`,
+  default 4, at most 10) and writes `recording.gif` and `trace.jsonl` beside `demo.json`. The GIF is halved to
+  640x400 on a fixed palette, each frame only what changed; the trace has every action and reset, with its start on the
+  GIF's clock and its duration. Both are bounded, since the guest is untrusted. The rate holds only between actions: a
+  screenshot waits behind any action in flight, and the demo fails on a gap over 4 intervals. In the VM the recording
+  held 3.95-4.07 fps with no gap over 463 ms on runc, crun and gVisor (`results/<runtime>/demo/`, `DECISIONS.md` 22).
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
   runs each for 30 s on every pull request and weekly (`.github/workflows/fuzz.yml`).
@@ -74,7 +81,7 @@ of VM memory each.
 ## Next
 
 0. Navigate without the keyboard: most of the warm reset time is keystroke navigation (DECISIONS.md 11).
-   Also pace pool refills behind active sessions (gVisor's warm p95 reached 4-7 s in v0's run, 0.4 s in the latest
+   Also pace pool refills behind active sessions (gVisor's warm p95 reached 4-7 s in v0's run, 0.6 s in the latest
    N=10 run; it looks like refill contention).
 1. Firecracker backend. Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed). Plan: the same
    guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
@@ -83,7 +90,11 @@ of VM memory each.
 2. HTTPS credential injection: per-session CA in the sandbox's NSS store, TLS interception only for credential hosts.
 3. Run `deskbox agent` with a real key (owner's step, #10). The loop is built (`DECISIONS.md` 19); the run's
    `agent.json` and screenshots go in `results/agent/`, with the steps in #21.
-4. Video capture (ffmpeg x11grab in the guest, or frames from GetImage).
+4. Video capture: done (#11), as `deskbox demo --record` (`DECISIONS.md` 22). Follow-ups: capture in the guest at a
+   fixed rate, independent of the action slot, is open (the owner's call); mp4 once sessions get long (`deskbox
+   agent` doesn't record yet). Found while building it: deskboxd passes the guest's error text through unbounded (up
+   to 32 MiB per 400 answer; cap it in `sandbox.do`), and `demo`'s `dark` decodes the guest's PNG with no size check.
+   Under gVisor, the demo's fixed 300 ms wait after F5 took `03-reloaded.png` before the reload painted.
 5. Density follow-ups. Under a 1.5 CPU cap a gVisor guest sees 2 CPUs (runsc's `--cpu-num-from-quota`, on by
    default) but a runc guest still sees all 4 (`results/cpu-cap-nproc.txt`), so chromium sizes its thread pools for
    CPUs it can't use at once; measure whether showing a capped runc or crun guest fewer CPUs speeds its start. One

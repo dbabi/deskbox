@@ -348,3 +348,31 @@ that fails validation before any image is staged, never the unload form.
 In the VM all 23 probes were refused on runc, crun and gVisor, each by an errno it expects
 (`results/<runtime>/probes.json`). With ptrace_scope set back to 0 by hand, the probe seized PID 1 on runc and crun,
 and gVisor still refused it (`results/ptrace-scope.txt`).
+
+## 22. Session recording: the driver polls the guest's own screenshots; GIF and JSON Lines from the standard library
+
+`deskbox demo --record` takes a screenshot through the API at a fixed rate, default 4 fps and at most 10, because each
+screenshot holds the sandbox's one action slot for tens of ms. It writes `recording.gif` and `trace.jsonl` beside
+`demo.json`. The frames are the guest's GetImage screenshots, so nothing new runs in the sandbox and the host-guest
+channel is unchanged: no ffmpeg in the rootfs, and no new message type on a boundary deskboxd treats as untrusted. The
+price: a screenshot waits behind any action in flight, so the rate holds only between actions. Stats report the achieved
+rate and the longest gap, and the demo fails when a gap passes 4 intervals. If that is not good enough, the alternative
+is capture in the guest, independent of actions (open, the owner's call).
+
+The GIF comes from `image/gif`. Frames are halved and mapped onto a fixed palette (a 6x6x6 cube plus a 40-step gray
+ramp), so mapping is arithmetic and UI grays stay smooth. After the first, each frame holds only the rectangle that
+changed, so an idle screen costs nothing: the five demo screens come to 28 KB. Each frame is stamped when its screenshot
+came back, not when it was asked for, so no frame shows before the action that changed the screen. GIF time 0 is trace
+time 0.
+
+The trace is every action and reset the driver made, collected through the client's `OnAct` hook. Each line is one JSON
+object: the action in the API's own field names, plus `t_ms` and `ms`. The guest is untrusted and both files land in
+`results/`, so each is bounded: a screenshot over 4096 px a side is refused before decoding, kept frames are capped at
+16 MiB (so the GIF stays under about 22 MiB), an error in the trace is clipped to 512 bytes, and the trace is capped at
+1 MiB. Stats say when a cap was hit (`truncated`, `steps_cut`), and the demo fails then.
+
+mp4 would be smaller for long sessions but needs ffmpeg. Revisit when sessions get long (the agent loop, #10).
+
+In the VM the demo's recording held 4.06, 4.07 and 3.95 fps on runc, crun and gVisor, and its longest gap was 414, 425
+and 463 ms, under the 1000 ms bound. No screenshot was dropped and no step was cut, and each `recording.gif` is 33-36 KB
+(`results/<runtime>/demo/demo.json`).
