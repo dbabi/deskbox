@@ -40,6 +40,12 @@ func main() {
 	// live sandbox (the guest binary is already mounted there), so the probes run under the sandbox's seccomp
 	// filter, empty capabilities and namespaces. It exits non-zero if any probe escaped.
 	if len(os.Args) > 1 && os.Args[1] == "probe" {
+		// The probes assume the sandbox's unprivileged context. Run as root or with capabilities, some would act
+		// for real (kexec unload, module load); refuse rather than run them privileged.
+		if why, priv := probe.Privileged(); priv {
+			fmt.Fprintln(os.Stderr, "deskbox-guest probe: refusing to run "+why)
+			os.Exit(2)
+		}
 		rep := probe.Run()
 		b, _ := json.Marshal(rep)
 		os.Stdout.Write(append(b, '\n'))

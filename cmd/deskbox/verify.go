@@ -121,24 +121,37 @@ func runProbes(ctx context.Context, c *client.Client, id, out string, r *report)
 	}
 	var rep probe.Report
 	parseErr := json.Unmarshal(probeJSON(res.Output), &rep)
-	sum := probeSummary{Total: len(rep.Results), ExitCode: res.ExitCode}
+	sum := probeSummarize(rep, res.ExitCode, parseErr)
+	r.add("escape probes: every probe refused as expected", probeVerdict(rep, parseErr, len(probe.Specs)), sum)
+	return writeProbes(out+"/probes.json", rep, res, parseErr)
+}
+
+// probeVerdict is the host's pass rule for a probe run: the report parsed, it covers every probe in the table, and
+// Evaluate passes (no escape, no probe error, and every probe refused by an errno in its Want).
+func probeVerdict(rep probe.Report, parseErr error, nSpecs int) bool {
+	return parseErr == nil && len(rep.Results) == nSpecs && probe.Evaluate(rep.Results)
+}
+
+// probeSummarize classifies each probe result for the verify report: escaped, errored (could not run), refused
+// with an unexpected errno, or a clean refusal (counted).
+func probeSummarize(rep probe.Report, exitCode int, parseErr error) probeSummary {
+	sum := probeSummary{Total: len(rep.Results), ExitCode: exitCode}
 	for _, p := range rep.Results {
-		if p.Escaped {
+		switch {
+		case p.Escaped:
 			sum.Escaped = append(sum.Escaped, p.Name)
-		} else {
+		case p.Error != "":
+			sum.Errored = append(sum.Errored, fmt.Sprintf("%s: %s", p.Name, p.Error))
+		case !p.Expected:
+			sum.Unexpected = append(sum.Unexpected, fmt.Sprintf("%s=%s", p.Name, p.Err))
+		default:
 			sum.Refused++
-			if !p.Expected {
-				sum.Unexpected = append(sum.Unexpected, fmt.Sprintf("%s=%s", p.Name, p.Err))
-			}
 		}
 	}
 	if parseErr != nil {
 		sum.ParseError = parseErr.Error()
 	}
-	// Pass needs a parsed report that covers every probe, with none escaped.
-	pass := parseErr == nil && rep.Pass && probe.Evaluate(rep.Results) && len(rep.Results) == len(probe.Specs)
-	r.add("escape probes: every probe refused", pass, sum)
-	return writeProbes(out+"/probes.json", rep, res, parseErr)
+	return sum
 }
 
 type probeSummary struct {
@@ -146,19 +159,24 @@ type probeSummary struct {
 	Refused    int      `json:"refused"`
 	Escaped    []string `json:"escaped,omitempty"`
 	Unexpected []string `json:"unexpected_errno,omitempty"`
+	Errored    []string `json:"errored,omitempty"`
 	ExitCode   int      `json:"exit_code"`
 	ParseError string   `json:"parse_error,omitempty"`
 }
 
-// probeJSON returns the JSON object in s, ignoring any runtime chatter around it (e.g. an exec warning on a
-// non-zero exit). It returns s unchanged when it finds no braces, so json.Unmarshal reports a clear error.
+// probeJSON returns the probe report object from s. The guest prints the report as one compact JSON line, so take
+// the last line that is itself a JSON object and ignore exec chatter on other lines (e.g. an exec warning on a
+// non-zero exit, which may itself contain braces). It returns s unchanged when no such line is found, so
+// json.Unmarshal reports a clear error on truncated or empty output.
 func probeJSON(s string) []byte {
-	i := strings.IndexByte(s, '{')
-	j := strings.LastIndexByte(s, '}')
-	if i < 0 || j < i {
-		return []byte(s)
+	lines := strings.Split(s, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		t := strings.TrimSpace(lines[i])
+		if len(t) >= 2 && t[0] == '{' && t[len(t)-1] == '}' {
+			return []byte(t)
+		}
 	}
-	return []byte(s[i : j+1])
+	return []byte(s)
 }
 
 // writeProbes writes the probe report to path. When the report parsed it writes the report re-indented; when it did
