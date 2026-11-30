@@ -125,3 +125,103 @@ filter inside the sandbox) and the systrap platform.
 
 `useradd -m` had made it owned by uid 1000 on the host side, which in the VM is the Lima user. It is only a mount
 point for the session's tmpfs, so the image now has it root:root 0755.
+
+## 15. Fuzz what deskboxd parses from untrusted sources; allow rules match host names only
+
+Go native fuzz targets cover the guest framing (`proto.ReadMsg`/`WriteMsg`), the allow rules (`egress.ParseRule`,
+`Rule.Match`) and the proxy. The proxy target takes the sandbox's request bytes and the upstream's answer. Seed corpora
+are under `testdata/fuzz`. CI runs each target for 30 s on every pull request and weekly. It is not a required check: a
+find is a new bug to fix, not a broken change.
+
+The proxy target runs the real handler under net/http over an in-memory connection. Its resolver and dialer fail the
+case on any lookup or dial the policy does not allow, so it tests the allowlist property itself, not just the absence
+of panics.
+
+Two finds are fixed:
+
+1. `Rule.Match` matches host names only: LDH labels, and no all-digit last label (RFC 3696), which also keeps IP
+   addresses out. A malformed name under a wildcard now costs zero lookups, as decision 4 intends.
+2. An upstream status under 100 gets a 502 `bad_response` instead of reaching `WriteHeader`, which panics.
+
+`bad_response` means the request went out and no usable answer came back. So the event keeps the injected header: the
+log must never say a credential stayed in the proxy when it was sent. The proxy counts a request as sent once the
+Transport has a connection for it (`httptrace` `GotConn`). A failure before that point keeps its own reason, and the
+event names no injected header.
+
+## 16. Egress caps: a byte budget per session, and requests in flight per sandbox
+
+deskbox caps two things:
+
+- the requests and tunnels a sandbox has in flight at once (`--egress-conns`, default 64). Over the cap:
+  `429 conn_limit`.
+- the bytes a session moves (`--egress-bytes`, default 1 GiB): to and from upstreams, both directions, over CONNECT
+  and plain HTTP, plus 512 bytes and the host name for each upstream connection. Over the cap: `403 byte_limit`.
+
+The byte budget lives in the session's egress policy, and every policy a session has shares it. So a reset gives a
+fresh sandbox and a fresh credential, but not a fresh budget. A budget that refilled on every reset would bound only
+one sandbox generation, not the session.
+
+The in-flight cap stays with each sandbox's proxy. A session has one live sandbox at a time, and per-sandbox counting
+means the old sandbox's last requests during a reset never take the new sandbox's slots.
+
+Each connection pays a fixed charge because an empty tunnel or a refused lookup carries no payload. Without the
+charge, a sandbox could open connections to an allowlisted host for its whole life. Under a `*.suffix` rule it could
+also send data out in the names it asks the proxy to look up. The charge is taken before the lookup. 512 bytes is
+about what a lookup and a TCP open and close put on the wire.
+
+The checks run in this order:
+
+1. The allowlist, so an off-list name is still refused as `not_allowlisted` before any lookup.
+2. A spent budget (`byte_limit`).
+3. A free slot (`conn_limit`).
+4. The connection's charge (`byte_limit`).
+
+The byte meter wraps the upstream connection. Headers and bodies count alike, and one counter covers every
+connection. A read or write that would cross the cap is cut at the cap, the connection is closed, and a `byte_limit`
+event is logged. A plain-HTTP body cut short drops the connection, so a chunked body can't look complete.
+
+The proxy never changes a body's encoding. Its upstream transport doesn't ask for gzip on the sandbox's behalf and
+doesn't unzip. Otherwise the sandbox could get far more than the meter counted, unzipped on deskboxd's CPU.
+
+These are a total and a concurrency limit, not per-second rates. With the charge, the total also bounds the number of
+connections: about 2 million per session at the default.
+
+The in-flight cap counts requests and tunnels, not idle keep-alive connections. Chromium opens at most 32 ordinary
+connections to a proxy, so the default never limits a browser, only something else in the sandbox.
+
+DNS rebinding and redirects needed no new code:
+
+- The proxy already looked a name up once per connection and dialed only the answers it checked.
+- `http.Transport.RoundTrip` doesn't follow redirects, so a 3xx goes back to the browser, and the browser's next
+  request meets the allowlist like any other.
+
+The new tests pin both.
+
+With decision 15, a plain-HTTP failure reads as follows. A refusal at the dial (`non_public`, `no_such_name`,
+`byte_limit`) answers `403`, as CONNECT does, and names no injected header. A failed dial answers `502 dial_failed`.
+Once the Transport has a connection, the upstream may have the request: the cap cutting it is still `byte_limit`
+(`403`), anything else is `bad_response` (`502`), and both events name the injected header.
+
+## 17. Egress log export: JSON Lines, two capped logs, and headers for what the caps dropped
+
+`GET /v1/sessions/{id}/egress?format=jsonl` serves the session's egress log as JSON Lines (`application/x-ndjson`): one
+decision per line, in the order the proxy logged them, each with the generation of the sandbox it came from. One file
+then shows which decisions came before and after each reset, and the log can be appended to an audit file and read line
+by line. The default stays the JSON object it was. An unknown `format` is a 400, not a silent fallback.
+
+The proxy logs each decision through a binding to the session and the generation the sandbox was attached with. A reset
+clears the old sandbox's owner, so its new requests meet the deny-all policy, but it does not clear this binding. A
+decision still in flight at the reset, such as an upstream that answers after the swap or a dial that finishes after it,
+is then logged under the old generation instead of being lost.
+
+Allowed and refused decisions are kept apart, 1000 of each per session. An off-list refusal costs a sandbox nothing, not
+even decision 16's connection charge. With one shared cap, a sandbox could push its own allowed requests out of the log
+with a burst of off-list names; with two caps, only allowed decisions can push out allowed ones. The sandbox chooses the
+host and method, so each event keeps at most the last 253 bytes of the host (the longest DNS name; the end holds the
+domain) and 32 bytes of the method, as copies: a substring would keep the whole request line alive. A full log then
+stays at about 1 MiB however much its sandbox asks for (measured: 0.99 MiB for 2000 events with 1 MiB hosts and
+methods). Each log counts what its cap drops, and both formats give the counts in the `Deskbox-Egress-Dropped-Allowed`
+and `Deskbox-Egress-Dropped-Refused` headers. They are headers and not fields because a JSON Lines body has no place for
+a line that is not an event, and a header works the same way for both formats. The client fails closed: an answer over
+its 64 MiB read cap, a JSON Lines body whose last line has no newline, or missing counts are errors, never a shorter
+log.
