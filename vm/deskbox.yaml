@@ -1,0 +1,30 @@
+# Lima VM that hosts deskbox sessions. One VM, capped per BRIEF.md rule 3.
+minimumLimaVersion: 2.0.0
+base:
+- template:_images/debian-13
+vmType: vz
+nestedVirtualization: true
+cpus: 4
+memory: 6GiB
+disk: 20GiB
+mounts:
+- location: "/Volumes/workplace/deskbox"
+  mountPoint: "/deskbox"
+  writable: true
+ssh:
+  localPort: 18179
+portForwards:
+- guestIP: 127.0.0.1
+  guestPort: 18170
+  hostIP: 127.0.0.1
+  hostPort: 18170
+# Forward nothing else: keep clear of ports other workflows on this Mac use.
+- guestIP: 0.0.0.0
+  guestPortRange: [1, 65535]
+  ignore: true
+- guestIP: 127.0.0.1
+  guestPortRange: [1, 65535]
+  ignore: true
+containerd:
+  system: false
+  user: false

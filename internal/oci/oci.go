@@ -1,0 +1,109 @@
+// Package oci writes the OCI runtime config for one deskbox sandbox. Every sandbox shares one read-only rootfs; all
+// its writable state is tmpfs, so a fresh sandbox is a clean one. It gets its own user, network (loopback only),
+// pid, ipc, uts, mount and cgroup namespaces, no capabilities, no new privileges, and deskbox's seccomp filter.
+package oci
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	"deskbox/internal/seccomp"
+)
+
+// Options are one sandbox's settings.
+type Options struct {
+	Rootfs      string   // shared read-only rootfs
+	SockDir     string   // host dir with ctl.sock and egress.sock, mounted at /run/deskbox
+	GuestBin    string   // host path of deskbox-guest, mounted read-only
+	HostUID     uint32   // first host uid of this sandbox's 65536-id range
+	Args        []string // guest flags
+	CgroupsPath string
+	MemoryBytes int64
+	Pids        int64
+	CPUWeight   uint64
+	Seccomp     *seccomp.Seccomp
+}
+
+// Guest paths and ids inside the sandbox.
+const (
+	GuestPath = "/opt/deskbox/deskbox-guest"
+	SockMount = "/run/deskbox"
+	UID       = 1000
+	idRange   = 65536
+)
+
+type mount struct {
+	Destination string   `json:"destination"`
+	Type        string   `json:"type,omitempty"`
+	Source      string   `json:"source"`
+	Options     []string `json:"options,omitempty"`
+}
+
+type idMap struct {
+	ContainerID uint32 `json:"containerID"`
+	HostID      uint32 `json:"hostID"`
+	Size        uint32 `json:"size"`
+}
+
+// Spec returns config.json.
+func Spec(o Options) ([]byte, error) {
+	if o.Rootfs == "" || o.SockDir == "" || o.GuestBin == "" {
+		return nil, fmt.Errorf("oci: rootfs, sock dir and guest binary are required")
+	}
+	if o.HostUID == 0 {
+		return nil, fmt.Errorf("oci: host uid 0 would map the sandbox to root")
+	}
+	if o.Seccomp == nil {
+		return nil, fmt.Errorf("oci: seccomp profile required")
+	}
+	home := "uid=" + strconv.Itoa(UID) + ",gid=" + strconv.Itoa(UID)
+	mounts := []mount{
+		{"/proc", "proc", "proc", []string{"nosuid", "noexec", "nodev"}},
+		{"/dev", "tmpfs", "tmpfs", []string{"nosuid", "strictatime", "mode=755", "size=65536k"}},
+		{"/dev/pts", "devpts", "devpts", []string{"nosuid", "noexec", "newinstance", "ptmxmode=0666", "mode=0620"}},
+		{"/dev/shm", "tmpfs", "shm", []string{"nosuid", "noexec", "nodev", "mode=1777", "size=268435456"}},
+		{"/dev/mqueue", "mqueue", "mqueue", []string{"nosuid", "noexec", "nodev"}},
+		{"/sys", "none", "/sys", []string{"rbind", "nosuid", "noexec", "nodev", "ro"}},
+		{"/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=268435456"}},
+		{"/var/tmp", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=1777", "size=67108864"}},
+		{"/run", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=755", "size=16777216"}},
+		{"/home/desk", "tmpfs", "tmpfs", []string{"nosuid", "nodev", "mode=700", home, "size=536870912"}},
+		{SockMount, "none", o.SockDir, []string{"bind", "nosuid", "nodev", "noexec"}},
+		{GuestPath, "none", o.GuestBin, []string{"bind", "ro", "nosuid", "nodev"}},
+	}
+	spec := map[string]any{
+		"ociVersion": "1.0.2",
+		"process": map[string]any{
+			"user":            map[string]any{"uid": UID, "gid": UID},
+			"args":            append([]string{GuestPath}, o.Args...),
+			"env":             []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/home/desk", "LANG=C.UTF-8", "TZ=UTC"},
+			"cwd":             "/home/desk",
+			"capabilities":    map[string]any{"bounding": []string{}, "effective": []string{}, "permitted": []string{}},
+			"rlimits":         []map[string]any{{"type": "RLIMIT_NOFILE", "hard": 4096, "soft": 4096}},
+			"noNewPrivileges": true,
+		},
+		"root":     map[string]any{"path": o.Rootfs, "readonly": true},
+		"hostname": "deskbox",
+		"mounts":   mounts,
+		"linux": map[string]any{
+			"uidMappings": []idMap{{0, o.HostUID, idRange}},
+			"gidMappings": []idMap{{0, o.HostUID, idRange}},
+			"namespaces": []map[string]string{
+				{"type": "pid"}, {"type": "network"}, {"type": "ipc"}, {"type": "uts"},
+				{"type": "mount"}, {"type": "user"}, {"type": "cgroup"},
+			},
+			"cgroupsPath": o.CgroupsPath,
+			"resources": map[string]any{
+				"memory": map[string]any{"limit": o.MemoryBytes, "swap": o.MemoryBytes},
+				"pids":   map[string]any{"limit": o.Pids},
+				"cpu":    map[string]any{"shares": o.CPUWeight},
+			},
+			"seccomp": o.Seccomp,
+			"maskedPaths": []string{"/proc/acpi", "/proc/asound", "/proc/kcore", "/proc/keys", "/proc/latency_stats",
+				"/proc/timer_list", "/proc/timer_stats", "/proc/sched_debug", "/sys/firmware", "/proc/scsi", "/sys/kernel"},
+			"readonlyPaths": []string{"/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"},
+		},
+	}
+	return json.MarshalIndent(spec, "", "  ")
+}
