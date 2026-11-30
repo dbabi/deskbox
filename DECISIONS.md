@@ -201,3 +201,27 @@ With decision 15, a plain-HTTP failure reads as follows. A refusal at the dial (
 `byte_limit`) answers `403`, as CONNECT does, and names no injected header. A failed dial answers `502 dial_failed`.
 Once the Transport has a connection, the upstream may have the request: the cap cutting it is still `byte_limit`
 (`403`), anything else is `bad_response` (`502`), and both events name the injected header.
+
+## 17. Egress log export: JSON Lines, two capped logs, and headers for what the caps dropped
+
+`GET /v1/sessions/{id}/egress?format=jsonl` serves the session's egress log as JSON Lines (`application/x-ndjson`): one
+decision per line, in the order the proxy logged them, each with the generation of the sandbox it came from. One file
+then shows which decisions came before and after each reset, and the log can be appended to an audit file and read line
+by line. The default stays the JSON object it was. An unknown `format` is a 400, not a silent fallback.
+
+The proxy logs each decision through a binding to the session and the generation the sandbox was attached with. A reset
+clears the old sandbox's owner, so its new requests meet the deny-all policy, but it does not clear this binding. A
+decision still in flight at the reset, such as an upstream that answers after the swap or a dial that finishes after it,
+is then logged under the old generation instead of being lost.
+
+Allowed and refused decisions are kept apart, 1000 of each per session. An off-list refusal costs a sandbox nothing, not
+even decision 16's connection charge. With one shared cap, a sandbox could push its own allowed requests out of the log
+with a burst of off-list names; with two caps, only allowed decisions can push out allowed ones. The sandbox chooses the
+host and method, so each event keeps at most the last 253 bytes of the host (the longest DNS name; the end holds the
+domain) and 32 bytes of the method, as copies: a substring would keep the whole request line alive. A full log then
+stays at about 1 MiB however much its sandbox asks for (measured: 0.99 MiB for 2000 events with 1 MiB hosts and
+methods). Each log counts what its cap drops, and both formats give the counts in the `Deskbox-Egress-Dropped-Allowed`
+and `Deskbox-Egress-Dropped-Refused` headers. They are headers and not fields because a JSON Lines body has no place for
+a line that is not an event, and a header works the same way for both formats. The client fails closed: an answer over
+its 64 MiB read cap, a JSON Lines body whose last line has no newline, or missing counts are errors, never a shorter
+log.

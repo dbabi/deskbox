@@ -32,6 +32,10 @@ session.
   through, cut the third and refused the rest (`results/runc/egress-caps.txt`).
 - Tests pin DNS rebinding (one lookup per connection; only the checked answers are dialed) and redirects to off-list
   hosts (passed back unfollowed; the follow-up meets the allowlist before any lookup).
+- Egress log export: `GET /v1/sessions/{id}/egress?format=jsonl` gives one decision per line, oldest first, each with
+  the generation of the sandbox it came from. A session keeps its last 1000 allowed and 1000 refused decisions, and the
+  `Deskbox-Egress-Dropped-Allowed` and `-Refused` headers count what the caps dropped. A decision still in flight at a
+  reset is logged under the old generation. `client.EgressJSONL` fails closed on a log that may not be whole.
 - Reset swaps in a warm sandbox and revokes the old credential.
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
@@ -56,6 +60,8 @@ session.
    can still spend its budget as a burst of handshakes to an allowed host (a token bucket is the upgrade). Idle
    keep-alive connections to `egress.sock` don't count against the in-flight cap; they are bounded only by the
    sandbox's pids and open-file limits.
+8. Refuse hosts over 253 bytes at the proxy and lower its `MaxHeaderBytes` from net/http's 1 MiB default. The egress
+   log already cuts such hosts, but each request still holds up to 1 MiB of deskboxd's memory while in flight.
 
 ## Found and fixed during v0
 
@@ -82,6 +88,17 @@ session.
   now drops the connection.
 - Plain-HTTP refusals at dial time (`non_public`, `no_such_name`, `byte_limit`) answered 502; they now answer 403, as
   CONNECT does.
+
+## Found and fixed during the egress log export (#9)
+
+- A decision still in flight at a reset (an upstream that answers after the swap, a dial that finishes after it) was
+  dropped from the log and not counted. It is now logged under the old sandbox's generation.
+- Each logged event kept a substring of its request line, so a sandbox could make deskboxd hold up to about 2 MiB per
+  event (71 CONNECTs to 1 MB host names held 136 MiB). Events now keep at most 253 bytes of the host and 32 of the
+  method, as copies.
+- One 1000-event cap for both kinds let a burst of off-list names, free for a sandbox, push every allowed decision out
+  of the log. Allowed and refused decisions now have a cap each.
+- The client cut any answer over 64 MiB short without an error. It now reads one byte past the cap and fails.
 
 ## Blocked
 
