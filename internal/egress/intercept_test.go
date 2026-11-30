@@ -21,7 +21,9 @@ import (
 	"time"
 )
 
-// upstream is an HTTPS server for name with a certificate from a CA of its own. It records what it saw.
+// upstream is an HTTPS server for name with a certificate from a CA of its own. It records what it saw, and answers
+// TRACE with the headers it got, as Apache does by default (TraceEnable On); also TRACK, IIS's name for it, and
+// either in lower case, as servers that fold the method's case see them.
 type upstream struct {
 	*httptest.Server
 	roots *x509.CertPool // trusts its CA, and nothing else
@@ -55,6 +57,10 @@ func newUpstream(t *testing.T, name string) *upstream {
 		u.hosts = append(u.hosts, r.Host)
 		u.sawTLS = r.TLS != nil
 		u.mu.Unlock()
+		if m := strings.ToUpper(r.Method); m == "TRACE" || m == "TRACK" {
+			r.Header.Write(w)
+			return
+		}
 		fmt.Fprint(w, "hello")
 	}))
 	u.Config.ConnState = func(_ net.Conn, s http.ConnState) {
@@ -203,6 +209,115 @@ func TestHTTPSIntercepted(t *testing.T) {
 	}
 	if connects != 1 || requests != 2 {
 		t.Errorf("%d CONNECT, %d requests with the credential: %+v", connects, requests, h.all())
+	}
+}
+
+// An upstream that answers TRACE sends the request back, so the proxy never sends one with the credential in it.
+func TestTraceRefused(t *testing.T) {
+	u := newUpstream(t, "app.test")
+	plain := httptest.NewServer(u.Config.Handler) // the same upstream on plain HTTP
+	t.Cleanup(plain.Close)
+	pol := credPolicy(u)
+	pol.Allow = append(pol.Allow, Rule{"other.test", 80})
+	pol.Static["app.test"] = plain.Listener.Addr().String()
+	pol.Static["other.test"] = plain.Listener.Addr().String()
+	h, p := newTLSHarness(t, func() *Policy { return pol })
+	c := h.tlsClient(t, pool(p.CA.Cert))
+	for _, m := range []string{"TRACE", "TRACK", "trace"} {
+		for _, target := range []string{"http://app.test/", "https://app.test/"} {
+			code, body := get(t, c, mustReq(m, target))
+			if code != http.StatusMethodNotAllowed || strings.Contains(body, "Bearer s3") {
+				t.Errorf("%s %s: %d %q", m, target, code, body)
+			}
+			if e := h.last(t); e.Method != m || e.Reason != BadRequest || e.Allowed || e.Injected != "" {
+				t.Errorf("%s %s: event %+v", m, target, e)
+			}
+		}
+	}
+	if auth, _ := u.seen(); len(auth) != 0 {
+		t.Fatalf("TRACE reached the credential host: %q", auth)
+	}
+	// With no credential to give away, TRACE passes as it always did.
+	req := mustReq("TRACE", "http://other.test/")
+	req.Header.Set("Authorization", "Bearer sandbox-own")
+	if code, body := get(t, c, req); code != 200 || !strings.Contains(body, "Bearer sandbox-own") {
+		t.Errorf("TRACE to a host without a credential: %d %q", code, body)
+	}
+}
+
+// Browsers send ws:// through an HTTP proxy as CONNECT to port 80, then speak plain HTTP in the tunnel (RFC 6455
+// 4.1). A tunnel to a credential host that does not start with TLS is opaque, as to any other host, and the
+// credential stays out of it.
+func TestCredentialHostPlainTunnel(t *testing.T) {
+	var mu sync.Mutex
+	var auth []string
+	ws := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auth = append(auth, r.Header.Get("Authorization"))
+		mu.Unlock()
+		c, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		fmt.Fprint(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+		io.Copy(c, rw.Reader)
+	}))
+	t.Cleanup(ws.Close)
+	var cur atomic.Pointer[Policy]
+	cur.Store(&Policy{
+		Allow:  []Rule{{"app.test", 0}},
+		Static: map[string]string{"app.test": ws.Listener.Addr().String()},
+		Creds:  []Cred{{Host: "app.test", Header: "Authorization", Value: "Bearer s3"}},
+	})
+	h, _ := newTLSHarness(t, cur.Load)
+
+	code, c := connect(t, h, "app.test:80")
+	if code != 200 {
+		t.Fatalf("connect %d", code)
+	}
+	defer c.Close()
+	fmt.Fprint(c, "GET /chat HTTP/1.1\r\nHost: app.test\r\nAuthorization: Bearer sandbox-own\r\n"+
+		"Upgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+	br := bufio.NewReader(c)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("upgrade: %v %v", resp, err)
+	}
+	fmt.Fprint(c, "ping")
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(br, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("echo %q %v", buf, err)
+	}
+	mu.Lock()
+	if len(auth) != 1 || auth[0] != "Bearer sandbox-own" {
+		t.Errorf("upstream saw %q: the proxy touched a plain tunnel", auth)
+	}
+	mu.Unlock()
+	if e := h.last(t); e.Method != "CONNECT" || e.Port != 80 || !e.Allowed || e.Reason != OK || e.Intercepted || e.Injected != "" {
+		t.Errorf("event %+v", e)
+	}
+
+	// The upstream is dialled once the sandbox has spoken, under the policy of that moment.
+	code, c = connect(t, h, "app.test:80")
+	if code != 200 {
+		t.Fatalf("second connect %d", code)
+	}
+	defer c.Close()
+	cur.Store(&Policy{})
+	fmt.Fprint(c, "GET / HTTP/1.1\r\nHost: app.test\r\n\r\n")
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err = c.Read(make([]byte, 1))
+	if ne, ok := err.(net.Error); err == nil || ok && ne.Timeout() {
+		t.Errorf("tunnel still open after the policy changed: %v", err)
+	}
+	if e := h.last(t); e.Port != 80 || e.Allowed || e.Reason != NotAllowed || e.Intercepted {
+		t.Errorf("event %+v", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(auth) != 1 {
+		t.Errorf("a refused tunnel reached the upstream: %q", auth)
 	}
 }
 
@@ -358,6 +473,11 @@ func TestHTTPSHandshakeRefused(t *testing.T) {
 		t.Fatal("handshake succeeded")
 	}
 	h.waitEvent(t, func(e Event) bool { return e.Method == "CONNECT" && e.Reason == TLSFailed && e.Intercepted })
+	// Nor does a sandbox that closes the tunnel before it sends anything.
+	h2, _ := newTLSHarness(t, func() *Policy { return pol })
+	_, c := connect(t, h2, "app.test:443")
+	c.Close()
+	h2.waitEvent(t, func(e Event) bool { return e.Method == "CONNECT" && e.Reason == TLSFailed && e.Intercepted })
 	if auth, _ := u.seen(); len(auth) != 0 {
 		t.Errorf("upstream saw %q", auth)
 	}

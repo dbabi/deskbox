@@ -218,7 +218,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// TLS to a credential host is the proxy's to terminate, so the credential can go in; every other tunnel stays
 		// opaque.
 		if _, ok := pol.CredFor(host); ok && p.CA != nil && pol.Allowed(host, port) {
-			p.intercept(w, e)
+			p.intercept(r.Context(), w, e)
 			return
 		}
 		up, err := p.dial(r.Context(), pol, host, port)
@@ -268,13 +268,21 @@ var hopByHop = []string{"Proxy-Connection", "Proxy-Authorization", "Connection",
 // forward sends r on to e.Host:e.Port over t, with the session's credential for that host in place of anything the
 // sandbox sent, and copies the answer back.
 func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, e Event, pol *Policy, t *http.Transport, scheme string) {
+	c, cred := pol.CredFor(e.Host)
+	// An upstream that answers TRACE sends the request back, credential included: Apache does by default, IIS did for
+	// TRACK, and some servers fold the method's case.
+	if cred && (strings.EqualFold(r.Method, http.MethodTrace) || strings.EqualFold(r.Method, "TRACK")) {
+		e.Reason = BadRequest
+		p.deny(w, e, http.StatusMethodNotAllowed)
+		return
+	}
 	out := r.Clone(r.Context())
 	out.RequestURI = ""
 	out.URL.Scheme, out.URL.Host = scheme, net.JoinHostPort(e.Host, strconv.Itoa(int(e.Port)))
 	for _, h := range hopByHop {
 		out.Header.Del(h)
 	}
-	if c, ok := pol.CredFor(e.Host); ok {
+	if cred {
 		out.Header.Set(c.Header, c.Value)
 		e.Injected = c.Header
 	}
@@ -325,9 +333,14 @@ func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) {
 	if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}
+	pipe(c, br, up)
+}
+
+// pipe copies between the sandbox's connection c, read through r, and up, until both directions are done.
+func pipe(c net.Conn, r io.Reader, up net.Conn) {
 	done := make(chan struct{})
 	go func() {
-		io.Copy(up, br)
+		io.Copy(up, r)
 		if cw, ok := up.(interface{ CloseWrite() error }); ok {
 			cw.CloseWrite()
 		}
@@ -342,8 +355,9 @@ func (p *Proxy) tunnel(w http.ResponseWriter, up net.Conn) {
 
 // intercept takes a CONNECT to a credential host: it answers the sandbox's TLS itself, with a certificate for the
 // host from the sandbox's CA, and sends each request inside on to the real host over TLS of its own, with the
-// credential. e is the CONNECT's event, logged once the sandbox's handshake has finished or failed.
-func (p *Proxy) intercept(w http.ResponseWriter, e Event) {
+// credential. e is the CONNECT's event, logged once the sandbox's handshake has finished or failed, or by opaque if
+// the sandbox does not start TLS.
+func (p *Proxy) intercept(ctx context.Context, w http.ResponseWriter, e Event) {
 	e.Allowed, e.Intercepted = true, true
 	leaf, err := p.CA.Leaf(e.Host)
 	if err != nil {
@@ -359,12 +373,26 @@ func (p *Proxy) intercept(w http.ResponseWriter, e Event) {
 	if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}
-	tc := tls.Server(&readConn{Conn: c, r: br}, &tls.Config{
+	c.SetDeadline(time.Now().Add(handshakeTimeout))
+	// Only TLS is the proxy's to terminate. Anything else, such as ws://, which browsers send as CONNECT to port 80
+	// and then plain HTTP (RFC 6455 4.1), is an opaque tunnel as to any other host, without the credential.
+	bc := bufio.NewReader(br)
+	first, err := bc.Peek(1)
+	if err != nil {
+		e.Reason = TLSFailed
+		p.Log(e)
+		return
+	}
+	if first[0] != 0x16 { // every TLS connection opens with a handshake record
+		c.SetDeadline(time.Time{})
+		p.opaque(ctx, c, bc, e)
+		return
+	}
+	tc := tls.Server(&readConn{Conn: c, r: bc}, &tls.Config{
 		Certificates: []tls.Certificate{*leaf},
 		MinVersion:   tls.VersionTLS12,
 		NextProtos:   []string{"http/1.1"},
 	})
-	tc.SetDeadline(time.Now().Add(handshakeTimeout))
 	if err := tc.Handshake(); err != nil {
 		e.Reason = TLSFailed
 		p.Log(e)
@@ -402,6 +430,25 @@ func (p *Proxy) intercept(w http.ResponseWriter, e Event) {
 		ErrorLog:     log.New(io.Discard, "", 0),
 	}
 	srv.Serve(l)
+}
+
+// opaque carries on a tunnel to a credential host in which the sandbox did not start TLS: the bytes pass as they are,
+// so the credential stays out. The sandbox already has its 200, so a refused dial just closes the tunnel.
+func (p *Proxy) opaque(ctx context.Context, c net.Conn, r io.Reader, e Event) {
+	e.Intercepted = false
+	up, err := p.dial(ctx, p.Policy(), e.Host, e.Port)
+	if err != nil {
+		e.Allowed, e.Reason = false, reason(err)
+		p.Log(e)
+		return
+	}
+	if !p.track(up) {
+		return
+	}
+	defer p.release(up)
+	e.Reason = OK
+	p.Log(e)
+	pipe(c, r, up)
 }
 
 // inside serves the requests in an intercepted tunnel to host:port.

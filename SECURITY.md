@@ -30,7 +30,11 @@ How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test th
 - For credential hosts the proxy terminates the sandbox's TLS. Each sandbox's browser trusts a CA of that sandbox's
   own for every name, so deskboxd's proxy can read and change that sandbox's HTTPS to its credential hosts. The CA's
   key lives only in deskboxd's memory and goes away with the sandbox. TLS to any other host is an opaque tunnel.
-- Intercepted HTTPS is HTTP/1.1 only, and WebSocket upgrades to credential hosts are dropped, as on plain HTTP.
+- Intercepted HTTPS is HTTP/1.1 only and drops WebSocket upgrades, so wss:// to a credential host fails. Browsers
+  send ws:// through CONNECT too, and since the proxy terminates only TLS, ws:// to a credential host is an opaque
+  tunnel without the credential.
+- A credential host that sends request headers back, such as a debug endpoint, shows the sandbox its credential. The
+  proxy refuses TRACE and TRACK to credential hosts, the methods that do this on any server that answers them.
 - runc and crun share the VM's kernel with the sandbox; gVisor is the stronger boundary. Chromium runs with
   `--no-sandbox` because the sandbox's seccomp filter denies the user namespaces chromium's own sandbox needs.
 - The guest is untrusted, and deskboxd parses its messages; size caps and strict framing limit that surface, but it
