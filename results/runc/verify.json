@@ -1,5 +1,5 @@
 {
-  "started": "2026-11-30T07:27:18.378704Z",
+  "started": "2026-11-30T08:31:21.20962Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
@@ -45,7 +45,7 @@
       "name": "direct connection to the VM, bypassing the proxy: fails",
       "pass": true,
       "detail": {
-        "output": "curl: (7) Failed to connect to 192.168.5.15 port 22 a000fter 0 ms: Could not connect to server",
+        "output": "curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server\n000",
         "exit_code": 7
       }
     },
@@ -131,10 +131,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-2df9756707da7d6e",
-            "created": "2026-11-30T07:27:18.453846103Z",
+            "id": "s-d14848ab9f1c84d3",
+            "created": "2026-11-30T08:31:21.313322109Z",
             "generation": 2,
-            "sandbox": "dbx-5c95b8c4a6c4",
+            "sandbox": "dbx-0561618f7f42",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -146,9 +146,9 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 0.009,
+            "total_ms": 0.006,
             "warm": true,
-            "claim_ms": 0
+            "claim_ms": 0.001
           }
         }
       }
@@ -169,7 +169,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T07:27:18.508416287Z",
+          "time": "2026-11-30T08:31:21.372116821Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -179,7 +179,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T07:27:18.537351752Z",
+          "time": "2026-11-30T08:31:21.421201548Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -188,7 +188,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T07:27:18.585830016Z",
+          "time": "2026-11-30T08:31:21.464264915Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -197,7 +197,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T07:27:18.631642301Z",
+          "time": "2026-11-30T08:31:21.503276994Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -206,7 +206,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T07:27:19.128869141Z",
+          "time": "2026-11-30T08:31:21.917738156Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,

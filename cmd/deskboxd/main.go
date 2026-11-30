@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,6 +47,7 @@ func main() {
 	maxS := flag.Int("max", 4, "most live sessions")
 	memMiB := flag.Int64("memory", 1024, "memory limit per sandbox, MiB")
 	pids := flag.Int64("pids", 1024, "process limit per sandbox")
+	cpus := flag.Float64("cpus", 0, "CPU cap per sandbox, in CPUs (1.5 is one and a half); 0 is no cap")
 	// Sized for a browser: chromium opens at most 32 ordinary connections to a proxy, and 1 GiB is hundreds of pages.
 	egressConns := flag.Int("egress-conns", 64, "requests and tunnels in flight per sandbox's egress proxy (0: no cap)")
 	egressBytes := flag.Int64("egress-bytes", 1<<30, "bytes per session's egress, both ways, across resets (0: no cap)")
@@ -59,6 +61,9 @@ func main() {
 		log.Fatal(err)
 	}
 	if err := loopback(*standinAddr); err != nil {
+		log.Fatal(err)
+	}
+	if err := cpuCap(*cpus, runtime.NumCPU()); err != nil {
 		log.Fatal(err)
 	}
 	runtimeRoot := filepath.Join(*state, *rt)
@@ -103,7 +108,7 @@ func main() {
 	}
 	m, err := session.New(session.Config{
 		Runtime: o, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
-		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, Static: static,
+		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, CPUs: *cpus, Static: static,
 		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot, EgressConns: *egressConns, EgressBytes: *egressBytes,
 	})
 	if err != nil {
@@ -128,8 +133,8 @@ func main() {
 		go func() { errc <- us.Serve(sockL) }()
 		apis = append(apis, fmt.Sprintf("unix:%s (uids %v, gid %v)", *socket, allowUID, allowGID))
 	}
-	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d", strings.Join(apis, " and "), *standinAddr, *rt,
-		*pool)
+	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d, cpus %g", strings.Join(apis, " and "),
+		*standinAddr, *rt, *pool, *cpus)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -159,6 +164,15 @@ func loopback(addr string) error {
 	ip, err := netip.ParseAddr(h)
 	if err != nil || !ip.IsLoopback() {
 		return fmt.Errorf("%s: deskboxd listens on loopback IPs only", addr)
+	}
+	return nil
+}
+
+// cpuCap refuses a cap above the machine's CPU count: it could never throttle anything, so it is a mistake, not a
+// setting. session.New checks the rest of the range.
+func cpuCap(cpus float64, ncpu int) error {
+	if cpus > float64(ncpu) {
+		return fmt.Errorf("--cpus %g: this machine has %d CPUs", cpus, ncpu)
 	}
 	return nil
 }

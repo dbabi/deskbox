@@ -280,3 +280,32 @@ A run's result is measured, not claimed. `agent.json` keeps what the stand-in pa
 deleted, because `end_turn` only says that Claude stopped. A session the agent creates is not shown to Claude until the
 stand-in has served the page and the text box is painted (`demo`'s check). Each run needs an empty `--out`, so its
 evidence is never mixed with another run's.
+
+## 20. A per-sandbox CPU cap is a CFS quota; density is a sweep to a memory floor, with sharing from one sandbox's Pss
+
+`deskboxd --cpus C` caps every sandbox at C CPUs: the spec gets `linux.resources.cpu.quota = C × 100000` and
+`period = 100000` µs, which runc, crun and runsc write to the sandbox cgroup's `cpu.max`. 100 ms is the kernel's
+default CFS period and what `docker --cpus` uses. The smallest cap is 0.01 CPUs (the kernel refuses a quota under
+1 ms), and deskboxd refuses a cap above the machine's CPU count, which could never throttle. The default, 0, writes no
+quota. A quota and not only `cpu.shares`: shares divide CPU only between sandboxes that are all busy, so one busy
+session can still take every vCPU of a quiet VM; a quota bounds what one session can take, whatever the others do.
+
+`hack/density.sh` is a sweep instead of a fixed count: sessions start one at a time with the stand-in page open, with
+no pool (each step is one more cold sandbox and nothing else), until one more, judged by the last step's growth, would
+take the VM's `MemAvailable` under 20% of its total. So a sweep ends just above the floor, well before the OOM killer.
+The floor, not the count, is what ends a sweep: the count cap (32) is above where the floor falls (22 runc and crun
+and 16 gVisor sessions in the VM), and only bounds a sweep whose floor never trips. Each step records how long the new
+session took to load, the VM's meminfo, and per sandbox its cgroup memory and CPU files and the Rss and Pss summed
+over its address spaces. Pss is how page sharing is measured: a page mapped by k address spaces counts 1/k in each, so
+a sandbox's Pss_File falling as sandboxes are added is file memory it shares with them, such as the read-only rootfs's
+page cache. The figure follows one sandbox, the first, from when it ran alone to the last step: a mean over all
+sandboxes mixes sandboxes of different ages, whose anon growth can hide the drop. `memory.current` alone can't show
+sharing, because the kernel charges a shared page to one cgroup only. The VM side is a probe script run through
+`limactl shell` after each step, so the measuring tool keeps nothing running in the VM.
+
+The probe sums smaps_rollup once per address space, not once per process. gVisor's systrap runs a guest address space
+in several stub processes that share it (clone with CLONE_VM but not CLONE_THREAD), and each one's smaps_rollup is
+that whole address space. Summed per process, a gVisor sandbox's Pss came out 3.4 times too high: 49 processes on 15
+address spaces, with more Pss_Shmem than the whole VM had Shmem. The probe asks kcmp(2) `KCMP_VM` whether a process
+shares an earlier one's address space, through perl (Debian's perl-base, which every install has), and fails if
+kcmp fails for any reason but a process that has exited.

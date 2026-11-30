@@ -48,6 +48,7 @@ type Config struct {
 	MaxSessions int
 	MemoryBytes int64
 	Pids        int64
+	CPUs        float64           // CPU time cap per sandbox, in CPUs; 0 is no cap
 	UIDBase     uint32            // first host uid of slot 0's range
 	Static      map[string]string // stand-in hosts: name -> loopback addr
 	AllowExec   bool              // tests only: run commands in a sandbox
@@ -199,6 +200,10 @@ func New(cfg Config) (*Manager, error) {
 	if cfg.UIDBase == 0 {
 		cfg.UIDBase = 1 << 20
 	}
+	// A bad cap would fail every boot; refuse it before the pool starts booting.
+	if _, err := oci.CPUQuota(cfg.CPUs); err != nil {
+		return nil, err
+	}
 	sc, err := seccomp.Native()
 	if err != nil {
 		return nil, err
@@ -327,7 +332,8 @@ func (m *Manager) boot(ctx context.Context) (*sandbox, error) {
 	spec, err := oci.Spec(oci.Options{
 		Rootfs: m.cfg.Rootfs, SockDir: sock, GuestBin: m.cfg.GuestBin, HostUID: hostUID,
 		Args:        []string{fmt.Sprintf("--width=%d", m.cfg.Width), fmt.Sprintf("--height=%d", m.cfg.Height)},
-		CgroupsPath: "/deskbox/" + sb.id, MemoryBytes: m.cfg.MemoryBytes, Pids: m.cfg.Pids, CPUWeight: 1024, Seccomp: m.sc,
+		CgroupsPath: "/deskbox/" + sb.id, MemoryBytes: m.cfg.MemoryBytes, Pids: m.cfg.Pids, CPUWeight: 1024,
+		CPUs: m.cfg.CPUs, Seccomp: m.sc,
 	})
 	if err != nil {
 		return fail(err)

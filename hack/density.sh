@@ -1,31 +1,29 @@
 #!/usr/bin/env bash
-# Starts K sessions on one runtime, each with the stand-in page open, and records each sandbox's memory
-# (cgroup memory.current) and the VM's free memory. Capped at 6 sessions. Runs on the Mac.
-#   hack/density.sh <runtime> [K]
+# Density sweep on one runtime: starts sessions one at a time, each with the stand-in page open, until one more would
+# take the VM's available memory under 20%, or K sessions (at most 32, the default, which is above where the floor
+# stops a sweep). At each step it records how long the new session took to load, the VM's memory, and every sandbox's
+# cgroup memory, CPU cap and process Rss and Pss (Pss shows the pages sandboxes share). CPUS caps each sandbox's CPU
+# time (deskboxd --cpus); 0 is no cap. Runs on the Mac.
+# Evidence: results/<runtime>/density-sweep.json, or density-sweep-cpus<CPUS>.json with a cap.
+#   hack/density.sh <runtime> [K] [CPUS]
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export PATH="$HOME/sdk/go1.26.11/bin:$PATH" GOPROXY=direct
 rt=${1:?runtime}
-k=${2:-6}
-[ "$k" -le 6 ] || { echo "K capped at 6" >&2; exit 2; }
-out="results/$rt/density.txt"
-api=http://127.0.0.1:18170
+k=${2:-32}
+cpus=${3:-0}
+{ [ "$k" -ge 1 ] && [ "$k" -le 32 ]; } 2>/dev/null || { echo "K must be 1 to 32" >&2; exit 2; }
+label=
+[ "$cpus" = 0 ] || label="cpus$cpus"
+out="results/$rt"
+mkdir -p "$out"
+for c in deskboxd deskbox-guest; do
+  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o "bin/linux/$c" "./cmd/$c"
+done
+go build -o bin/deskbox ./cmd/deskbox
 vm() { limactl shell deskbox -- "$@"; }
-vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 0 --max "$k"
-{
-  echo "# $rt: $k sessions with the stand-in page open; $(date -u +%FT%TZ)"
-  echo "## VM memory before"
-  vm free -m
-  ids=()
-  for _ in $(seq "$k"); do
-    ids+=("$(curl -fsS -XPOST "$api/v1/sessions" -d '{"allow":["app.deskbox.test"],"url":"http://app.deskbox.test/"}' | sed -E 's/.*"id":"([^"]+)".*/\1/')")
-  done
-  sleep 5
-  for id in "${ids[@]}"; do curl -fsS -o /dev/null "$api/v1/sessions/$id/screenshot"; done
-  echo "## per-sandbox memory.current (bytes)"
-  # shellcheck disable=SC2016 # expands in the VM
-  vm sudo sh -c 'for f in /sys/fs/cgroup/deskbox/*/memory.current; do echo "$(cat "$f") $f"; done' || true
-  echo "## VM memory with $k sessions"
-  vm free -m
-  for id in "${ids[@]}"; do curl -fsS -XDELETE "$api/v1/sessions/$id"; done
-} | tee "$out"
-vm sudo /deskbox/vm/deskboxd.sh stop
+# No pool: every step is one more sandbox and nothing else, booted while the earlier sessions stay open.
+vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 0 --max "$k" --cpus "$cpus"
+trap 'vm sudo /deskbox/vm/deskboxd.sh stop' EXIT
+./bin/deskbox density --out "$out" --sessions "$k" --floor 20 --label "$label" -- \
+  limactl shell deskbox -- sudo /deskbox/hack/density-probe.sh

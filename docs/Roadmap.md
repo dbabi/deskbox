@@ -56,7 +56,7 @@ Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed).
 
 | Task | Done when |
 |---|---|
-| Density sweep | Sessions per VM until memory runs out, per runtime, with page-sharing measured; per-session CPU caps. |
+| Density sweep: **built** (#13) | Sessions per VM until memory runs out, per runtime, with page-sharing measured; per-session CPU caps. Built: `hack/density.sh` adds cold sessions until one more would take the VM under 20% available memory: 22 runc or crun sessions fit in the VM's 6 GiB, and 16 gVisor ones, at 198, 202 and 272 MiB each. Page sharing is measured with Pss, once per address space: under every runtime the first sandbox's file-backed Pss falls as 1/n (runc 231 MiB alone, 11 MiB with 22 sessions; gVisor 286 and 19 MiB with 16), so chromium's files are one copy in the page cache, and a gVisor session costs 74 MiB more than a runc one. `deskboxd --cpus` caps each sandbox with a CFS quota; at 1.5 CPUs every sandbox read `150000 100000` and was throttled while chromium started, which then reached its page 127-149 ms later on runc and crun and 360 ms later on gVisor (`DECISIONS.md` 20). With no cap, demo passes 10/10 and verify 18/18 on runc, crun and gVisor (`results/`). |
 | Session tracing | A timeline per session (boot, X ready, browser, navigate, first page) exported as JSON, drawn in results. |
 | Escape probe suite | ptrace, mount, keyctl, raw sockets, io_uring, /proc/sys writes and more, run per runtime, results stored. |
 | Bare-metal runs | Firecracker and gVisor's KVM platform on an x86 PC with KVM, compared with the nested-virt numbers. |
