@@ -77,7 +77,7 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 	f.Mu.Unlock()
 	go func() {
 		up := time.Since(started).Milliseconds()
-		proto.WriteMsg(c, proto.Hello{Width: 1280, Height: 800, XReadyMS: up / 2, BrowserMS: up})
+		proto.WriteMsg(c, proto.Hello{Width: 1280, Height: 800, XReadyMS: up / 3, BrowserMS: up / 2, HelloMS: up})
 		for {
 			var req proto.Request
 			if err := proto.ReadMsg(c, &req, 1<<20); err != nil {

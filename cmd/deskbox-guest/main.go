@@ -101,8 +101,12 @@ func main() {
 	if err := waitWindow(d, *w/2); err != nil {
 		log.Fatal(err)
 	}
-	hello := proto.Hello{Width: d.W, Height: d.H, XReadyMS: xReady.Milliseconds(), BrowserMS: time.Since(start).Milliseconds()}
-	if err := serve(desktop(d, browser, guest.DevToolsStart), hello); err != nil {
+	browserMS := time.Since(start).Milliseconds()
+	// Attached before the hello, so a warm sandbox is ready to navigate; HelloMS lets the host place the guest's times.
+	desk := desktop(d, browser, guest.DevToolsStart)
+	hello := proto.Hello{Width: d.W, Height: d.H, XReadyMS: xReady.Milliseconds(), BrowserMS: browserMS,
+		HelloMS: time.Since(start).Milliseconds()}
+	if err := serve(desk, hello); err != nil {
 		log.Fatal(err)
 	}
 }

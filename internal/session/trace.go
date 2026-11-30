@@ -19,6 +19,7 @@ const (
 	SpanGuestHello   = "guest_hello"        // after the runtime returned, waiting for the guest's hello
 	SpanXReady       = "x_ready"            // guest start until its X server accepts connections (guest-reported)
 	SpanBrowser      = "browser_window"     // X ready until the browser's window is mapped (guest-reported)
+	SpanDevTools     = "devtools_attach"    // window mapped until the hello: attaching to the tab (guest-reported)
 	SpanNavigate     = "navigate"           // sending the browser to the session's URL
 	SpanFirstPage    = "first_page_request" // the stand-in saw this generation's browser ask for a page (a point)
 )
@@ -81,20 +82,22 @@ func bootMarks(h proto.Hello, started, rtStart, rtEnd, helloAt time.Time) []mark
 	}, guestMarks(h, rtStart, helloAt)...)
 }
 
-// guestMarks puts the guest's X-ready and browser-window times on deskboxd's clock. The guest counts from its own
-// start and sends the hello as soon as the browser window is mapped, so it started BrowserMS before the hello
-// arrived. The guest is untrusted: times that don't fit between the runtime start and the hello are dropped, not
-// clamped, so a trace never shows a step the host can't place.
+// guestMarks puts the guest's X-ready, browser-window and DevTools-attach times on deskboxd's clock. The guest counts
+// from its own start and says when it sent the hello (HelloMS), so it started HelloMS before the hello arrived. The
+// guest is untrusted: times that are out of order or don't fit between the runtime start and the hello are dropped,
+// not clamped, so a trace never shows a step the host can't place.
 func guestMarks(h proto.Hello, rtStart, helloAt time.Time) []mark {
-	// Compare in whole milliseconds, as the guest counts: a huge BrowserMS must not overflow a Duration.
-	if h.XReadyMS < 0 || h.XReadyMS > h.BrowserMS || h.BrowserMS > helloAt.Sub(rtStart).Milliseconds() {
+	// Compare in whole milliseconds, as the guest counts: a huge HelloMS must not overflow a Duration.
+	if h.XReadyMS < 0 || h.XReadyMS > h.BrowserMS || h.BrowserMS > h.HelloMS || h.HelloMS > helloAt.Sub(rtStart).Milliseconds() {
 		return nil
 	}
-	guestStart := helloAt.Add(-time.Duration(h.BrowserMS) * time.Millisecond)
+	guestStart := helloAt.Add(-time.Duration(h.HelloMS) * time.Millisecond)
 	xReady := guestStart.Add(time.Duration(h.XReadyMS) * time.Millisecond)
+	window := guestStart.Add(time.Duration(h.BrowserMS) * time.Millisecond)
 	return []mark{
 		{SpanXReady, SourceGuest, guestStart, xReady},
-		{SpanBrowser, SourceGuest, xReady, helloAt},
+		{SpanBrowser, SourceGuest, xReady, window},
+		{SpanDevTools, SourceGuest, window, helloAt},
 	}
 }
 

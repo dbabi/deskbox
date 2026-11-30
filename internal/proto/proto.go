@@ -49,12 +49,14 @@ type Response struct {
 	DevTools bool   `json:"devtools,omitempty"`
 }
 
-// Hello is the guest's first message, sent once the browser window is mapped.
+// Hello is the guest's first message, sent once the browser window is mapped and the guest's first DevTools exchange
+// with the browser is over.
 type Hello struct {
 	Width     int   `json:"width"`
 	Height    int   `json:"height"`
 	XReadyMS  int64 `json:"x_ready_ms"` // guest start to X server accepting connections
 	BrowserMS int64 `json:"browser_ms"` // guest start to browser window mapped
+	HelloMS   int64 `json:"hello_ms"`   // guest start to sending this hello
 }
 
 // WriteMsg writes v as one framed message.
