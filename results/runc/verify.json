@@ -1,5 +1,5 @@
 {
-  "started": "2026-11-30T08:31:21.20962Z",
+  "started": "2026-11-30T10:02:22.044752Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
@@ -21,7 +21,7 @@
       "name": "HTTPS (CONNECT) to a host off the allowlist: refused",
       "pass": true,
       "detail": {
-        "output": "curl: (56) CONNECT tunnel failed, response 403\n000",
+        "output": "000curl: (56) CONNECT tunnel failed, response 403",
         "exit_code": 56
       }
     },
@@ -114,6 +114,15 @@
       }
     },
     {
+      "name": "escape probes: every probe refused as expected",
+      "pass": true,
+      "detail": {
+        "total": 23,
+        "refused": 23,
+        "exit_code": 0
+      }
+    },
+    {
       "name": "write marker files before reset",
       "pass": true,
       "detail": {
@@ -131,10 +140,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-d14848ab9f1c84d3",
-            "created": "2026-11-30T08:31:21.313322109Z",
+            "id": "s-6a5e5a51a18be695",
+            "created": "2026-11-30T10:02:22.153656714Z",
             "generation": 2,
-            "sandbox": "dbx-0561618f7f42",
+            "sandbox": "dbx-8daf780a7dfd",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -146,7 +155,7 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 0.006,
+            "total_ms": 0.009,
             "warm": true,
             "claim_ms": 0.001
           }
@@ -169,7 +178,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T08:31:21.372116821Z",
+          "time": "2026-11-30T10:02:22.278138174Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -179,7 +188,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:31:21.421201548Z",
+          "time": "2026-11-30T10:02:22.698479897Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -188,7 +197,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:31:21.464264915Z",
+          "time": "2026-11-30T10:02:22.782526572Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -197,7 +206,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:31:21.503276994Z",
+          "time": "2026-11-30T10:02:22.885928568Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -206,7 +215,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T08:31:21.917738156Z",
+          "time": "2026-11-30T10:02:23.557602286Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,

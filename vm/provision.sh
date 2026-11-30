@@ -7,6 +7,15 @@ if ! command -v runc >/dev/null || ! command -v debootstrap >/dev/null || ! comm
 fi
 [ -x /var/lib/deskbox/images/base/usr/bin/chromium ] || /deskbox/image/build-rootfs.sh
 install -d /var/lib/deskbox/bin
+
+# Yama ptrace scope 1 (restricted). The Debian kernel defaults to scope 0, under which an unprivileged,
+# capability-less process in a sandbox can still PTRACE_SEIZE PID 1 (same uid, PID 1 dumpable), which the escape
+# probe suite must see refused. Scope 1 lets a process trace only its own descendants; neither the exec'd probe
+# nor a renderer descends from the guest's PID 1, so the attach gets EPERM. gVisor refuses it already (its Yama
+# default is relational). This is a VM-wide kernel setting, applied here so every bring-up has it.
+install -d /etc/sysctl.d
+printf 'kernel.yama.ptrace_scope = 1\n' >/etc/sysctl.d/10-deskbox-ptrace.conf
+sysctl -q -w kernel.yama.ptrace_scope=1
 # gVisor: the release tarball, checked against its published sha512.
 if ! [ -x /usr/local/bin/runsc ] || ! [ -d /usr/local/bin/gvisor-bin ]; then
   base=https://storage.googleapis.com/gvisor/releases/release/latest/aarch64

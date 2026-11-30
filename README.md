@@ -48,8 +48,8 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
 - `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, runs actions on the X display, forwards
   chromium's proxy port to the egress socket.
-- `cmd/deskbox`: the scripted driver (`demo`), isolation checks (`verify`), timings (`bench`) and a Claude
-  computer-use loop (`agent`).
+- `cmd/deskbox`: the scripted driver (`demo`), isolation checks (`verify`; `--probes` adds the escape probes of
+  `internal/probe`), timings (`bench`) and a Claude computer-use loop (`agent`).
 - `internal/egress`: the proxy. `internal/session`: lifecycle and pool. `internal/oci`, `internal/seccomp`: the
   container spec. `internal/x11`, `internal/keys`, `internal/guest`: actions.
 
