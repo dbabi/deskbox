@@ -125,3 +125,25 @@ filter inside the sandbox) and the systrap platform.
 
 `useradd -m` had made it owned by uid 1000 on the host side, which in the VM is the Lima user. It is only a mount
 point for the session's tmpfs, so the image now has it root:root 0755.
+
+## 15. Fuzz what deskboxd parses from untrusted sources; allow rules match host names only
+
+Go native fuzz targets cover the guest framing (`proto.ReadMsg`/`WriteMsg`), the allow rules (`egress.ParseRule`,
+`Rule.Match`) and the proxy. The proxy target takes the sandbox's request bytes and the upstream's answer. Seed corpora
+are under `testdata/fuzz`. CI runs each target for 30 s on every pull request and weekly. It is not a required check: a
+find is a new bug to fix, not a broken change.
+
+The proxy target runs the real handler under net/http over an in-memory connection. Its resolver and dialer fail the
+case on any lookup or dial the policy does not allow, so it tests the allowlist property itself, not just the absence
+of panics.
+
+Two finds are fixed:
+
+1. `Rule.Match` matches host names only: LDH labels, and no all-digit last label (RFC 3696), which also keeps IP
+   addresses out. A malformed name under a wildcard now costs zero lookups, as decision 4 intends.
+2. An upstream status under 100 gets a 502 `bad_response` instead of reaching `WriteHeader`, which panics.
+
+`bad_response` means the request went out and no usable answer came back. So the event keeps the injected header: the
+log must never say a credential stayed in the proxy when it was sent. The proxy counts a request as sent once the
+Transport has a connection for it (`httptrace` `GotConn`). A failure before that point keeps its own reason, and the
+event names no injected header.

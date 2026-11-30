@@ -1,0 +1,39 @@
+# Go fuzz targets for what deskboxd parses from untrusted sources: the guest's framed messages (internal/proto),
+# allow rules, and the sandbox's proxy requests and upstream answers (internal/egress). Each runs for a fixed time on
+# top of its checked-in seed corpus. Not a required check: a find is a new bug to fix, not a broken pull request.
+name: fuzz
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 6 * * 1' # weekly, so a longer search keeps happening when nothing changes
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: FuzzReadMsg, pkg: ./internal/proto}
+          - {target: FuzzRoundTrip, pkg: ./internal/proto}
+          - {target: FuzzParseRule, pkg: ./internal/egress}
+          - {target: FuzzProxy, pkg: ./internal/egress}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod}
+      - run: go test -run='^$' -fuzz="^${TARGET}\$" -fuzztime=30s "$PKG"
+        env: {TARGET: '${{ matrix.target }}', PKG: '${{ matrix.pkg }}'}
+      # go test writes a failing input under testdata/fuzz; print it, so the run's log is enough to reproduce
+      - name: failing input
+        if: failure()
+        run: |
+          git ls-files --others --exclude-standard -- '*/testdata/fuzz/*' | while read -r f; do
+            echo "== $f"
+            cat "$f"
+          done

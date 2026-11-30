@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ const (
 	DialFailed    = "dial_failed"
 	BadRequest    = "bad_request"
 	HTTPSAbsolute = "https_needs_connect"
+	BadResponse   = "bad_response"
 )
 
 // DialBudget is the time one connection's addresses share.
@@ -195,7 +197,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.deny(w, e, http.StatusForbidden)
 		return
 	}
-	out := r.Clone(r.Context())
+	// From GotConn on, the upstream may have the request, credential and all. GotConn runs in RoundTrip's goroutine.
+	sent := false
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { sent = true }}
+	out := r.Clone(httptrace.WithClientTrace(r.Context(), trace))
 	out.RequestURI = ""
 	for _, h := range []string{"Proxy-Connection", "Proxy-Authorization", "Connection", "Keep-Alive", "Te", "Trailer", "Upgrade"} {
 		out.Header.Del(h)
@@ -213,11 +218,20 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer t.CloseIdleConnections()
 	resp, err := t.RoundTrip(out)
 	if err != nil {
-		e.Reason, e.Injected = reason(err), ""
+		e.Reason = BadResponse // the request went out and no usable answer came back
+		if !sent {
+			e.Reason, e.Injected = reason(err), ""
+		}
 		p.deny(w, e, http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 100 {
+		// net/http reads any three digits as a status, and WriteHeader panics on one under 100.
+		e.Reason = BadResponse
+		p.deny(w, e, http.StatusBadGateway)
+		return
+	}
 	e.Allowed, e.Reason = true, OK
 	p.Log(e)
 	for k, vs := range resp.Header {
