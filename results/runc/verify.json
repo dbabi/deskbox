@@ -1,5 +1,5 @@
 {
-  "started": "2026-11-30T12:25:35.360683Z",
+  "started": "2026-11-30T13:08:00.180681Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
@@ -45,7 +45,7 @@
       "name": "direct connection to the VM, bypassing the proxy: fails",
       "pass": true,
       "detail": {
-        "output": "curl: (7) Failed to connect to 192.168.5.00015 port 22 after 0 ms: Could not connect to server",
+        "output": "curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server\n000",
         "exit_code": 7
       }
     },
@@ -63,6 +63,86 @@
       "detail": {
         "output": "found=1",
         "exit_code": 0
+      }
+    },
+    {
+      "name": "the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates",
+      "pass": true,
+      "detail": {
+        "output": "Certificate Nickname                                         Trust Attributes\n                                                             SSL,S/MIME,JAR/XPI\n\ndeskbox                                                      C,,",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "the guest was given its CA's certificate, no key, and it is the one in the NSS store",
+      "pass": true,
+      "detail": {
+        "ca_argument": "CA certificate deskbox dbx-92a9059d582e",
+        "nss": {
+          "output": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUdUypFTocsueNEd0xdqA+GhdMPn8wCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOTJhOTA1\r\nOWQ1ODJlMB4XDTI2MTEzMDEyMDc1OVoXDTI3MTEzMDEzMDc1OVowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOTJhOTA1OWQ1ODJlMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEI31PIGriAJPG8pNXag6JUq/dM42kzhnV\r\n0MDP2Rg5HvMW2tcszYUidp1U56M9zcPv5i38sg/Dt8dgapKz9BR6xKNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFDrCo86q\r\nmUIvzzNS040HcOJIeAWBMAoGCCqGSM49BAMCA0kAMEYCIQC4CiicpITB8gPMYQ33\r\nytz6Ab3306fY/fKxG1fqT/NxrgIhAID6cBhy4gd2g1T8I5Ej8T2KgGIdn/wTmvxh\r\n/3TSCEOH\n-----END CERTIFICATE-----",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "name": "HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential",
+      "pass": true,
+      "detail": {
+        "curl": {
+          "output": "200",
+          "exit_code": 0
+        },
+        "standin": {
+          "requests": 2,
+          "authorized": 2,
+          "typed": "",
+          "max_cookie_visits": 0,
+          "first_visits": 2,
+          "https_requests": 1,
+          "https_authorized": 1
+        }
+      }
+    },
+    {
+      "name": "no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment",
+      "pass": true,
+      "detail": {
+        "output": "certutil: Checking token \"NSS Certificate DB\" in slot \"NSS User Private Key and Certificate Services\"\ncertutil: no keys found\nfound=1",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA",
+      "pass": true,
+      "detail": {
+        "egress": [
+          {
+            "time": "2026-11-30T13:08:00.511092246Z",
+            "method": "CONNECT",
+            "host": "other.deskbox.test",
+            "port": 443,
+            "allowed": true,
+            "reason": "ok",
+            "generation": 1
+          },
+          {
+            "time": "2026-11-30T13:08:00.548316758Z",
+            "method": "CONNECT",
+            "host": "other.deskbox.test",
+            "port": 443,
+            "allowed": true,
+            "reason": "ok",
+            "generation": 1
+          }
+        ],
+        "insecure": {
+          "output": "200",
+          "exit_code": 0
+        },
+        "with_sandbox_ca": {
+          "output": "curl: (60) SSL certificate problem: unable to get local issuer certificate\nMore details here: https://curl.se/docs/sslcerts.html\n\ncurl failed to verify the legitimacy of the server and therefore could not\nestablish a secure connection to it. To learn more about this situation and\nhow to fix it, please visit the webpage mentioned above.\n000",
+          "exit_code": 60
+        }
       }
     },
     {
@@ -140,10 +220,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-9347bb87448d29f0",
-            "created": "2026-11-30T12:25:35.393335951Z",
+            "id": "s-077040204a03375d",
+            "created": "2026-11-30T13:08:00.200791321Z",
             "generation": 2,
-            "sandbox": "dbx-993dce67bdd2",
+            "sandbox": "dbx-be3cf3f06c1c",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -155,9 +235,9 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 0.352,
+            "total_ms": 0.041,
             "warm": true,
-            "claim_ms": 0.345
+            "claim_ms": 0.036
           }
         }
       }
@@ -166,11 +246,21 @@
       "name": "after reset the new sandbox's requests carry a live credential",
       "pass": true,
       "detail": {
-        "requests": 2,
-        "authorized": 2,
+        "requests": 3,
+        "authorized": 3,
         "typed": "",
         "max_cookie_visits": 0,
-        "first_visits": 2
+        "first_visits": 3,
+        "https_requests": 1,
+        "https_authorized": 1
+      }
+    },
+    {
+      "name": "after reset the sandbox has a new CA",
+      "pass": true,
+      "detail": {
+        "after": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIURUiyfXwNJhdomBeqwIvae1UMxQ0wCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmUzY2Yz\r\nZjA2YzFjMB4XDTI2MTEzMDEyMDgwMFoXDTI3MTEzMDEzMDgwMFowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmUzY2YzZjA2YzFjMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEUbus4eZPxxkEU8AaJWoolshz2rpfuD1\r\nHkDyR6RitlXruDJGaqVmoDO+h5JksmhjlPMsuAqbn+xT5WsDBVrc6aNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFPeKvPh4\r\nCVW6Pw/cQ2z68tfDgzb2MAoGCCqGSM49BAMCA0cAMEQCIGzD6nj3//WiIa2ZbG2+\r\nV2H2a+r0x7VUKoZkVoQGi84aAiAClNgG0kY2XSo7Dtauhk+y3v5BILJlR9J2w3hu\r\ndnN2dQ==\n-----END CERTIFICATE-----",
+        "before": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUdUypFTocsueNEd0xdqA+GhdMPn8wCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOTJhOTA1\r\nOWQ1ODJlMB4XDTI2MTEzMDEyMDc1OVoXDTI3MTEzMDEzMDc1OVowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOTJhOTA1OWQ1ODJlMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEI31PIGriAJPG8pNXag6JUq/dM42kzhnV\r\n0MDP2Rg5HvMW2tcszYUidp1U56M9zcPv5i38sg/Dt8dgapKz9BR6xKNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFDrCo86q\r\nmUIvzzNS040HcOJIeAWBMAoGCCqGSM49BAMCA0kAMEYCIQC4CiicpITB8gPMYQ33\r\nytz6Ab3306fY/fKxG1fqT/NxrgIhAID6cBhy4gd2g1T8I5Ej8T2KgGIdn/wTmvxh\r\n/3TSCEOH\n-----END CERTIFICATE-----"
       }
     },
     {
@@ -178,7 +268,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T12:25:35.438374487Z",
+          "time": "2026-11-30T13:08:00.242700137Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -188,7 +278,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T12:25:35.466574749Z",
+          "time": "2026-11-30T13:08:00.260918768Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -197,7 +287,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T12:25:35.492225741Z",
+          "time": "2026-11-30T13:08:00.277840645Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -206,7 +296,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T12:25:35.605384994Z",
+          "time": "2026-11-30T13:08:00.300389328Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -215,7 +305,28 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T12:25:35.984222671Z",
+          "time": "2026-11-30T13:08:00.461227909Z",
+          "method": "CONNECT",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "intercepted": true,
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T13:08:00.46428425Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "intercepted": true,
+          "generation": 1
+        },
+        {
+          "time": "2026-11-30T13:08:00.765388776Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,

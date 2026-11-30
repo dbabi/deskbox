@@ -4,12 +4,15 @@ package fakert
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -161,6 +164,22 @@ func (f *Runtime) Kill(id string) error {
 
 func (f *Runtime) Exec(_ context.Context, id string, argv []string) ([]byte, error) {
 	return []byte(id + ":" + strings.Join(argv, " ")), nil
+}
+
+// Client sends requests through sandbox id's egress socket, as the sandbox's browser does, CONNECT for HTTPS
+// included. It trusts roots for TLS, as the browser trusts its NSS store.
+func (f *Runtime) Client(id string, roots *x509.CertPool) *http.Client {
+	f.Mu.Lock()
+	sock := filepath.Join(f.dirs[id], "egress.sock")
+	f.Mu.Unlock()
+	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		Proxy: http.ProxyURL(&url.URL{Scheme: "http", Host: "egress.sock"}),
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "unix", sock)
+		},
+		TLSClientConfig:   &tls.Config{RootCAs: roots},
+		DisableKeepAlives: true,
+	}}
 }
 
 // Get fetches url through sandbox id's egress socket, as the guest's forwarder would.

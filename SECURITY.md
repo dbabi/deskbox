@@ -17,6 +17,7 @@ A sandbox should not be able to:
 - reach any network destination except through its egress proxy, and through the proxy only hosts on its session's
   allowlist, and only names that resolve to public addresses
 - read the credential the proxy adds for it, or another session's
+- read the private key of the CA its proxy terminates TLS with, or another sandbox's
 - keep any state across a reset
 - run anything as host root, or reach another sandbox's sockets
 
@@ -29,7 +30,14 @@ How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test th
   `deskboxd --socket` serves the API on a Unix socket that admits only the uids and the group given with
   `--allow-uid` and `--allow-gid`, as the kernel reports them (SO_PEERCRED, SO_PEERGROUPS); `--listen=` turns the TCP
   API off. Every allowed caller can drive every session.
-- Credential injection covers plain HTTP only; HTTPS goes through an opaque CONNECT tunnel.
+- For credential hosts the proxy terminates the sandbox's TLS. Each sandbox's browser trusts a CA of that sandbox's
+  own for every name, so deskboxd's proxy can read and change that sandbox's HTTPS to its credential hosts. The CA's
+  key lives only in deskboxd's memory and goes away with the sandbox. TLS to any other host is an opaque tunnel.
+- Intercepted HTTPS is HTTP/1.1 only and drops WebSocket upgrades, so wss:// to a credential host fails. Browsers
+  send ws:// through CONNECT too, and since the proxy terminates only TLS, ws:// to a credential host is an opaque
+  tunnel without the credential.
+- A credential host that sends request headers back, such as a debug endpoint, shows the sandbox its credential. The
+  proxy refuses TRACE and TRACK to credential hosts, the methods that do this on any server that answers them.
 - runc and crun share the VM's kernel with the sandbox; gVisor is the stronger boundary. Chromium runs with
   `--no-sandbox` because the sandbox's seccomp filter denies the user namespaces chromium's own sandbox needs.
 - The guest is untrusted, and deskboxd parses its messages; size caps and strict framing limit that surface. Go fuzz

@@ -23,7 +23,8 @@ session:
 
 - starts from a clean image: one read-only rootfs shared by all sandboxes, all writable state on tmpfs
 - has no network: its only way out is a Unix socket to a proxy that enforces the session's egress allowlist
-- has its own credential, minted per session and added by the proxy, so the secret never enters the sandbox
+- has its own credential, minted per session and added by the proxy on HTTP and HTTPS, so the secret never enters
+  the sandbox
 - resets in about 20 ms (0.2 s under gVisor), by swapping in a pre-booted sandbox from a warm pool and opening the page
   over the browser's DevTools pipe
 
@@ -35,8 +36,9 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
  Mac (127.0.0.1:18170) ── Lima VM "deskbox" (vz) ─────────────────────────────────────────────────────
                           deskboxd (root)
                             API :18170 ─ session manager ─ warm pool
-                            egress proxy (one per sandbox) ── allowlist, pinned dial, credential injection
-                            stand-in upstream :18171 (app.deskbox.test, other.deskbox.test)
+                            egress proxy (one per sandbox) ── allowlist, pinned dial, credential injection,
+                                                              TLS for credential hosts with the sandbox's own CA
+                            stand-in upstream :18171 http, :18172 https (app.deskbox.test, other.deskbox.test)
                                │ ctl.sock     │ egress.sock      (per-sandbox Unix sockets, bind-mounted in)
                           ┌────┴──────────────┴─────────────────────────────┐
                           │ sandbox: OCI container (runc | crun | runsc)     │
@@ -47,8 +49,9 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
 ```
 
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
-- `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, runs actions on the X display, opens pages
-  over chromium's DevTools pipe (no TCP port), forwards chromium's proxy port to the egress socket.
+- `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, puts the sandbox's CA certificate in
+  chromium's NSS store, runs actions on the X display, opens pages over chromium's DevTools pipe (no TCP port),
+  forwards chromium's proxy port to the egress socket.
 - `cmd/deskbox`: the scripted driver (`demo`; `--record` also keeps the session as an animated GIF and an action
   trace), isolation checks (`verify`; `--probes` adds the escape probes of `internal/probe`), timings (`bench`; with
   `--trace` it also saves every run's timeline, which `hack/trace-svg.py` draws) and a Claude computer-use loop
@@ -66,7 +69,7 @@ POST   /v1/sessions                 {"allow":["app.deskbox.test"], "credentials"
 POST   /v1/sessions/{id}/actions    {"action":"left_click","coordinate":[400,314]}   {"action":"type","text":"hi"}   {"action":"screenshot"}
 GET    /v1/sessions/{id}/screenshot image/png
 POST   /v1/sessions/{id}/reset      fresh sandbox, fresh credential, same session id
-GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header, generation
+GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header, intercepted, generation
                                     ?format=jsonl: the same as JSON Lines (application/x-ndjson), one event per line
 GET    /v1/sessions/{id}/trace      a timeline per create and reset: claim, boot, X, browser, DevTools, navigate, first page request
 DELETE /v1/sessions/{id}
@@ -84,6 +87,11 @@ it checked. It also caps each sandbox's requests and tunnels in flight (`--egres
 session carries both ways over its whole life, resets included (`--egress-bytes`, default 1 GiB). Each connection also
 costs 512 bytes plus its host name, for the lookup and the handshake. The egress log shows those refusals as
 `conn_limit` and `byte_limit`.
+
+A credential host (an exact allow entry) gets the session's credential on plain HTTP and on HTTPS. For HTTPS the
+proxy terminates the browser's TLS with a certificate from a CA deskboxd made for that sandbox, and opens its own TLS
+to the host. The guest puts the CA's certificate, never its key, in chromium's NSS store. CONNECT to any other host is
+an opaque tunnel.
 
 ## Run it
 

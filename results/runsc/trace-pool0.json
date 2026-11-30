@@ -1,236 +1,81 @@
 {
   "label": "pool0",
-  "when": "2026-11-30T12:31:07.582301Z",
+  "when": "2026-11-30T13:12:58.239499Z",
   "runs": [
     {
-      "session": "s-8824815f54ed8d3a",
+      "session": "s-b5896e9a29ef5e2a",
       "generations": [
         {
           "generation": 1,
           "op": "create",
-          "sandbox": "dbx-b69f5ff6cdbd",
+          "sandbox": "dbx-e17845c40650",
           "warm": false,
-          "start": "2026-11-30T12:29:46.363966146Z",
+          "start": "2026-11-30T13:12:04.241951127Z",
           "spans": [
             {
               "name": "create",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2371.944
+              "duration_ms": 778.392
             },
             {
               "name": "boot",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2134.533
+              "duration_ms": 645.944
             },
             {
               "name": "prepare",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 0.77
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2134.547
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.771,
-              "duration_ms": 64.675
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 65.446,
-              "duration_ms": 2069.087
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 93.534,
-              "duration_ms": 152
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 245.534,
-              "duration_ms": 1682
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1927.534,
-              "duration_ms": 207
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 2134.549,
-              "duration_ms": 237.394
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 2277.383,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-0dfa19ac5f22",
-          "warm": false,
-          "start": "2026-11-30T12:29:48.807440291Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2321.03
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.015,
-              "duration_ms": 2121.142
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.021,
-              "duration_ms": 2121.117
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.021,
-              "duration_ms": 0.707
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.729,
-              "duration_ms": 67.968
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 68.697,
-              "duration_ms": 2052.441
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 85.139,
-              "duration_ms": 198
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 283.139,
-              "duration_ms": 1633
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1916.139,
-              "duration_ms": 205
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 2121.166,
-              "duration_ms": 199.863
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 2252.709,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-e36ff6266956d282",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-1432c54b262d",
-          "warm": false,
-          "start": "2026-11-30T12:29:51.201638968Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1655.261
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1523.847
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.001,
-              "duration_ms": 1523.841
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.001,
               "duration_ms": 0.436
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 645.948
             },
             {
               "name": "runtime_start",
               "source": "host",
               "start_ms": 0.437,
-              "duration_ms": 63.617
+              "duration_ms": 20.743
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 64.055,
-              "duration_ms": 1459.786
+              "start_ms": 21.18,
+              "duration_ms": 624.764
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 81.842,
-              "duration_ms": 144
+              "start_ms": 26.944,
+              "duration_ms": 43
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 225.842,
-              "duration_ms": 1176
+              "start_ms": 69.944,
+              "duration_ms": 465
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1401.842,
-              "duration_ms": 122
+              "start_ms": 534.944,
+              "duration_ms": 111
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1523.849,
-              "duration_ms": 131.411
+              "start_ms": 645.95,
+              "duration_ms": 132.442
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 1606.94,
+              "start_ms": 723.684,
               "duration_ms": 0
             }
           ]
@@ -238,74 +83,74 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-c29a3f9a1df7",
+          "sandbox": "dbx-88b2ba455ff5",
           "warm": false,
-          "start": "2026-11-30T12:29:52.900573423Z",
+          "start": "2026-11-30T13:12:05.049131764Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2153.357
+              "duration_ms": 1023.027
             },
             {
               "name": "claim",
               "source": "host",
-              "start_ms": 0.004,
-              "duration_ms": 1882.833
+              "start_ms": 0.005,
+              "duration_ms": 902.394
             },
             {
               "name": "boot",
               "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 1882.825
+              "start_ms": 0.006,
+              "duration_ms": 902.389
             },
             {
               "name": "prepare",
               "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 3.669
+              "start_ms": 0.006,
+              "duration_ms": 2.577
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 3.675,
-              "duration_ms": 47.696
+              "start_ms": 2.583,
+              "duration_ms": 31.669
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 51.371,
-              "duration_ms": 1831.459
+              "start_ms": 34.253,
+              "duration_ms": 868.142
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 74.83,
-              "duration_ms": 111
+              "start_ms": 50.395,
+              "duration_ms": 140
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 185.83,
-              "duration_ms": 1498
+              "start_ms": 190.395,
+              "duration_ms": 594
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1683.83,
-              "duration_ms": 199
+              "start_ms": 784.395,
+              "duration_ms": 118
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1882.841,
-              "duration_ms": 270.516
+              "start_ms": 902.401,
+              "duration_ms": 120.626
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2089.356,
+              "start_ms": 966.553,
               "duration_ms": 0
             }
           ]
@@ -313,79 +158,79 @@
       ]
     },
     {
-      "session": "s-c425270436bc93e9",
+      "session": "s-cdf7e921cddd34b0",
       "generations": [
         {
           "generation": 1,
           "op": "create",
-          "sandbox": "dbx-b57181bacff4",
+          "sandbox": "dbx-2eaee38ccbcb",
           "warm": false,
-          "start": "2026-11-30T12:29:55.110317709Z",
+          "start": "2026-11-30T13:12:06.103081763Z",
           "spans": [
             {
               "name": "create",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2071.547
+              "duration_ms": 688.953
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 562.988
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.315
             },
             {
               "name": "claim",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1712.797
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.001,
-              "duration_ms": 1712.785
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.001,
-              "duration_ms": 2.255
+              "duration_ms": 562.994
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 2.256,
-              "duration_ms": 54.001
+              "start_ms": 0.315,
+              "duration_ms": 18.649
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 56.257,
-              "duration_ms": 1656.529
+              "start_ms": 18.965,
+              "duration_ms": 544.024
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 69.786,
-              "duration_ms": 154
+              "start_ms": 24.989,
+              "duration_ms": 47
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 223.786,
-              "duration_ms": 1244
+              "start_ms": 71.989,
+              "duration_ms": 389
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1467.786,
-              "duration_ms": 245
+              "start_ms": 460.989,
+              "duration_ms": 102
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1712.8,
-              "duration_ms": 358.747
+              "start_ms": 562.995,
+              "duration_ms": 125.957
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 1937.38,
+              "start_ms": 638.72,
               "duration_ms": 0
             }
           ]
@@ -393,154 +238,309 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-f80a0979e0b3",
+          "sandbox": "dbx-01a3fc3771ab",
           "warm": false,
-          "start": "2026-11-30T12:29:57.273132652Z",
+          "start": "2026-11-30T13:12:06.827967065Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2643.815
+              "duration_ms": 1055.018
             },
             {
               "name": "claim",
               "source": "host",
+              "start_ms": 0.003,
+              "duration_ms": 937.73
+            },
+            {
+              "name": "boot",
+              "source": "host",
               "start_ms": 0.004,
-              "duration_ms": 2434.855
+              "duration_ms": 937.723
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.004,
+              "duration_ms": 0.352
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.356,
+              "duration_ms": 29.471
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 29.828,
+              "duration_ms": 907.899
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 40.728,
+              "duration_ms": 164
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 204.728,
+              "duration_ms": 622
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 826.728,
+              "duration_ms": 111
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 937.736,
+              "duration_ms": 117.282
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1021.708,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-b659f46a5490b909",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-972cd5d65283",
+          "warm": false,
+          "start": "2026-11-30T13:12:07.911152647Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1064.806
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 989.36
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1.461
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 989.363
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 1.462,
+              "duration_ms": 18.783
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 20.245,
+              "duration_ms": 969.115
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 25.36,
+              "duration_ms": 44
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 69.36,
+              "duration_ms": 801
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 870.36,
+              "duration_ms": 119
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 989.364,
+              "duration_ms": 75.441
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1037.727,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-7b3cac4edace",
+          "warm": false,
+          "start": "2026-11-30T13:12:09.004624849Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1127.153
             },
             {
               "name": "boot",
               "source": "host",
               "start_ms": 0.005,
-              "duration_ms": 2434.846
+              "duration_ms": 1024.459
             },
             {
               "name": "prepare",
               "source": "host",
               "start_ms": 0.005,
-              "duration_ms": 0.335
+              "duration_ms": 1.165
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1024.466
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 1.17,
+              "duration_ms": 28.867
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 30.038,
+              "duration_ms": 994.427
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 46.465,
+              "duration_ms": 183
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 229.465,
+              "duration_ms": 554
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 783.465,
+              "duration_ms": 241
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1024.495,
+              "duration_ms": 102.658
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1090.498,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-90e36c358d54ca6d",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-2b34a63a9c0b",
+          "warm": false,
+          "start": "2026-11-30T13:12:10.163015274Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 681.763
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 560.027
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.34
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 560.031
             },
             {
               "name": "runtime_start",
               "source": "host",
               "start_ms": 0.341,
-              "duration_ms": 84.047
+              "duration_ms": 20.347
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 84.388,
-              "duration_ms": 2350.463
+              "start_ms": 20.688,
+              "duration_ms": 539.339
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 104.852,
-              "duration_ms": 296
+              "start_ms": 25.028,
+              "duration_ms": 46
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 400.852,
-              "duration_ms": 1855
+              "start_ms": 71.028,
+              "duration_ms": 394
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 2255.852,
-              "duration_ms": 179
+              "start_ms": 465.028,
+              "duration_ms": 95
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 2434.863,
-              "duration_ms": 208.952
+              "start_ms": 560.033,
+              "duration_ms": 121.73
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2542.024,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-2ef8dbe741d7e548",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-6c9be8153225",
-          "warm": false,
-          "start": "2026-11-30T12:29:59.975438767Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1827.574
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1564.232
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.001,
-              "duration_ms": 1564.217
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.001,
-              "duration_ms": 0.325
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.326,
-              "duration_ms": 40.79
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 41.116,
-              "duration_ms": 1523.102
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 60.218,
-              "duration_ms": 93
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 153.218,
-              "duration_ms": 1115
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1268.218,
-              "duration_ms": 296
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1564.233,
-              "duration_ms": 263.34
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1711.124,
+              "start_ms": 623.653,
               "duration_ms": 0
             }
           ]
@@ -548,74 +548,74 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-6198eae2d139",
+          "sandbox": "dbx-df1ca8ea4c8f",
           "warm": false,
-          "start": "2026-11-30T12:30:01.850747742Z",
+          "start": "2026-11-30T13:12:10.869200615Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2246.853
+              "duration_ms": 1025.057
             },
             {
               "name": "claim",
               "source": "host",
-              "start_ms": 0.011,
-              "duration_ms": 2033.632
+              "start_ms": 0.003,
+              "duration_ms": 908.859
             },
             {
               "name": "boot",
               "source": "host",
-              "start_ms": 0.012,
-              "duration_ms": 2033.617
+              "start_ms": 0.004,
+              "duration_ms": 908.855
             },
             {
               "name": "prepare",
               "source": "host",
-              "start_ms": 0.012,
-              "duration_ms": 3.232
+              "start_ms": 0.004,
+              "duration_ms": 1.36
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 3.244,
-              "duration_ms": 57.671
+              "start_ms": 1.365,
+              "duration_ms": 35.172
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 60.916,
-              "duration_ms": 1972.713
+              "start_ms": 36.538,
+              "duration_ms": 872.321
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 85.629,
-              "duration_ms": 210
+              "start_ms": 44.859,
+              "duration_ms": 136
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 295.629,
-              "duration_ms": 1562
+              "start_ms": 180.859,
+              "duration_ms": 614
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1857.629,
-              "duration_ms": 176
+              "start_ms": 794.859,
+              "duration_ms": 114
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 2033.646,
-              "duration_ms": 213.206
+              "start_ms": 908.865,
+              "duration_ms": 116.192
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2153.774,
+              "start_ms": 973.219,
               "duration_ms": 0
             }
           ]
@@ -623,79 +623,79 @@
       ]
     },
     {
-      "session": "s-cb92f73f43eafe9d",
+      "session": "s-04ed8daae63a16c4",
       "generations": [
         {
           "generation": 1,
           "op": "create",
-          "sandbox": "dbx-87eb2a28218d",
+          "sandbox": "dbx-c9e25881faa6",
           "warm": false,
-          "start": "2026-11-30T12:30:04.141467757Z",
+          "start": "2026-11-30T13:12:11.923981442Z",
           "spans": [
             {
               "name": "create",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1465.007
+              "duration_ms": 844.244
             },
             {
               "name": "boot",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1069.409
+              "duration_ms": 712.91
             },
             {
               "name": "prepare",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 0.31
+              "duration_ms": 0.377
             },
             {
               "name": "claim",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1069.417
+              "duration_ms": 712.915
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 0.311,
-              "duration_ms": 33.247
+              "start_ms": 0.378,
+              "duration_ms": 25.228
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 33.559,
-              "duration_ms": 1035.851
+              "start_ms": 25.606,
+              "duration_ms": 687.304
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 47.41,
-              "duration_ms": 53
+              "start_ms": 37.911,
+              "duration_ms": 89
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 100.41,
-              "duration_ms": 715
+              "start_ms": 126.911,
+              "duration_ms": 485
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 815.41,
-              "duration_ms": 254
+              "start_ms": 611.911,
+              "duration_ms": 101
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1069.419,
-              "duration_ms": 395.587
+              "start_ms": 712.917,
+              "duration_ms": 131.327
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 1351.324,
+              "start_ms": 784.502,
               "duration_ms": 0
             }
           ]
@@ -703,74 +703,74 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-72e5242ba6d9",
+          "sandbox": "dbx-85f42d31e4b2",
           "warm": false,
-          "start": "2026-11-30T12:30:05.661888886Z",
+          "start": "2026-11-30T13:12:12.798078166Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2331.705
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.007,
-              "duration_ms": 1980.309
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.007,
-              "duration_ms": 0.972
+              "duration_ms": 993.949
             },
             {
               "name": "claim",
               "source": "host",
-              "start_ms": 0.007,
-              "duration_ms": 1980.322
+              "start_ms": 0.004,
+              "duration_ms": 882.246
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 882.226
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1.235
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 0.98,
-              "duration_ms": 55.204
+              "start_ms": 1.241,
+              "duration_ms": 28.703
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 56.184,
-              "duration_ms": 1924.133
+              "start_ms": 29.944,
+              "duration_ms": 852.287
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 83.317,
-              "duration_ms": 227
+              "start_ms": 39.232,
+              "duration_ms": 183
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 310.317,
-              "duration_ms": 1480
+              "start_ms": 222.232,
+              "duration_ms": 555
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1790.317,
-              "duration_ms": 190
+              "start_ms": 777.232,
+              "duration_ms": 105
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1980.332,
-              "duration_ms": 351.372
+              "start_ms": 882.253,
+              "duration_ms": 111.696
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2199.359,
+              "start_ms": 950.926,
               "duration_ms": 0
             }
           ]
@@ -778,79 +778,79 @@
       ]
     },
     {
-      "session": "s-e14a88ebd51d9586",
+      "session": "s-5fdec7a5d2afc339",
       "generations": [
         {
           "generation": 1,
           "op": "create",
-          "sandbox": "dbx-00f20c2733a3",
+          "sandbox": "dbx-5c48a65acddf",
           "warm": false,
-          "start": "2026-11-30T12:30:08.083091305Z",
+          "start": "2026-11-30T13:12:13.814527771Z",
           "spans": [
             {
               "name": "create",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2699.673
+              "duration_ms": 989.219
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 689.1
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.317
             },
             {
               "name": "claim",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2443.395
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.001,
-              "duration_ms": 2443.374
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.001,
-              "duration_ms": 3.653
+              "duration_ms": 689.108
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 3.654,
-              "duration_ms": 89.163
+              "start_ms": 0.318,
+              "duration_ms": 19.478
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 92.817,
-              "duration_ms": 2350.557
+              "start_ms": 19.797,
+              "duration_ms": 669.303
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 131.375,
-              "duration_ms": 135
+              "start_ms": 32.101,
+              "duration_ms": 47
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 266.375,
-              "duration_ms": 1812
+              "start_ms": 79.101,
+              "duration_ms": 379
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 2078.375,
-              "duration_ms": 365
+              "start_ms": 458.101,
+              "duration_ms": 231
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 2443.409,
-              "duration_ms": 256.264
+              "start_ms": 689.109,
+              "duration_ms": 300.11
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2623.84,
+              "start_ms": 825.289,
               "duration_ms": 0
             }
           ]
@@ -858,74 +858,74 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-f430ed576ee9",
+          "sandbox": "dbx-a856e7f17568",
           "warm": false,
-          "start": "2026-11-30T12:30:10.846334613Z",
+          "start": "2026-11-30T13:12:14.852622903Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2381.213
+              "duration_ms": 1968.332
             },
             {
               "name": "claim",
               "source": "host",
-              "start_ms": 0.017,
-              "duration_ms": 2191.927
+              "start_ms": 0.004,
+              "duration_ms": 1899.352
             },
             {
               "name": "boot",
               "source": "host",
-              "start_ms": 0.018,
-              "duration_ms": 2191.918
+              "start_ms": 0.005,
+              "duration_ms": 1899.346
             },
             {
               "name": "prepare",
               "source": "host",
-              "start_ms": 0.018,
-              "duration_ms": 1.545
+              "start_ms": 0.005,
+              "duration_ms": 0.538
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 1.564,
-              "duration_ms": 70.736
+              "start_ms": 0.543,
+              "duration_ms": 42.991
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 72.3,
-              "duration_ms": 2119.635
+              "start_ms": 43.535,
+              "duration_ms": 1855.815
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 92.936,
-              "duration_ms": 197
+              "start_ms": 60.351,
+              "duration_ms": 184
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 289.936,
-              "duration_ms": 1685
+              "start_ms": 244.351,
+              "duration_ms": 1580
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1974.936,
-              "duration_ms": 217
+              "start_ms": 1824.351,
+              "duration_ms": 75
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 2191.947,
-              "duration_ms": 189.266
+              "start_ms": 1899.363,
+              "duration_ms": 68.968
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2320.445,
+              "start_ms": 1944.651,
               "duration_ms": 0
             }
           ]
@@ -933,26 +933,801 @@
       ]
     },
     {
-      "session": "s-a2cf144879fb5275",
+      "session": "s-f049cdfaeca18ecf",
       "generations": [
         {
           "generation": 1,
           "op": "create",
-          "sandbox": "dbx-ec8e0cb813e3",
+          "sandbox": "dbx-71fb77e0364a",
           "warm": false,
-          "start": "2026-11-30T12:30:13.295388324Z",
+          "start": "2026-11-30T13:12:16.845718208Z",
           "spans": [
             {
               "name": "create",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1422.555
+              "duration_ms": 1224.481
             },
             {
               "name": "boot",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1277.071
+              "duration_ms": 1041.053
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.357
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1041.063
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.358,
+              "duration_ms": 21.917
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 22.276,
+              "duration_ms": 1018.778
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 27.054,
+              "duration_ms": 55
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 82.054,
+              "duration_ms": 776
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 858.054,
+              "duration_ms": 183
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1041.065,
+              "duration_ms": 183.416
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1144.135,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-cdca040e90cd",
+          "warm": false,
+          "start": "2026-11-30T13:12:18.109232459Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1615.825
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.004,
+              "duration_ms": 1468.373
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1468.364
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1.666
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 1.671,
+              "duration_ms": 44.99
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 46.662,
+              "duration_ms": 1421.708
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 62.37,
+              "duration_ms": 226
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 288.37,
+              "duration_ms": 1048
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1336.37,
+              "duration_ms": 132
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1468.38,
+              "duration_ms": 147.445
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1537.671,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-b12e8d45289f5b0c",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-7e1d70b8b2c9",
+          "warm": false,
+          "start": "2026-11-30T13:12:19.776801351Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1441.167
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1299.706
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.042,
+              "duration_ms": 1299.659
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.042,
+              "duration_ms": 0.44
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.482,
+              "duration_ms": 34.687
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 35.17,
+              "duration_ms": 1264.531
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 49.702,
+              "duration_ms": 114
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 163.702,
+              "duration_ms": 1017
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1180.702,
+              "duration_ms": 119
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1299.707,
+              "duration_ms": 141.459
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1387.908,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-ee8ad39b399e",
+          "warm": false,
+          "start": "2026-11-30T13:12:21.255210879Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1688.279
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.004,
+              "duration_ms": 1513.466
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1513.459
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1.252
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 1.257,
+              "duration_ms": 55.544
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 56.802,
+              "duration_ms": 1456.662
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 65.464,
+              "duration_ms": 212
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 277.464,
+              "duration_ms": 1095
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1372.464,
+              "duration_ms": 141
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1513.473,
+              "duration_ms": 174.805
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1608.862,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-f0577ff1b8a3eac4",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-fd4b3ebe86a9",
+          "warm": false,
+          "start": "2026-11-30T13:12:22.992197535Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1304.508
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1141.109
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.593
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1141.116
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.593,
+              "duration_ms": 31.069
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 31.663,
+              "duration_ms": 1109.446
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 39.109,
+              "duration_ms": 84
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 123.109,
+              "duration_ms": 906
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1029.109,
+              "duration_ms": 112
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1141.117,
+              "duration_ms": 163.39
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1248.511,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-a50a7a9988f1",
+          "warm": false,
+          "start": "2026-11-30T13:12:24.333742347Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 2400.865
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 2237.12
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 0.925
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 2237.13
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.931,
+              "duration_ms": 41.435
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 42.366,
+              "duration_ms": 2194.76
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 55.126,
+              "duration_ms": 198
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 253.126,
+              "duration_ms": 1759
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 2012.126,
+              "duration_ms": 225
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 2237.138,
+              "duration_ms": 163.727
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 2341.113,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-64990671a6c8ee52",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-803888955f1d",
+          "warm": false,
+          "start": "2026-11-30T13:12:26.778896342Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1404.739
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1241.303
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.45
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1241.31
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.45,
+              "duration_ms": 33.965
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 34.415,
+              "duration_ms": 1206.888
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 44.304,
+              "duration_ms": 75
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 119.304,
+              "duration_ms": 986
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1105.304,
+              "duration_ms": 136
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1241.311,
+              "duration_ms": 163.428
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1336.796,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-6a8a30ebadf9",
+          "warm": false,
+          "start": "2026-11-30T13:12:28.232243447Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1952.461
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1684.207
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 1684.198
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 0.544
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.551,
+              "duration_ms": 39.745
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 40.296,
+              "duration_ms": 1643.908
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 57.204,
+              "duration_ms": 166
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 223.204,
+              "duration_ms": 1318
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1541.204,
+              "duration_ms": 143
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1684.215,
+              "duration_ms": 268.245
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1830.636,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-8e0bcf2512a0bbda",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-8addb957ca75",
+          "warm": false,
+          "start": "2026-11-30T13:12:30.23903111Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1232.99
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1082.949
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.98
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1082.958
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.981,
+              "duration_ms": 31.218
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 32.199,
+              "duration_ms": 1050.751
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 38.95,
+              "duration_ms": 94
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 132.95,
+              "duration_ms": 720
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 852.95,
+              "duration_ms": 230
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1082.96,
+              "duration_ms": 150.029
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1172.759,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-36df8ad7069e",
+          "warm": false,
+          "start": "2026-11-30T13:12:31.509201602Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1861.829
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1620.325
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 1620.313
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 1.677
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 1.683,
+              "duration_ms": 50.659
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 52.343,
+              "duration_ms": 1567.976
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 70.319,
+              "duration_ms": 191
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 261.319,
+              "duration_ms": 1160
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1421.319,
+              "duration_ms": 199
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1620.333,
+              "duration_ms": 241.496
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1786.89,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-b017dc38a9c34c79",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-1401554bbda8",
+          "warm": false,
+          "start": "2026-11-30T13:12:33.425447779Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1205.533
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1041.443
             },
             {
               "name": "prepare",
@@ -964,1443 +1739,48 @@
               "name": "claim",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1277.077
+              "duration_ms": 1041.461
             },
             {
               "name": "runtime_start",
               "source": "host",
               "start_ms": 0.466,
-              "duration_ms": 56.063
+              "duration_ms": 32.46
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 56.53,
-              "duration_ms": 1220.542
+              "start_ms": 32.926,
+              "duration_ms": 1008.517
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 70.072,
-              "duration_ms": 98
+              "start_ms": 46.443,
+              "duration_ms": 93
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 168.072,
-              "duration_ms": 1012
+              "start_ms": 139.443,
+              "duration_ms": 730
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1180.072,
-              "duration_ms": 97
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1277.079,
-              "duration_ms": 145.476
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1344.38,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-5de7e46ffa24",
-          "warm": false,
-          "start": "2026-11-30T12:30:14.757802951Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1740.874
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 1656.199
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.007,
-              "duration_ms": 1656.192
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.007,
-              "duration_ms": 1.66
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 1.667,
-              "duration_ms": 65.426
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 67.094,
-              "duration_ms": 1589.104
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 94.199,
-              "duration_ms": 193
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 287.199,
-              "duration_ms": 1286
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1573.199,
-              "duration_ms": 83
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1656.208,
-              "duration_ms": 84.666
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1699.753,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-7e7b51c14179ed3b",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-6e8f661a37ca",
-          "warm": false,
-          "start": "2026-11-30T12:30:16.528008789Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1303.824
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1064.244
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.224
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1064.253
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.225,
-              "duration_ms": 24.242
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 24.467,
-              "duration_ms": 1039.777
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 32.245,
-              "duration_ms": 42
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 74.245,
-              "duration_ms": 747
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 821.245,
-              "duration_ms": 243
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1064.255,
-              "duration_ms": 239.568
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1204.126,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-43a30856a00a",
-          "warm": false,
-          "start": "2026-11-30T12:30:17.897409073Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2144.493
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.007,
-              "duration_ms": 1965.083
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.008,
-              "duration_ms": 1965.055
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.008,
-              "duration_ms": 1.775
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 1.783,
-              "duration_ms": 59.035
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 60.819,
-              "duration_ms": 1904.244
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 82.064,
-              "duration_ms": 175
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 257.064,
-              "duration_ms": 1475
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1732.064,
-              "duration_ms": 233
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1965.094,
-              "duration_ms": 179.398
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 2104.854,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-404203ba9d9e3014",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-b861850b9138",
-          "warm": false,
-          "start": "2026-11-30T12:30:20.094860145Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1053.265
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 966.661
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.373
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 966.667
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.373,
-              "duration_ms": 36.057
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 36.43,
-              "duration_ms": 930.231
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 58.662,
-              "duration_ms": 87
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 145.662,
-              "duration_ms": 697
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 842.662,
-              "duration_ms": 124
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 966.669,
-              "duration_ms": 86.596
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1029.489,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-16c379e4b40f",
-          "warm": false,
-          "start": "2026-11-30T12:30:21.183070119Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2080.42
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.004,
-              "duration_ms": 1822.128
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 1822.12
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 0.382
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.388,
-              "duration_ms": 49.682
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 50.07,
-              "duration_ms": 1772.055
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 71.126,
-              "duration_ms": 135
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 206.126,
-              "duration_ms": 1429
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1635.126,
-              "duration_ms": 187
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1822.135,
-              "duration_ms": 258.284
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1980.079,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-f191a991c3bae83e",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-f4610c18e63c",
-          "warm": false,
-          "start": "2026-11-30T12:30:23.314219594Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1679.985
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1508.559
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.304
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1508.566
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.305,
-              "duration_ms": 40.734
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 41.04,
-              "duration_ms": 1467.52
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 52.56,
-              "duration_ms": 140
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 192.56,
-              "duration_ms": 1174
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1366.56,
-              "duration_ms": 142
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1508.568,
-              "duration_ms": 171.416
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1599.872,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-abf3d42bd826",
-          "warm": false,
-          "start": "2026-11-30T12:30:25.033109172Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1584.146
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 1378.347
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 1378.337
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 0.403
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.409,
-              "duration_ms": 43.18
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 43.59,
-              "duration_ms": 1334.752
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 87.343,
-              "duration_ms": 110
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 197.343,
-              "duration_ms": 1057
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1254.343,
-              "duration_ms": 124
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1378.355,
-              "duration_ms": 205.791
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1506.399,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-4173b134e391fd9b",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-172492457952",
-          "warm": false,
-          "start": "2026-11-30T12:30:26.677389611Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1740.593
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1505.934
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.299
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1505.942
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.3,
-              "duration_ms": 41.374
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 41.674,
-              "duration_ms": 1464.261
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 58.935,
-              "duration_ms": 108
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 166.935,
-              "duration_ms": 1169
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1335.935,
-              "duration_ms": 170
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1505.944,
-              "duration_ms": 234.648
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1642.482,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-c8208326c604",
-          "warm": false,
-          "start": "2026-11-30T12:30:28.469951572Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2321.321
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 2048.485
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 2048.475
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 3.21
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 3.216,
-              "duration_ms": 49.86
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 53.076,
-              "duration_ms": 1995.405
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 70.482,
-              "duration_ms": 183
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 253.482,
-              "duration_ms": 1598
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1851.482,
-              "duration_ms": 197
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 2048.493,
-              "duration_ms": 272.827
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 2213.743,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-78346575e67324a4",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-662ec914bd6c",
-          "warm": false,
-          "start": "2026-11-30T12:30:30.850771748Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1392.291
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1149.479
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.526
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1149.487
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.527,
-              "duration_ms": 37.288
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 37.815,
-              "duration_ms": 1111.664
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 52.479,
-              "duration_ms": 118
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 170.479,
-              "duration_ms": 795
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 965.479,
-              "duration_ms": 184
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1149.489,
-              "duration_ms": 242.802
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1296.622,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-6e33c0b2fdc5",
-          "warm": false,
-          "start": "2026-11-30T12:30:32.28322273Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1936.318
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.004,
-              "duration_ms": 1697.529
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 1697.521
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 0.321
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.327,
-              "duration_ms": 41.748
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 42.075,
-              "duration_ms": 1655.45
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 57.526,
-              "duration_ms": 137
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 194.526,
-              "duration_ms": 1295
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1489.526,
-              "duration_ms": 208
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1697.537,
-              "duration_ms": 238.781
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1850.202,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-59893c6bdfed94ca",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-44ed7eb933b6",
-          "warm": false,
-          "start": "2026-11-30T12:30:34.275900509Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1738.163
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1533.022
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1.376
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1533.035
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 1.376,
-              "duration_ms": 37.102
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 38.479,
-              "duration_ms": 1494.544
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 53.023,
-              "duration_ms": 111
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 164.023,
-              "duration_ms": 1179
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1343.023,
-              "duration_ms": 190
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1533.037,
-              "duration_ms": 205.125
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1665.121,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-025e9f5f74a2",
-          "warm": false,
-          "start": "2026-11-30T12:30:36.059671685Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2185.109
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.004,
-              "duration_ms": 1963.142
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 1963.133
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 0.906
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.912,
-              "duration_ms": 72.146
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 73.058,
-              "duration_ms": 1890.081
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 95.139,
-              "duration_ms": 189
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 284.139,
-              "duration_ms": 1488
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1772.139,
-              "duration_ms": 191
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1963.149,
-              "duration_ms": 221.959
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 2115.85,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-5711b09d77166e58",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-c256c490434b",
-          "warm": false,
-          "start": "2026-11-30T12:30:38.300428884Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1750.492
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1514.75
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.395
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1514.763
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.396,
-              "duration_ms": 39.691
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 40.087,
-              "duration_ms": 1474.663
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 54.751,
-              "duration_ms": 136
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 190.751,
-              "duration_ms": 1135
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1325.751,
-              "duration_ms": 189
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1514.765,
-              "duration_ms": 235.726
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1650.742,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-e5b66be9207d",
-          "warm": false,
-          "start": "2026-11-30T12:30:40.105202159Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2481.019
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 2340.742
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 2340.729
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 0.381
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.387,
-              "duration_ms": 52.486
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 52.874,
-              "duration_ms": 2287.861
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 66.736,
-              "duration_ms": 174
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 240.736,
-              "duration_ms": 1935
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 2175.736,
-              "duration_ms": 165
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 2340.75,
-              "duration_ms": 140.268
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 2421.374,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-2f60e4e79f7c4746",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-c14fb8d20d93",
-          "warm": false,
-          "start": "2026-11-30T12:30:42.634030523Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1321.272
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1075.859
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.278
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1075.868
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.279,
-              "duration_ms": 33.199
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 33.479,
-              "duration_ms": 1042.38
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 41.86,
-              "duration_ms": 55
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 96.86,
-              "duration_ms": 774
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 870.86,
-              "duration_ms": 205
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1075.87,
-              "duration_ms": 245.402
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1210.046,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-fefbcd284839",
-          "warm": false,
-          "start": "2026-11-30T12:30:44.112735049Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 3672.689
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.004,
-              "duration_ms": 2947.075
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 2947.065
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.005,
-              "duration_ms": 1.361
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 1.366,
-              "duration_ms": 50.675
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 52.042,
-              "duration_ms": 2895.027
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 70.07,
-              "duration_ms": 162
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 232.07,
-              "duration_ms": 2193
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 2425.07,
-              "duration_ms": 522
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 2947.082,
-              "duration_ms": 725.606
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 3381.264,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-92dacfcef4c3b94f",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-42094623f5c5",
-          "warm": false,
-          "start": "2026-11-30T12:30:47.856165842Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2258.959
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2123.019
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.353
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 2123.152
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.354,
-              "duration_ms": 48.532
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 48.887,
-              "duration_ms": 2074.133
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 64.02,
-              "duration_ms": 162
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 226.02,
-              "duration_ms": 1725
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1951.02,
+              "start_ms": 869.443,
               "duration_ms": 172
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 2123.155,
-              "duration_ms": 135.803
+              "start_ms": 1041.463,
+              "duration_ms": 164.069
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2220.616,
+              "start_ms": 1130.623,
               "duration_ms": 0
             }
           ]
@@ -2408,74 +1788,74 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-3af4a0ef17a6",
+          "sandbox": "dbx-91b00c8f3c4f",
           "warm": false,
-          "start": "2026-11-30T12:30:50.168957448Z",
+          "start": "2026-11-30T13:12:34.697655119Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2104.618
+              "duration_ms": 1716.087
             },
             {
               "name": "boot",
               "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 1985.508
+              "start_ms": 0.005,
+              "duration_ms": 1598.894
             },
             {
               "name": "prepare",
               "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 0.689
+              "start_ms": 0.005,
+              "duration_ms": 0.448
             },
             {
               "name": "claim",
               "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 1985.515
+              "start_ms": 0.005,
+              "duration_ms": 1598.9
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 0.696,
-              "duration_ms": 78.538
+              "start_ms": 0.453,
+              "duration_ms": 50.661
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 79.235,
-              "duration_ms": 1906.279
+              "start_ms": 51.115,
+              "duration_ms": 1547.784
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 94.515,
-              "duration_ms": 181
+              "start_ms": 77.9,
+              "duration_ms": 215
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 275.515,
-              "duration_ms": 1603
+              "start_ms": 292.9,
+              "duration_ms": 1197
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1878.515,
-              "duration_ms": 107
+              "start_ms": 1489.9,
+              "duration_ms": 109
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1985.523,
-              "duration_ms": 119.094
+              "start_ms": 1598.907,
+              "duration_ms": 117.179
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2059.187,
+              "start_ms": 1677.97,
               "duration_ms": 0
             }
           ]
@@ -2483,79 +1863,79 @@
       ]
     },
     {
-      "session": "s-5f5ee8ecd78e70e3",
+      "session": "s-44f721c62968be92",
       "generations": [
         {
           "generation": 1,
           "op": "create",
-          "sandbox": "dbx-c3a331da0a51",
+          "sandbox": "dbx-2698e0b41d90",
           "warm": false,
-          "start": "2026-11-30T12:30:52.31333395Z",
+          "start": "2026-11-30T13:12:36.453966337Z",
           "spans": [
             {
               "name": "create",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1294.225
+              "duration_ms": 1289.56
             },
             {
               "name": "boot",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1044.754
+              "duration_ms": 1134.164
             },
             {
               "name": "prepare",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2.517
+              "duration_ms": 0.517
             },
             {
               "name": "claim",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1044.78
+              "duration_ms": 1134.171
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 2.518,
-              "duration_ms": 30.041
+              "start_ms": 0.518,
+              "duration_ms": 28.191
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 32.559,
-              "duration_ms": 1012.196
+              "start_ms": 28.709,
+              "duration_ms": 1105.455
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 42.755,
-              "duration_ms": 46
+              "start_ms": 36.164,
+              "duration_ms": 71
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 88.755,
-              "duration_ms": 740
+              "start_ms": 107.164,
+              "duration_ms": 879
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 828.755,
-              "duration_ms": 216
+              "start_ms": 986.164,
+              "duration_ms": 148
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1044.795,
-              "duration_ms": 249.43
+              "start_ms": 1134.173,
+              "duration_ms": 155.387
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 1215.917,
+              "start_ms": 1227.996,
               "duration_ms": 0
             }
           ]
@@ -2563,74 +1943,74 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-a69465624277",
+          "sandbox": "dbx-b54d023bc13a",
           "warm": false,
-          "start": "2026-11-30T12:30:53.661585265Z",
+          "start": "2026-11-30T13:12:37.793377921Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2274.886
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.016,
-              "duration_ms": 1994.331
+              "duration_ms": 1521.357
             },
             {
               "name": "boot",
               "source": "host",
-              "start_ms": 0.017,
-              "duration_ms": 1994.322
+              "start_ms": 0.005,
+              "duration_ms": 1350.366
             },
             {
               "name": "prepare",
               "source": "host",
-              "start_ms": 0.017,
-              "duration_ms": 3.648
+              "start_ms": 0.005,
+              "duration_ms": 1.013
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1350.421
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 3.666,
-              "duration_ms": 57.627
+              "start_ms": 1.019,
+              "duration_ms": 43.888
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 61.293,
-              "duration_ms": 1933.045
+              "start_ms": 44.908,
+              "duration_ms": 1305.463
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 73.339,
-              "duration_ms": 217
+              "start_ms": 65.372,
+              "duration_ms": 130
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 290.339,
-              "duration_ms": 1454
+              "start_ms": 195.372,
+              "duration_ms": 1020
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1744.339,
-              "duration_ms": 250
+              "start_ms": 1215.372,
+              "duration_ms": 135
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1994.35,
-              "duration_ms": 280.535
+              "start_ms": 1350.468,
+              "duration_ms": 170.888
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2166.57,
+              "start_ms": 1453.088,
               "duration_ms": 0
             }
           ]
@@ -2638,79 +2018,79 @@
       ]
     },
     {
-      "session": "s-10f1cdf82a967bdc",
+      "session": "s-eb7a22ac23f9f43d",
       "generations": [
         {
           "generation": 1,
           "op": "create",
-          "sandbox": "dbx-1e8910b59201",
+          "sandbox": "dbx-07c070e340df",
           "warm": false,
-          "start": "2026-11-30T12:30:55.98843054Z",
+          "start": "2026-11-30T13:12:39.359763593Z",
           "spans": [
             {
               "name": "create",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1215.488
+              "duration_ms": 1249.085
             },
             {
               "name": "boot",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1071.4
+              "duration_ms": 1149.445
             },
             {
               "name": "prepare",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 4.088
+              "duration_ms": 0.474
             },
             {
               "name": "claim",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1071.41
+              "duration_ms": 1149.513
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 4.089,
-              "duration_ms": 33.35
+              "start_ms": 0.475,
+              "duration_ms": 34.811
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 37.439,
-              "duration_ms": 1033.961
+              "start_ms": 35.286,
+              "duration_ms": 1114.159
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 44.401,
-              "duration_ms": 61
+              "start_ms": 48.446,
+              "duration_ms": 106
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 105.401,
-              "duration_ms": 791
+              "start_ms": 154.446,
+              "duration_ms": 906
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 896.401,
-              "duration_ms": 175
+              "start_ms": 1060.446,
+              "duration_ms": 89
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1071.411,
-              "duration_ms": 144.076
+              "start_ms": 1149.515,
+              "duration_ms": 99.57
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 1161.637,
+              "start_ms": 1214.445,
               "duration_ms": 0
             }
           ]
@@ -2718,229 +2098,74 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-a1843fffe753",
+          "sandbox": "dbx-38535bf7af38",
           "warm": false,
-          "start": "2026-11-30T12:30:57.247894837Z",
+          "start": "2026-11-30T13:12:40.649573179Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2085.561
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.006,
-              "duration_ms": 1850.289
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0.007,
-              "duration_ms": 1850.281
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0.007,
-              "duration_ms": 1.062
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 1.069,
-              "duration_ms": 49.329
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 50.398,
-              "duration_ms": 1799.889
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 72.288,
-              "duration_ms": 127
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 199.288,
-              "duration_ms": 1456
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1655.288,
-              "duration_ms": 195
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1850.298,
-              "duration_ms": 235.262
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1985.575,
-              "duration_ms": 0
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "session": "s-eed0b1b2a3ec5d69",
-      "generations": [
-        {
-          "generation": 1,
-          "op": "create",
-          "sandbox": "dbx-b5f9470669af",
-          "warm": false,
-          "start": "2026-11-30T12:30:59.388935645Z",
-          "spans": [
-            {
-              "name": "create",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1435.039
-            },
-            {
-              "name": "boot",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1327.217
-            },
-            {
-              "name": "prepare",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 0.341
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1327.223
-            },
-            {
-              "name": "runtime_start",
-              "source": "host",
-              "start_ms": 0.341,
-              "duration_ms": 40.716
-            },
-            {
-              "name": "guest_hello",
-              "source": "host",
-              "start_ms": 41.058,
-              "duration_ms": 1286.159
-            },
-            {
-              "name": "x_ready",
-              "source": "guest",
-              "start_ms": 55.218,
-              "duration_ms": 126
-            },
-            {
-              "name": "browser_window",
-              "source": "guest",
-              "start_ms": 181.218,
-              "duration_ms": 1039
-            },
-            {
-              "name": "devtools_attach",
-              "source": "guest",
-              "start_ms": 1220.218,
-              "duration_ms": 107
-            },
-            {
-              "name": "navigate",
-              "source": "host",
-              "start_ms": 1327.224,
-              "duration_ms": 107.814
-            },
-            {
-              "name": "first_page_request",
-              "source": "standin",
-              "start_ms": 1391.43,
-              "duration_ms": 0
-            }
-          ]
-        },
-        {
-          "generation": 2,
-          "op": "reset",
-          "sandbox": "dbx-47bd2e79af3a",
-          "warm": false,
-          "start": "2026-11-30T12:31:00.860336495Z",
-          "spans": [
-            {
-              "name": "reset",
-              "source": "host",
-              "start_ms": 0,
-              "duration_ms": 1596.433
+              "duration_ms": 1730.778
             },
             {
               "name": "claim",
               "source": "host",
               "start_ms": 0.004,
-              "duration_ms": 1426.754
+              "duration_ms": 1565.089
             },
             {
               "name": "boot",
               "source": "host",
               "start_ms": 0.005,
-              "duration_ms": 1426.746
+              "duration_ms": 1565.081
             },
             {
               "name": "prepare",
               "source": "host",
               "start_ms": 0.005,
-              "duration_ms": 0.341
+              "duration_ms": 0.442
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 0.346,
-              "duration_ms": 39.42
+              "start_ms": 0.448,
+              "duration_ms": 46.918
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 39.766,
-              "duration_ms": 1386.984
+              "start_ms": 47.366,
+              "duration_ms": 1517.72
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 78.751,
-              "duration_ms": 113
+              "start_ms": 62.087,
+              "duration_ms": 166
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 191.751,
-              "duration_ms": 1050
+              "start_ms": 228.087,
+              "duration_ms": 1135
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1241.751,
-              "duration_ms": 185
+              "start_ms": 1363.087,
+              "duration_ms": 202
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1426.76,
-              "duration_ms": 169.672
+              "start_ms": 1565.096,
+              "duration_ms": 165.681
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 1520.107,
+              "start_ms": 1660.849,
               "duration_ms": 0
             }
           ]
@@ -2948,79 +2173,79 @@
       ]
     },
     {
-      "session": "s-1472629e04b3acd1",
+      "session": "s-dac4d4970ee71f86",
       "generations": [
         {
           "generation": 1,
           "op": "create",
-          "sandbox": "dbx-500bce76f365",
+          "sandbox": "dbx-27664cef3d6d",
           "warm": false,
-          "start": "2026-11-30T12:31:02.509143977Z",
+          "start": "2026-11-30T13:12:42.415247535Z",
           "spans": [
             {
               "name": "create",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2304.577
+              "duration_ms": 1244.078
             },
             {
               "name": "boot",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1858.943
+              "duration_ms": 1060.668
             },
             {
               "name": "prepare",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 0.507
+              "duration_ms": 0.357
             },
             {
               "name": "claim",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 1858.954
+              "duration_ms": 1060.676
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 0.508,
-              "duration_ms": 32.991
+              "start_ms": 0.358,
+              "duration_ms": 29.115
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 33.5,
-              "duration_ms": 1825.443
+              "start_ms": 29.473,
+              "duration_ms": 1031.195
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 44.943,
-              "duration_ms": 102
+              "start_ms": 42.669,
+              "duration_ms": 63
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 146.943,
-              "duration_ms": 1414
+              "start_ms": 105.669,
+              "duration_ms": 723
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 1560.943,
-              "duration_ms": 298
+              "start_ms": 828.669,
+              "duration_ms": 232
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 1858.956,
-              "duration_ms": 445.621
+              "start_ms": 1060.678,
+              "duration_ms": 183.4
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2073.393,
+              "start_ms": 1175.988,
               "duration_ms": 0
             }
           ]
@@ -3028,74 +2253,849 @@
         {
           "generation": 2,
           "op": "reset",
-          "sandbox": "dbx-0a70f0e48d3c",
+          "sandbox": "dbx-630d8c75f5a6",
           "warm": false,
-          "start": "2026-11-30T12:31:04.880030029Z",
+          "start": "2026-11-30T13:12:43.706121715Z",
           "spans": [
             {
               "name": "reset",
               "source": "host",
               "start_ms": 0,
-              "duration_ms": 2668.179
-            },
-            {
-              "name": "claim",
-              "source": "host",
-              "start_ms": 0.024,
-              "duration_ms": 2424.021
+              "duration_ms": 1810.272
             },
             {
               "name": "boot",
               "source": "host",
-              "start_ms": 0.025,
-              "duration_ms": 2424.013
+              "start_ms": 0.006,
+              "duration_ms": 1696.026
             },
             {
               "name": "prepare",
               "source": "host",
-              "start_ms": 0.025,
-              "duration_ms": 4.606
+              "start_ms": 0.006,
+              "duration_ms": 0.473
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 1696.16
             },
             {
               "name": "runtime_start",
               "source": "host",
-              "start_ms": 4.631,
-              "duration_ms": 66.457
+              "start_ms": 0.479,
+              "duration_ms": 39.341
             },
             {
               "name": "guest_hello",
               "source": "host",
-              "start_ms": 71.088,
-              "duration_ms": 2352.95
+              "start_ms": 39.821,
+              "duration_ms": 1656.211
             },
             {
               "name": "x_ready",
               "source": "guest",
-              "start_ms": 112.039,
-              "duration_ms": 234
+              "start_ms": 61.033,
+              "duration_ms": 180
             },
             {
               "name": "browser_window",
               "source": "guest",
-              "start_ms": 346.039,
-              "duration_ms": 1866
+              "start_ms": 241.033,
+              "duration_ms": 1343
             },
             {
               "name": "devtools_attach",
               "source": "guest",
-              "start_ms": 2212.039,
-              "duration_ms": 212
+              "start_ms": 1584.033,
+              "duration_ms": 112
             },
             {
               "name": "navigate",
               "source": "host",
-              "start_ms": 2424.048,
-              "duration_ms": 244.131
+              "start_ms": 1696.168,
+              "duration_ms": 114.103
             },
             {
               "name": "first_page_request",
               "source": "standin",
-              "start_ms": 2588.762,
+              "start_ms": 1770.644,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-376931f44888894a",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-d88fb11aad8d",
+          "warm": false,
+          "start": "2026-11-30T13:12:45.547730354Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 995.833
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 818.335
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.365
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 818.341
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.366,
+              "duration_ms": 29.508
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 29.875,
+              "duration_ms": 788.46
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 38.335,
+              "duration_ms": 61
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 99.335,
+              "duration_ms": 582
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 681.335,
+              "duration_ms": 137
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 818.343,
+              "duration_ms": 177.49
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 919.026,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-627df7a356aa",
+          "warm": false,
+          "start": "2026-11-30T13:12:46.588177543Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1391.338
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1286.448
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 1286.442
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 1.611
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 1.618,
+              "duration_ms": 48.119
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 49.737,
+              "duration_ms": 1236.712
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 73.449,
+              "duration_ms": 217
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 290.449,
+              "duration_ms": 913
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1203.449,
+              "duration_ms": 83
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1286.456,
+              "duration_ms": 104.881
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1335.538,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-61367d80795174c2",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-6dfd5acdaf17",
+          "warm": false,
+          "start": "2026-11-30T13:12:48.013640862Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1427.519
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1246.772
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.385
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1246.786
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.385,
+              "duration_ms": 26.504
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 26.89,
+              "duration_ms": 1219.882
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 33.773,
+              "duration_ms": 87
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 120.773,
+              "duration_ms": 993
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1113.773,
+              "duration_ms": 133
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1246.788,
+              "duration_ms": 180.731
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1355.769,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-5a9f5b78237b",
+          "warm": false,
+          "start": "2026-11-30T13:12:49.483991972Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1221.203
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1122.893
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 1122.885
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.006,
+              "duration_ms": 1.179
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 1.185,
+              "duration_ms": 46.528
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 47.713,
+              "duration_ms": 1075.177
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 69.891,
+              "duration_ms": 163
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 232.891,
+              "duration_ms": 817
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1049.891,
+              "duration_ms": 73
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1122.9,
+              "duration_ms": 98.302
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1174.819,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-038a91caaca77f59",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-c0fd5bc9192c",
+          "warm": false,
+          "start": "2026-11-30T13:12:50.738300126Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1036.565
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 765.145
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.347
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 765.152
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.347,
+              "duration_ms": 22.705
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 23.053,
+              "duration_ms": 742.092
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 28.145,
+              "duration_ms": 58
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 86.145,
+              "duration_ms": 487
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 573.145,
+              "duration_ms": 192
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 765.154,
+              "duration_ms": 271.411
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 958.467,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-d7f83fed5806",
+          "warm": false,
+          "start": "2026-11-30T13:12:51.806945816Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1238.777
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1152.942
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 0.733
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1152.946
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.739,
+              "duration_ms": 37.091
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 37.83,
+              "duration_ms": 1115.118
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 58.948,
+              "duration_ms": 152
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 210.948,
+              "duration_ms": 854
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1064.948,
+              "duration_ms": 88
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1152.953,
+              "duration_ms": 85.823
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1198.923,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-003adce809e23b0b",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-bd2f69346788",
+          "warm": false,
+          "start": "2026-11-30T13:12:53.077581989Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1189.445
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 944.555
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 0.362
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 944.563
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.362,
+              "duration_ms": 25.99
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 26.352,
+              "duration_ms": 918.203
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 34.556,
+              "duration_ms": 71
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 105.556,
+              "duration_ms": 593
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 698.556,
+              "duration_ms": 246
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 944.565,
+              "duration_ms": 244.88
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1094.863,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-58ca9184696d",
+          "warm": false,
+          "start": "2026-11-30T13:12:54.305768388Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1574.683
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.007,
+              "duration_ms": 1415.816
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.007,
+              "duration_ms": 2.257
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.007,
+              "duration_ms": 1415.823
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 2.264,
+              "duration_ms": 41.558
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 43.823,
+              "duration_ms": 1372
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 70.824,
+              "duration_ms": 183
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 253.824,
+              "duration_ms": 980
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 1233.824,
+              "duration_ms": 182
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1415.833,
+              "duration_ms": 158.85
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1510.136,
+              "duration_ms": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "session": "s-d9ddec4c99912303",
+      "generations": [
+        {
+          "generation": 1,
+          "op": "create",
+          "sandbox": "dbx-939afd7f03b6",
+          "warm": false,
+          "start": "2026-11-30T13:12:55.91878783Z",
+          "spans": [
+            {
+              "name": "create",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1109.14
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 856.809
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1.002
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 856.816
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 1.002,
+              "duration_ms": 37.354
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 38.357,
+              "duration_ms": 818.452
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 51.809,
+              "duration_ms": 104
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 155.809,
+              "duration_ms": 541
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 696.809,
+              "duration_ms": 160
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 856.817,
+              "duration_ms": 252.322
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1033.153,
+              "duration_ms": 0
+            }
+          ]
+        },
+        {
+          "generation": 2,
+          "op": "reset",
+          "sandbox": "dbx-07e3a56c1aec",
+          "warm": false,
+          "start": "2026-11-30T13:12:57.070001026Z",
+          "spans": [
+            {
+              "name": "reset",
+              "source": "host",
+              "start_ms": 0,
+              "duration_ms": 1153.8
+            },
+            {
+              "name": "boot",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1080.331
+            },
+            {
+              "name": "prepare",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 0.926
+            },
+            {
+              "name": "claim",
+              "source": "host",
+              "start_ms": 0.005,
+              "duration_ms": 1080.338
+            },
+            {
+              "name": "runtime_start",
+              "source": "host",
+              "start_ms": 0.932,
+              "duration_ms": 37.753
+            },
+            {
+              "name": "guest_hello",
+              "source": "host",
+              "start_ms": 38.685,
+              "duration_ms": 1041.651
+            },
+            {
+              "name": "x_ready",
+              "source": "guest",
+              "start_ms": 58.337,
+              "duration_ms": 228
+            },
+            {
+              "name": "browser_window",
+              "source": "guest",
+              "start_ms": 286.337,
+              "duration_ms": 708
+            },
+            {
+              "name": "devtools_attach",
+              "source": "guest",
+              "start_ms": 994.337,
+              "duration_ms": 86
+            },
+            {
+              "name": "navigate",
+              "source": "host",
+              "start_ms": 1080.345,
+              "duration_ms": 73.455
+            },
+            {
+              "name": "first_page_request",
+              "source": "standin",
+              "start_ms": 1123.445,
               "duration_ms": 0
             }
           ]

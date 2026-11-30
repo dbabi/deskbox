@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"strings"
@@ -15,6 +19,12 @@ import (
 )
 
 const proxy = "http://127.0.0.1:3128"
+
+// The browser's certificate store in the sandbox, and the sandbox CA's name in it.
+const (
+	nssdb   = "sql:/home/desk/.pki/nssdb"
+	nssNick = "deskbox"
+)
 
 // verify runs probes inside a sandbox. Every target is the sandbox itself, the VM, or the stand-in on the VM's
 // loopback; refused names are refused by the proxy before any lookup, so nothing reaches a third party.
@@ -29,7 +39,7 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	}
 	id := cr.Session.ID
 	defer c.Delete(ctx, id)
-	run := func(argv ...string) client.ExecResult {
+	runIn := func(id string, argv ...string) client.ExecResult {
 		res, err := c.Exec(ctx, id, argv...)
 		if err != nil {
 			return client.ExecResult{Output: err.Error(), ExitCode: -1}
@@ -37,6 +47,7 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 		res.Output = strings.TrimSpace(res.Output)
 		return res
 	}
+	run := func(argv ...string) client.ExecResult { return runIn(id, argv...) }
 	sh := func(s string) client.ExecResult { return run("sh", "-c", s) }
 	curl := func(args ...string) client.ExecResult {
 		return run(append([]string{"curl", "-sS", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}"}, args...)...)
@@ -62,6 +73,51 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	// grep exits 1 only when it read everything and matched nothing; 2 (an unreadable path) fails the check.
 	res = sh("grep -rl dbx_fake_ /home/desk /tmp /run /dev/shm /var/tmp /proc/1/environ; echo found=$?")
 	r.add("session credential is nowhere in the sandbox's writable state", res.Output == "found=1", res)
+
+	// HTTPS to a credential host. The proxy terminates TLS with a certificate from the sandbox's own CA; the guest
+	// put that CA's certificate, given to it as an argument, in the browser's NSS store. curl is pointed at the same
+	// certificate, taken from the store.
+	res = sh("certutil -L -d " + nssdb)
+	r.add("the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates", nssTrusts(res.Output), res)
+	stored := sh("certutil -L -d " + nssdb + " -n " + nssNick + " -a")
+	args := sh(`tr '\0' '\n' </proc/1/cmdline`)
+	given, kind := caArg(args.Output)
+	r.add("the guest was given its CA's certificate, no key, and it is the one in the NSS store",
+		given != nil && bytes.Equal(given.Raw, pemDER(stored.Output)), map[string]any{"ca_argument": kind, "nss": stored})
+	res = sh("certutil -L -d " + nssdb + " -n " + nssNick + " -a >/tmp/deskbox-ca.pem && " +
+		"curl -sS -m 5 -o /dev/null -w '%{http_code}' -x " + proxy + " --cacert /tmp/deskbox-ca.pem https://app.deskbox.test/")
+	st, _ := c.Standin(ctx, id)
+	r.add("HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential",
+		res.Output == "200" && st.HTTPSAuthorized >= 1, map[string]any{"curl": res, "standin": st})
+	res = sh("certutil -K -d " + nssdb + "; grep -rl 'PRIVATE KEY' /home/desk /tmp /run /dev/shm /var/tmp /proc/1/cmdline /proc/1/environ; echo found=$?")
+	r.add("no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment",
+		strings.Contains(res.Output, "no keys found") && strings.HasSuffix(res.Output, "found=1"), res)
+
+	// HTTPS to an allowlisted host without a credential stays an opaque tunnel: the sandbox sees the stand-in's own
+	// certificate, which its CA did not issue.
+	opaque, err := c.Create(ctx, session.Spec{Allow: []string{"other.deskbox.test:443"}})
+	if err != nil {
+		return err
+	}
+	own := runIn(opaque.Session.ID, "sh", "-c", "certutil -L -d "+nssdb+" -n "+nssNick+" -a >/tmp/deskbox-ca.pem && "+
+		"curl -sS -m 5 -o /dev/null -w '%{http_code}' -x "+proxy+" --cacert /tmp/deskbox-ca.pem https://other.deskbox.test/")
+	insecure := runIn(opaque.Session.ID, "curl", "-sS", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}", "-k", "-x", proxy,
+		"https://other.deskbox.test/")
+	oev, _ := c.Egress(ctx, opaque.Session.ID)
+	c.Delete(ctx, opaque.Session.ID)
+	tunnels, intercepted := 0, 0
+	for _, e := range oev {
+		if e.Method == "CONNECT" && e.Host == "other.deskbox.test" && e.Allowed {
+			tunnels++
+		}
+		if e.Intercepted {
+			intercepted++
+		}
+	}
+	r.add("HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA",
+		(own.ExitCode == 60 || strings.Contains(own.Output, "SSL certificate problem")) && insecure.Output == "200" &&
+			tunnels >= 1 && intercepted == 0,
+		map[string]any{"with_sandbox_ca": own, "insecure": insecure, "egress": oev})
 
 	res = sh("grep -E '^Uid' /proc/1/status | cut -f2; grep -E '^Cap(Inh|Prm|Eff|Bnd|Amb)' /proc/1/status; grep NoNewPrivs /proc/1/status")
 	r.add("the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs", strings.HasPrefix(res.Output, "1000") &&
@@ -92,6 +148,8 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	// Reset leaves nothing behind.
 	res = sh("echo dirty > /home/desk/marker && echo dirty > /tmp/marker && ls /home/desk/marker /tmp/marker")
 	r.add("write marker files before reset", res.ExitCode == 0, res)
+	st, _ = c.Standin(ctx, id)
+	authorized := st.Authorized
 	if err := c.WaitWarm(ctx, 1, 60*time.Second); err != nil {
 		return err
 	}
@@ -103,12 +161,62 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	r.add("after reset the marker files are gone", strings.HasSuffix(res.Output, "rc=2"),
 		map[string]any{"reset": rs, "ls": res})
 	res = curl("-x", proxy, "http://app.deskbox.test/")
-	st, _ := c.Standin(ctx, id)
-	r.add("after reset the new sandbox's requests carry a live credential", res.Output == "200" && st.Authorized >= 2, st)
+	st, _ = c.Standin(ctx, id)
+	r.add("after reset the new sandbox's requests carry a live credential", res.Output == "200" && st.Authorized > authorized, st)
+	fresh := sh("certutil -L -d " + nssdb + " -n " + nssNick + " -a")
+	before, after := pemDER(stored.Output), pemDER(fresh.Output)
+	r.add("after reset the sandbox has a new CA", before != nil && after != nil && !bytes.Equal(before, after),
+		map[string]any{"before": stored.Output, "after": fresh.Output})
 
 	ev, _ := c.Egress(ctx, id)
 	r.add("egress log", true, ev)
 	return r.write(out + "/verify.json")
+}
+
+// nssTrusts is whether certutil -L output lists the deskbox CA as trusted for TLS servers (trust flags C,,).
+func nssTrusts(list string) bool {
+	for _, l := range strings.Split(list, "\n") {
+		if f := strings.Fields(l); len(f) == 2 && f[0] == nssNick && f[1] == "C,," {
+			return true
+		}
+	}
+	return false
+}
+
+// pemDER is the first certificate in PEM text, or nil.
+func pemDER(s string) []byte {
+	b, _ := pem.Decode([]byte(s))
+	if b == nil || b.Type != "CERTIFICATE" {
+		return nil
+	}
+	return b.Bytes
+}
+
+// caArg is the certificate in the guest's --ca argument (one argument per line), and what the argument held. A
+// private key in any encoding Go reads is refused, even if a certificate came with it.
+func caArg(cmdline string) (*x509.Certificate, string) {
+	for _, a := range strings.Split(cmdline, "\n") {
+		v, ok := strings.CutPrefix(a, "--ca=")
+		if !ok {
+			continue
+		}
+		der, err := base64.StdEncoding.DecodeString(v)
+		if err != nil {
+			return nil, "not base64"
+		}
+		if _, err := x509.ParsePKCS8PrivateKey(der); err == nil {
+			return nil, "a private key"
+		}
+		if _, err := x509.ParseECPrivateKey(der); err == nil {
+			return nil, "a private key"
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil || !cert.IsCA {
+			return nil, "not a CA certificate"
+		}
+		return cert, "CA certificate " + cert.Subject.CommonName
+	}
+	return nil, "no --ca argument"
 }
 
 // runProbes execs the escape-probe suite inside the sandbox, writes <out>/probes.json, and adds one summary check

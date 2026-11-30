@@ -6,7 +6,8 @@ set -euo pipefail
 out=${1:-/var/lib/deskbox/images/base}
 work="$out.new"
 mirror=http://deb.debian.org/debian
-pkgs=(chromium xvfb fonts-dejavu-core curl ca-certificates procps)
+# libnss3-tools is certutil: the guest puts its sandbox's CA certificate in chromium's NSS store with it.
+pkgs=(chromium xvfb fonts-dejavu-core curl ca-certificates procps libnss3-tools)
 
 rm -rf "$work"
 debootstrap --variant=minbase trixie "$work" "$mirror"

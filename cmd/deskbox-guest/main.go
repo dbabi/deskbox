@@ -8,7 +8,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -35,6 +37,7 @@ const (
 	egressSock = "/run/deskbox/egress.sock"
 	proxyAddr  = "127.0.0.1:3128"
 	display    = ":0"
+	certutil   = "/usr/bin/certutil"
 	// startURL is not about:blank: chromium focuses the address bar when it starts there, and a DevTools navigation
 	// leaves focus where it is, so an agent's first keys would land in the address bar. From data:, the page has focus
 	// and keeps it across DevTools navigations.
@@ -67,6 +70,7 @@ func main() {
 	h := flag.Int("height", 800, "screen height")
 	url := flag.String("url", startURL, "page the browser opens")
 	browserBin := flag.String("browser", "/usr/bin/chromium", "browser binary")
+	ca := flag.String("ca", "", "the sandbox CA's certificate, base64 DER: the browser trusts it for TLS")
 	flag.Parse()
 	log.SetPrefix("deskbox-guest: ")
 	log.SetFlags(log.Lmicroseconds)
@@ -75,6 +79,16 @@ func main() {
 	if err := forwardProxy(); err != nil {
 		log.Fatal(err)
 	}
+	// The CA goes into the browser's certificate store while Xvfb starts; chromium reads the store as it starts.
+	trusted := make(chan error, 1)
+	go func() {
+		t0 := time.Now()
+		err := trustCA(*ca)
+		if err == nil && *ca != "" {
+			log.Printf("ca: in the NSS store in %v", time.Since(t0).Round(time.Microsecond))
+		}
+		trusted <- err
+	}()
 	xvfb, err := spawn("/tmp/xvfb.log", nil, "/usr/bin/Xvfb", display, "-screen", "0", fmt.Sprintf("%dx%dx24", *w, *h),
 		"-nolisten", "tcp", "-nolisten", "local", "-noreset")
 	if err != nil {
@@ -86,6 +100,9 @@ func main() {
 		log.Fatal(err)
 	}
 	xReady := time.Since(start)
+	if err := <-trusted; err != nil {
+		log.Fatal(err)
+	}
 	browser, ends, err := cdp.Pipe()
 	if err != nil {
 		log.Fatal(err)
@@ -180,6 +197,10 @@ func spawn(logPath string, extra []*os.File, bin string, args ...string) (int, e
 	return c.Process.Pid, nil
 }
 
+// reaping is held for reading while a command started by run is going, and for writing while the reaper collects
+// children. The reaper waits for any child, so without it the reaper could take the exit status os/exec waits for.
+var reaping sync.RWMutex
+
 // reaper reaps every child, as PID 1 must, and exits if a watched one dies.
 func reaper() func(pid int, name string) {
 	var mu sync.Mutex
@@ -188,6 +209,7 @@ func reaper() func(pid int, name string) {
 	signal.Notify(ch, syscall.SIGCHLD)
 	go func() {
 		for range ch {
+			reaping.Lock()
 			for {
 				var ws syscall.WaitStatus
 				pid, err := syscall.Wait4(-1, &ws, syscall.WNOHANG, nil)
@@ -201,6 +223,7 @@ func reaper() func(pid int, name string) {
 					log.Fatalf("%s (pid %d) exited: %v", name, pid, ws)
 				}
 			}
+			reaping.Unlock()
 		}
 	}()
 	return func(pid int, name string) {
@@ -208,6 +231,32 @@ func reaper() func(pid int, name string) {
 		watched[pid] = name
 		mu.Unlock()
 	}
+}
+
+// run runs a short command to the end and returns its combined output. Other children's exits wait until it is done.
+func run(bin string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	reaping.RLock()
+	defer reaping.RUnlock()
+	return exec.CommandContext(ctx, bin, args...).CombinedOutput()
+}
+
+// trustCA puts the sandbox CA's certificate, base64 DER from deskboxd, in the browser's certificate store.
+func trustCA(b64 string) error {
+	if b64 == "" {
+		return nil
+	}
+	der, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return fmt.Errorf("ca: %w", err)
+	}
+	return guest.TrustCA(os.Getenv("HOME"), der, func(args ...string) error {
+		if out, err := run(certutil, args...); err != nil {
+			return fmt.Errorf("%s: %v: %s", certutil, err, bytes.TrimSpace(out))
+		}
+		return nil
+	})
 }
 
 func waitX() (*x11.Display, error) {

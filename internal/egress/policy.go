@@ -1,12 +1,17 @@
 // Package egress is a sandbox's only way out: an HTTP proxy on the sandbox's egress.sock that lets a request through
 // only when its host:port is on the session's allowlist. It resolves names itself, refuses any non-public answer, and
-// dials exactly the addresses it checked (pinned dialing, as agentbox's brokers do). For plain-HTTP requests to a host
-// with a credential rule it adds the session's credential, so the secret never enters the sandbox. It also caps the
-// requests and tunnels in flight and the bytes each session moves.
+// dials exactly the addresses it checked (pinned dialing, as agentbox's brokers do). For requests to a host with a
+// credential rule it adds the session's credential, so the secret never enters the sandbox: on plain HTTP as the
+// request passes, and on HTTPS by terminating the sandbox's TLS to that host with a certificate from the sandbox's own
+// CA. CONNECT to any other host stays an opaque tunnel. It also caps the requests and tunnels in flight and the bytes
+// each session moves.
 package egress
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"net"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -108,7 +113,8 @@ func (r Rule) Match(host string, port uint16) bool {
 	return host == r.Host
 }
 
-// Cred is a header the proxy adds to plain-HTTP requests for Host.
+// Cred is a header the proxy adds to requests for Host: plain HTTP, and HTTPS when the proxy has a CA to terminate the
+// sandbox's TLS with.
 type Cred struct {
 	Host   string `json:"host"`
 	Header string `json:"header"`
@@ -118,12 +124,37 @@ type Cred struct {
 // Policy is one session's egress policy.
 type Policy struct {
 	Allow []Rule
-	// Static maps a host to a fixed address, skipping DNS and the public check. deskbox uses it only for its own
-	// stand-in upstreams on the VM's loopback; a session request can't set it.
+	// Static maps "host:port", or "host" for any port, to a fixed address, skipping DNS and the public check. deskbox
+	// uses it only for its own stand-in upstreams on the VM's loopback; a session request can't set it.
 	Static map[string]string
-	Creds  []Cred
+	// StaticRoots are the only roots the proxy trusts for its own TLS to a Static host: the stand-ins' certificate.
+	// nil trusts none.
+	StaticRoots *x509.CertPool
+	Creds       []Cred
 	// Budget is the session's byte cap. Every policy a session has shares one, so a reset doesn't refill it.
 	Budget *Budget
+}
+
+// static is the fixed address for host:port, if any: an entry for "host:port" first, then one for "host".
+func (p *Policy) static(host string, port uint16) (string, bool) {
+	if a, ok := p.Static[net.JoinHostPort(host, strconv.Itoa(int(port)))]; ok {
+		return a, true
+	}
+	a, ok := p.Static[host]
+	return a, ok
+}
+
+// upstreamTLS is the client config for the proxy's own TLS to host:port: the system roots, or StaticRoots alone for
+// a stand-in, so no public root vouches for a stand-in name.
+func (p *Policy) upstreamTLS(host string, port uint16) *tls.Config {
+	c := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if _, ok := p.static(host, port); ok {
+		c.RootCAs = p.StaticRoots
+		if c.RootCAs == nil {
+			c.RootCAs = x509.NewCertPool()
+		}
+	}
+	return c
 }
 
 // Allowed is whether p lets host:port through.

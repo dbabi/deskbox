@@ -22,6 +22,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: {go-version-file: go.mod}
       - run: go vet ./...
+      # certutil, as in the sandbox image: the guest's NSS store test runs it for real
+      - run: sudo apt-get update && sudo apt-get install -y libnss3-tools
       # the session manager, proxy and API serve each connection on its own goroutine; -count=1, so a cached pass is not a run
       - run: go test -race -count=1 ./...
       # the guest and daemon ship as static linux binaries for both architectures
