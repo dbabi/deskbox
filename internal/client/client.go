@@ -196,6 +196,12 @@ func (c *Client) EgressJSONL(ctx context.Context, id string) (lines []byte, drop
 	return b, session.Dropped{Allowed: a, Refused: r}, nil
 }
 
+// Trace is the session's timeline: one generation per create or reset.
+func (c *Client) Trace(ctx context.Context, id string) (session.Trace, error) {
+	var out session.Trace
+	return out, c.do(ctx, "GET", "/v1/sessions/"+id+"/trace", nil, &out)
+}
+
 func (c *Client) Standin(ctx context.Context, id string) (standin.Record, error) {
 	var out standin.Record
 	return out, c.do(ctx, "GET", "/v1/sessions/"+id+"/standin", nil, &out)

@@ -83,6 +83,9 @@ func TestClient(t *testing.T) {
 	if _, _, err := c.EgressJSONL(ctx, "s-nope"); !errors.As(err, &nf) || nf.Code != 404 {
 		t.Fatalf("jsonl of an unknown session: %v", err)
 	}
+	if tr, err := c.Trace(ctx, cr.Session.ID); err != nil || len(tr.Generations) != 2 || tr.Generations[1].Op != session.SpanReset {
+		t.Fatalf("trace %+v %v", tr, err)
+	}
 	if _, err := c.Standin(ctx, cr.Session.ID); err != nil {
 		t.Fatal(err)
 	}

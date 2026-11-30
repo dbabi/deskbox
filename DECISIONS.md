@@ -420,3 +420,24 @@ in v0's run, and no create, reset or screenshot took over 0.53 s (v0: 3 resets, 
 runc's and crun's warm resets were 234 and 235 ms p50 (v0: 241 and 236), and every create and reset was warm on all
 three runtimes. A live look at the cgroups found the warm sandbox at weight 1 and the claimed one at 100 under all
 three, and under runsc the refill appeared 2.16 s after the claim began (`results/pool-weights.txt`).
+
+## 24. Session traces: spans on deskboxd's clock, guest times anchored at the hello, first page from the stand-in
+
+Every create and reset records its steps as spans, served by `GET /v1/sessions/{id}/trace`. The spans are the call,
+the claim, the sandbox's boot (prepare, runtime start, waiting for the guest's hello) and navigate. Offsets are from
+the call, so a warm sandbox's boot is negative: it happened in the pool. The guest reports X-ready and browser-window
+as durations from its own start, and sends the hello as soon as the window maps. deskboxd places them by counting
+back from the hello's arrival. The guest is untrusted, so times that don't fit between the runtime start and the hello
+are dropped, not clamped. The first page request is the stand-in's first visit for the session. It is timed before
+the credential check and matched to the generation whose sandbox held the credential then. The API joins the two, so
+the session manager stays independent of the stand-in. A reset whose navigate fails is recorded too, with its error:
+its sandbox is already the session's, and a page request it makes must count for it. A session keeps its last 32
+generations. `deskbox bench --trace` saves every run, and `hack/trace-svg.py` (stdlib) draws the median one, with the
+pool's idle time cut out of warm panels.
+
+In the VM, with N=20 per runtime, all 240 traced creates and resets on runc, crun and gVisor had every span. The
+guest's X-ready and browser-window times fit between the runtime start and the hello on all three runtimes, so the
+rule dropped none, and the API's `claim_ms`, `navigate_ms` and totals equal the matching spans. deskboxd built from
+main and from this change, alternated under gVisor, gave warm resets to the page request of 332 and 343 ms (means of
+20 runs each, permutation p=0.72): tracing has no measurable cost (`results/trace-check.txt`,
+`results/runsc/trace-ab/`).

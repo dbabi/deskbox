@@ -39,11 +39,15 @@ for rt in "${runtimes[@]}"; do
   vm sudo /deskbox/hack/host-uids.sh >"$out/host-uids.txt"
   echo "== $rt: timings, warm pool"
   vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 1
-  ./bin/deskbox bench --out "$out" --n "$n" --label pool1
+  ./bin/deskbox bench --out "$out" --n "$n" --label pool1 --trace
   echo "== $rt: timings, no pool (cold)"
   vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 0
-  ./bin/deskbox bench --out "$out" --n "$n" --label pool0
+  ./bin/deskbox bench --out "$out" --n "$n" --label pool0 --trace
   vm sudo /deskbox/vm/deskboxd.sh stop
+  # The median run of each configuration as a timeline.
+  for f in "$out"/trace-pool0.json "$out"/trace-pool1.json; do
+    python3 -I hack/trace-svg.py "$f" -o "${f%.json}.svg"
+  done
   # Every sandbox is gone: no cgroup left behind.
   left=$(vm sh -c 'ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l')
   echo "sandbox cgroups left after stop: $left" | tee "$out/cgroups-left.txt"

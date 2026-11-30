@@ -62,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/sessions/{id}/screenshot", s.screenshot)
 	mux.HandleFunc("POST /v1/sessions/{id}/reset", s.reset)
 	mux.HandleFunc("GET /v1/sessions/{id}/egress", s.egress)
+	mux.HandleFunc("GET /v1/sessions/{id}/trace", s.trace)
 	mux.HandleFunc("GET /v1/sessions/{id}/standin", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.M.Info(id); err != nil {
@@ -162,6 +163,22 @@ func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
 	}
 	in, _ := s.M.Info(r.PathValue("id"))
 	reply(w, 200, map[string]any{"session": in, "timing": tm})
+}
+
+// trace is the session's timeline. The manager can't see a browser's requests, the stand-in can: its first visits
+// for the session become each generation's first page request.
+func (s *Server) trace(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var pages []time.Time
+	if s.S != nil {
+		pages = s.S.FirstVisitTimes(id)
+	}
+	tr, err := s.M.Trace(id, pages)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, 200, tr)
 }
 
 // egress is a session's egress log: one JSON object by default, or with ?format=jsonl JSON Lines, one event per line,

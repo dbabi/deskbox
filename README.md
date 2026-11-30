@@ -49,8 +49,9 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
 - `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, runs actions on the X display, forwards
   chromium's proxy port to the egress socket.
 - `cmd/deskbox`: the scripted driver (`demo`; `--record` also keeps the session as an animated GIF and an action
-  trace), isolation checks (`verify`; `--probes` adds the escape probes of `internal/probe`), timings (`bench`) and a
-  Claude computer-use loop (`agent`).
+  trace), isolation checks (`verify`; `--probes` adds the escape probes of `internal/probe`), timings (`bench`; with
+  `--trace` it also saves every run's timeline, which `hack/trace-svg.py` draws) and a Claude computer-use loop
+  (`agent`).
 - `internal/egress`: the proxy. `internal/session`: lifecycle and pool. `internal/oci`, `internal/seccomp`: the
   container spec. `internal/x11`, `internal/keys`, `internal/guest`: actions. `internal/record`: session recording.
 
@@ -65,6 +66,7 @@ GET    /v1/sessions/{id}/screenshot image/png
 POST   /v1/sessions/{id}/reset      fresh sandbox, fresh credential, same session id
 GET    /v1/sessions/{id}/egress     every proxy decision: host, port, allowed, reason, injected header, generation
                                     ?format=jsonl: the same as JSON Lines (application/x-ndjson), one event per line
+GET    /v1/sessions/{id}/trace      a timeline per create and reset: claim, boot, X, browser, navigate, first page request
 DELETE /v1/sessions/{id}
 ```
 

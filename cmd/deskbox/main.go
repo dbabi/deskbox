@@ -1,10 +1,11 @@
 // Command deskbox drives a deskboxd from outside the VM. "demo" is the scripted computer-use driver (no model): it
 // opens a page, clicks, types, takes screenshots, hits the egress policy and resets; with --record it also keeps the
 // session as an animated GIF and an action trace. "verify" runs the isolation checks (deskboxd needs --allow-exec).
-// "bench" times session start and reset. "density" starts sessions one at a time and measures memory and load time at
-// each step, through a probe command given after "--" that reads the VM's side (hack/density.sh passes
-// hack/density-probe.sh). "agent" runs Claude's computer use loop on a session; the key comes from ANTHROPIC_API_KEY on
-// this host and goes only to Anthropic's API, never to deskboxd or the sandbox. Each writes its evidence to --out.
+// "bench" times session start and reset, and with --trace keeps each run's timeline. "density" starts sessions one at
+// a time and measures memory and load time at each step, through a probe command given after "--" that reads the VM's
+// side (hack/density.sh passes hack/density-probe.sh). "agent" runs Claude's computer use loop on a session; the key
+// comes from ANTHROPIC_API_KEY on this host and goes only to Anthropic's API, never to deskboxd or the sandbox. Each
+// writes its evidence to --out.
 package main
 
 import (
@@ -36,6 +37,7 @@ func main() {
 	direct := fs.String("direct", "", "verify: an IP:port on the VM the sandbox must not reach directly")
 	probes := fs.Bool("probes", false, "verify: also run the escape-probe suite, writing <out>/probes.json")
 	label := fs.String("label", "", "bench, density: label for this configuration, in the output file's name")
+	trace := fs.Bool("trace", false, "bench: also save every run's session timeline to trace-<label>.json")
 	sessions := fs.Int("sessions", maxDensity, fmt.Sprintf("density: most sessions to start (at most %d)", maxDensity))
 	floor := fs.Float64("floor", 20, "density: stop before the VM's available memory falls under this percent")
 	settle := fs.Duration("settle", 3*time.Second, "density: wait after each page paints, before measuring")
@@ -61,7 +63,7 @@ func main() {
 	case "verify":
 		err = verify(ctx, c, *out, *direct, *probes)
 	case "bench":
-		err = bench(ctx, c, *out, *n, *label)
+		err = bench(ctx, c, *out, *n, *label, *trace)
 	case "density":
 		err = density(ctx, c, *out, densityOpts{Sessions: *sessions, Floor: *floor, Settle: *settle,
 			Load: 60 * time.Second, Label: *label, Probe: commandProbe(fs.Args())})
