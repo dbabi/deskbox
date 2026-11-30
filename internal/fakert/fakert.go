@@ -27,6 +27,11 @@ type Runtime struct {
 	Killed   []string
 	Navs     map[string][]string // sandbox id -> URLs navigated to
 	FailNext bool
+	// Browse makes navigate fetch the URL through the sandbox's egress socket, as the browser would. Set it only
+	// when the session policy maps the URL's host to a local upstream (Static), so no fetch leaves the machine.
+	Browse bool
+	// Shot is what screenshot returns for a sandbox; nil means "png:<sandbox id>".
+	Shot func(id string) []byte
 }
 
 // New returns a fake runtime.
@@ -67,13 +72,23 @@ func (f *Runtime) Start(_ context.Context, id, bundle string, _ io.Writer) error
 			resp := proto.Response{ID: req.ID}
 			switch req.Action.Action {
 			case "screenshot":
+				f.Mu.Lock()
+				shot := f.Shot
+				f.Mu.Unlock()
 				resp.Image = []byte("png:" + id)
+				if shot != nil {
+					resp.Image = shot(id)
+				}
 			case "cursor_position":
 				resp.Cursor = []int{640, 400}
 			case "navigate":
 				f.Mu.Lock()
 				f.Navs[id] = append(f.Navs[id], req.Action.URL)
+				browse := f.Browse
 				f.Mu.Unlock()
+				if browse {
+					fetch(sock, req.Action.URL) // a page that fails to load doesn't fail the navigation
+				}
 			case "bad":
 				resp.Error = "unknown action"
 			}
@@ -104,16 +119,25 @@ func (f *Runtime) Get(t testing.TB, id, url string) (int, string) {
 	f.Mu.Lock()
 	sock := f.dirs[id]
 	f.Mu.Unlock()
-	c, err := net.Dial("unix", filepath.Join(sock, "egress.sock"))
+	code, body, err := fetch(sock, url)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return code, body
+}
+
+// fetch GETs url through the egress socket in sock.
+func fetch(sock, url string) (int, string, error) {
+	c, err := net.Dial("unix", filepath.Join(sock, "egress.sock"))
+	if err != nil {
+		return 0, "", err
 	}
 	defer c.Close()
 	fmt.Fprintf(c, "GET %s HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", url)
 	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
+	return resp.StatusCode, string(b), nil
 }

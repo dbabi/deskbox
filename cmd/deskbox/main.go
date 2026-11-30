@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"deskbox/internal/client"
@@ -47,6 +49,9 @@ func main() {
 	case "bench":
 		err = bench(ctx, c, *out, *n, *label)
 	case "agent":
+		// A run lasts minutes. Ctrl-C ends it but lets it delete the session it created; a second one exits at once.
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		context.AfterFunc(ctx, stop)
 		err = agent(ctx, c, *out, agentRun{Task: *task, Session: *sess, MaxSteps: *maxSteps,
 			Model: os.Getenv("DESKBOX_MODEL"), Key: os.Getenv("ANTHROPIC_API_KEY")})
 	default:

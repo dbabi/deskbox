@@ -79,8 +79,10 @@ limactl stop deskbox
 
 `deskbox agent` lets Claude drive a session: it creates one on the stand-in app (or takes `--session <id>`) and
 loops screenshot, model, actions until Claude ends its turn or `--max-steps` (30) model calls have run. Each step,
-with its timings and screenshots, goes to `--out`. The key comes from `ANTHROPIC_API_KEY` on the Mac and goes only
-to Anthropic's API, never to deskboxd or the sandbox. `DESKBOX_MODEL` overrides the model (`claude-opus-5-5`).
+with its timings and screenshots, goes to `--out`, which must not hold an earlier run, and so does what the stand-in
+page received by the end. The key comes from `ANTHROPIC_API_KEY` on the Mac and goes only to Anthropic's API, never
+to deskboxd or the sandbox. `DESKBOX_MODEL` overrides the model (`claude-opus-5-5`). Ctrl-C stops a run and still
+deletes the session it created.
 
 ```
 limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 1
