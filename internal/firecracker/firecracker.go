@@ -15,13 +15,15 @@
 // With a SnapshotDir the runtime is a session.Snapshotter: Snapshot pauses a booted microVM and saves its state and all
 // of its memory to files on disk, and every later Start restores from them instead of booting. Firecracker maps the
 // memory file copy-on-write, so clones share every page none of them has written. Restore resets a guest's vsock
-// connections: the guest gets its sandbox's own CA on its restore port, then dials deskboxd again.
+// connections: the guest gets the host's clock, a seed and its sandbox's own CA on its restore port, then dials
+// deskboxd again.
 package firecracker
 
 import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -318,8 +320,9 @@ func (r *Runtime) vmm(id string, sb sandbox, sock string, snap *snapshot, templa
 }
 
 // restore loads the snapshot in dir snap into v's VMM and resumes it, with v's own vsock socket in place of the
-// template's. Then it swaps the guest's CA, its template's, for ca, the sandbox's, before the guest dials deskboxd.
-// logf, if set, gets how long each step took.
+// template's. Then, before the guest dials deskboxd, it gives the guest the host's clock and a seed for its kernel's
+// random number generator, and swaps the guest's CA, its template's, for ca, the sandbox's. logf, if set, gets how
+// long each step took.
 func (v *vm) restore(ctx context.Context, snap string, ca []byte, logf func(string, ...any)) error {
 	t0 := time.Now()
 	api := filepath.Join(v.sock, apiName)
@@ -349,12 +352,12 @@ func (v *vm) restore(ctx context.Context, snap string, ca []byte, logf func(stri
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
-	if err := restoreOver(c, proto.Restore{CA: ca}); err != nil {
+	if err := restoreOver(c, ca); err != nil {
 		return fmt.Errorf("firecracker: restore: %w", err)
 	}
 	if logf != nil {
 		r := func(d time.Duration) time.Duration { return d.Round(time.Millisecond) }
-		logf("firecracker: %s restored: API up in %v, snapshot loaded in %v, the guest's CA swapped in %v",
+		logf("firecracker: %s restored: API up in %v, snapshot loaded in %v, the guest's clock, seed and CA in %v",
 			filepath.Base(filepath.Dir(v.sock)), r(t1.Sub(t0)), r(t2.Sub(t1)), r(time.Since(t2)))
 	}
 	return nil
@@ -500,7 +503,7 @@ func cpuUsage(cg string) (time.Duration, error) {
 
 // publish gives a snapshot's dir and files from the template's uid to deskboxd's, readable by /dev/kvm's group: every
 // VMM reads them as a uid of its own that has that group. No session ever ran in the template, but its memory is the
-// state every clone starts from, its randomness included (#16), so no one else may read it.
+// state every clone starts from, the random state its processes keep included (#6), so no one else may read it.
 func publish(dir string) error {
 	kvm, err := os.Stat(kvmDevice)
 	if err != nil {
@@ -649,13 +652,16 @@ func execOver(c io.ReadWriter, argv []string) (proto.ExecResult, error) {
 	return res, proto.ReadMsg(br, &res, maxExecOutput)
 }
 
-// restoreOver asks Firecracker to connect c to a restored guest's restore port, then sends msg and reads the answer.
-func restoreOver(c io.ReadWriter, msg proto.Restore) error {
+// restoreOver asks Firecracker to connect c to a restored guest's restore port, then sends it ca, a fresh seed and the
+// host's clock, read last, and reads the answer.
+func restoreOver(c io.ReadWriter, ca []byte) error {
 	br, err := connect(c, proto.RestorePort, 4096)
 	if err != nil {
 		return err
 	}
-	if err := proto.WriteMsg(c, msg); err != nil {
+	seed := make([]byte, proto.SeedSize)
+	rand.Read(seed) // never fails: Go's crypto/rand ends the program rather than return short
+	if err := proto.WriteMsg(c, proto.Restore{CA: ca, Seed: seed, Time: time.Now().UTC()}); err != nil {
 		return err
 	}
 	var res proto.Restored

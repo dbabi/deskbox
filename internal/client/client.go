@@ -98,6 +98,15 @@ func (c *Client) Health(ctx context.Context) (Health, error) {
 	return h, c.do(ctx, "GET", "/healthz", nil, &h)
 }
 
+// Clock is deskboxd's clock, from the Date header of its answer to /healthz: to the second, as HTTP dates are.
+func (c *Client) Clock(ctx context.Context) (time.Time, error) {
+	h, _, err := c.send(ctx, "GET", "/healthz", nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return http.ParseTime(h.Get("Date"))
+}
+
 // WaitWarm waits until at least n warm sandboxes are ready.
 func (c *Client) WaitWarm(ctx context.Context, n int, timeout time.Duration) error {
 	end := time.Now().Add(timeout)

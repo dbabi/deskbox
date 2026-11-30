@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 )
 
 // MaxMsg is the default cap on one message: a 4K RGBA screenshot as PNG fits well under it.
@@ -72,11 +73,18 @@ const (
 )
 
 // Restore tells a guest restored from a snapshot what is its own: CA is the DER certificate of its sandbox's CA, which
-// the browser must trust in place of the snapshot's. It is the only message on its own connection to RestorePort; the
-// answer is one Restored. A restored guest then dials CtlPort again and sends a new Hello.
+// the browser must trust in place of the snapshot's. Time is the host's clock as it sent the message: the guest's
+// resumed at the snapshot's, and is set to it. Seed is SeedSize bytes from the host's random number generator, which
+// the guest adds to its kernel's. It is the only message on its own connection to RestorePort; the answer is one
+// Restored. A restored guest then dials CtlPort again and sends a new Hello.
 type Restore struct {
-	CA []byte `json:"ca"`
+	CA   []byte    `json:"ca"`
+	Time time.Time `json:"time"`
+	Seed []byte    `json:"seed"`
 }
+
+// SeedSize is the length of a Restore's seed: as much as the kernel's pool hashes into a new key (BLAKE2s-256).
+const SeedSize = 32
 
 // Restored is the guest's answer to a Restore: what went wrong, if anything.
 type Restored struct {

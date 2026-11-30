@@ -261,28 +261,41 @@ func TestCAArg(t *testing.T) {
 	}
 }
 
-// The restore message goes to the guest's restore port; the guest's error, or a closed port, fails the restore.
+// The restore message goes to the guest's restore port, with the CA, the host's clock and a seed of its own each time;
+// the guest's error, or a closed port, fails the restore.
 func TestRestoreOver(t *testing.T) {
 	answer := func(res proto.Restored) *bytes.Buffer {
 		b := bytes.NewBufferString("OK 1\n")
 		proto.WriteMsg(b, res)
 		return b
 	}
+	var seeds [][]byte
+	for range 2 {
+		var sent bytes.Buffer
+		t0 := time.Now()
+		if err := restoreOver(&rw{answer(proto.Restored{}), &sent}, []byte("ABC")); err != nil {
+			t.Fatal(err)
+		}
+		line, err := sent.ReadString('\n')
+		var m proto.Restore
+		if err == nil {
+			err = proto.ReadMsg(&sent, &m, 4096)
+		}
+		if err != nil || line != "CONNECT 1027\n" || string(m.CA) != "ABC" || len(m.Seed) != proto.SeedSize ||
+			m.Time.Before(t0.Add(-time.Second)) || m.Time.After(time.Now()) {
+			t.Fatalf("sent %q then %+v, %v", line, m, err)
+		}
+		seeds = append(seeds, m.Seed)
+	}
+	if bytes.Equal(seeds[0], seeds[1]) || bytes.Equal(seeds[0], make([]byte, proto.SeedSize)) {
+		t.Errorf("seeds %x", seeds)
+	}
 	var sent bytes.Buffer
-	if err := restoreOver(&rw{answer(proto.Restored{}), &sent}, proto.Restore{CA: []byte("ABC")}); err != nil {
-		t.Fatal(err)
-	}
-	var msg bytes.Buffer
-	msg.WriteString("CONNECT 1027\n")
-	proto.WriteMsg(&msg, proto.Restore{CA: []byte("ABC")})
-	if sent.String() != msg.String() {
-		t.Errorf("sent %q, want %q", sent.String(), msg.String())
-	}
-	if err := restoreOver(&rw{answer(proto.Restored{Error: "nss: boom"}), &sent}, proto.Restore{}); err == nil ||
+	if err := restoreOver(&rw{answer(proto.Restored{Error: "nss: boom"}), &sent}, nil); err == nil ||
 		!strings.Contains(err.Error(), "nss: boom") {
 		t.Errorf("the guest's error: %v", err)
 	}
-	if err := restoreOver(&rw{strings.NewReader(""), &sent}, proto.Restore{}); err == nil {
+	if err := restoreOver(&rw{strings.NewReader(""), &sent}, nil); err == nil {
 		t.Error("closed restore port: no error")
 	}
 }
@@ -484,8 +497,8 @@ func TestRestore(t *testing.T) {
 	if got := a.Calls(); !reflect.DeepEqual(got, want) {
 		t.Errorf("API calls %v, want %v", got, want)
 	}
-	if m := <-guest; string(m.CA) != "ABC" {
-		t.Errorf("the guest got CA %q", m.CA)
+	if m := <-guest; string(m.CA) != "ABC" || m.Time.IsZero() || len(m.Seed) != proto.SeedSize {
+		t.Errorf("the guest got CA %q, time %v, seed %x", m.CA, m.Time, m.Seed)
 	}
 	if len(logged) != 1 || !strings.Contains(logged[0], "restored") {
 		t.Errorf("logged %q", logged)

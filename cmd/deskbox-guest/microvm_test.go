@@ -6,10 +6,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -45,7 +48,7 @@ const dropped = "Name:\tdeskbox-guest\nUid:\t1000\t1000\t1000\t1000\nGid:\t1000\
 	"CapBnd:\t0000000000000000\nCapAmb:\t0000000000000000\nNoNewPrivs:\t1\nSeccomp:\t2\nSeccomp_filters:\t1\n"
 
 func TestCheckDropped(t *testing.T) {
-	if err := checkDropped(dropped); err != nil {
+	if err := checkDropped(dropped, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range [][2]string{
@@ -57,8 +60,125 @@ func TestCheckDropped(t *testing.T) {
 		{"Seccomp:\t2", "Seccomp:\t0"},
 		{"CapAmb:\t0000000000000000\n", ""},
 	} {
-		if err := checkDropped(strings.Replace(dropped, bad[0], bad[1], 1)); err == nil {
+		if err := checkDropped(strings.Replace(dropped, bad[0], bad[1], 1), false); err == nil {
 			t.Errorf("%q passed", bad[1])
+		}
+	}
+	// A guest that may be snapshotted keeps CAP_SYS_TIME (bit 25), in its permitted and effective sets and nowhere else.
+	kept := strings.NewReplacer("CapPrm:\t0000000000000000", "CapPrm:\t0000000002000000",
+		"CapEff:\t0000000000000000", "CapEff:\t0000000002000000").Replace(dropped)
+	if err := checkDropped(kept, true); err != nil {
+		t.Error(err)
+	}
+	if err := checkDropped(kept, false); err == nil {
+		t.Error("CAP_SYS_TIME passed where no capability may be left")
+	}
+	if err := checkDropped(dropped, true); err == nil {
+		t.Error("a guest that must set its clock passed without CAP_SYS_TIME")
+	}
+	for _, bad := range [][2]string{
+		{"CapBnd:\t0000000000000000", "CapBnd:\t0000000002000000"},
+		{"CapInh:\t0000000000000000", "CapInh:\t0000000002000000"},
+		{"CapAmb:\t0000000000000000", "CapAmb:\t0000000002000000"},
+		{"CapEff:\t0000000002000000", "CapEff:\t0000000002200000"},
+	} {
+		if err := checkDropped(strings.Replace(kept, bad[0], bad[1], 1), true); err == nil {
+			t.Errorf("keeping the clock: %q passed", bad[1])
+		}
+	}
+}
+
+// The drop runs in a child: it can't be undone, and the test would lose the root it needs for it.
+const dropChild = "DESKBOX_GUEST_DROP_CHILD"
+
+func TestMain(m *testing.M) {
+	switch os.Getenv(dropChild) {
+	case "":
+		os.Exit(m.Run())
+	case "settime":
+		fmt.Println(canSetTime())
+		os.Exit(0)
+	default:
+		os.Exit(dropChildMain(os.Getenv(dropChild) == "clock"))
+	}
+}
+
+// canSetTime is settimeofday(NULL, NULL): it sets nothing, and the kernel answers it as it would a clock set, with
+// EPERM unless the caller has CAP_SYS_TIME.
+func canSetTime() string {
+	_, _, e := unix.Syscall(unix.SYS_SETTIMEOFDAY, 0, 0, 0)
+	return "settime=" + strconv.Itoa(int(e))
+}
+
+// dropChildMain drops privileges as a microVM's init does, keeping the clock or not, and prints what every thread was
+// left with, whether it and a child it starts can set the clock, and, if it kept the clock, the same once it has
+// given CAP_SYS_TIME up.
+func dropChildMain(keepClock bool) int {
+	if err := dropPrivileges(keepClock); err != nil {
+		fmt.Println("drop:", err)
+		return 1
+	}
+	report := func(keepClock bool) bool {
+		tasks, _ := filepath.Glob("/proc/self/task/*/status")
+		if len(tasks) == 0 {
+			fmt.Println("no threads in /proc/self/task")
+			return false
+		}
+		for _, f := range tasks {
+			b, err := os.ReadFile(f)
+			if err == nil {
+				err = checkDropped(string(b), keepClock)
+			}
+			if err != nil {
+				fmt.Printf("%s: %v\n", f, err)
+				return false
+			}
+		}
+		cmd := exec.Command(os.Args[0], "-test.run=^$")
+		cmd.Env = append(os.Environ(), dropChild+"=settime")
+		child, err := cmd.Output()
+		fmt.Printf("threads=%d %s child_%s %v\n", len(tasks), canSetTime(), strings.TrimSpace(string(child)), err)
+		return true
+	}
+	if !report(keepClock) {
+		return 1
+	}
+	if keepClock {
+		if err := setCaps(0); err != nil {
+			fmt.Println("give up the clock:", err)
+			return 1
+		}
+		if !report(false) {
+			return 1
+		}
+	}
+	return 0
+}
+
+// Only as root, where the drop can run: a microVM's init, or the deskbox VM (results/firecracker/snapshot/). A guest
+// that keeps the clock can set it, on every thread, until it gives CAP_SYS_TIME up; its children never can.
+func TestDropPrivileges(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("the drop needs root")
+	}
+	for mode, want := range map[string][]string{
+		"none":  {"settime=1 child_settime=1 <nil>"},
+		"clock": {"settime=0 child_settime=1 <nil>", "settime=1 child_settime=1 <nil>"},
+	} {
+		cmd := exec.Command(os.Args[0], "-test.run=^$")
+		cmd.Env = append(os.Environ(), dropChild+"="+mode)
+		out, err := cmd.CombinedOutput()
+		if strings.Contains(string(out), "not supported") {
+			t.Skipf("%s: %s", mode, out) // with cgo, the runtime can't run a call on every thread
+		}
+		var got []string
+		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			if _, rest, ok := strings.Cut(l, " "); ok && strings.HasPrefix(l, "threads=") {
+				got = append(got, rest)
+			}
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %v: %s, want %q", mode, err, out, want)
 		}
 	}
 }
@@ -263,14 +383,15 @@ func TestRestore(t *testing.T) {
 		return res, proto.ReadMsg(host, &res, 4096)
 	}
 	var got json.RawMessage
-	res, err := ask(proto.Restore{CA: []byte("ABC")}, func(raw json.RawMessage, m proto.Restore) error {
+	msg := proto.Restore{CA: []byte("ABC"), Time: time.Unix(1796079072, 0).UTC(), Seed: []byte{1, 2}}
+	res, err := ask(msg, func(raw json.RawMessage, m proto.Restore) error {
 		got = raw
-		if string(m.CA) != "ABC" {
-			return errors.New("wrong CA")
+		if string(m.CA) != "ABC" || !m.Time.Equal(msg.Time) || !bytes.Equal(m.Seed, msg.Seed) {
+			return errors.New("wrong message")
 		}
 		return nil
 	})
-	if err != nil || res.Error != "" || string(got) != `{"ca":"QUJD"}` {
+	if err != nil || res.Error != "" || string(got) != `{"ca":"QUJD","time":"2026-11-30T22:51:12Z","seed":"AQI="}` {
 		t.Errorf("%+v %v, applied %s", res, err, got)
 	}
 	never := func(json.RawMessage, proto.Restore) error { t.Error("applied"); return nil }
@@ -333,8 +454,56 @@ func TestServeRestoreHostOnly(t *testing.T) {
 	}
 }
 
-// Applied, a restore swaps the CA in the browser's store, keeps the message as it came, drops the connection to the
-// template's host and tells serve to dial again. A swap that fails does none of the rest.
+// fakeKernel stands in for what a restore changes in the guest's kernel: the clock it was set to, the seeds it took,
+// and its log, which reseeded makes it hold from the given read on (0: never). Each of clockErr and seedErr fails its
+// call.
+type fakeKernel struct {
+	clock             []time.Time
+	seeds             [][]byte
+	reads, reseededAt int
+	clockErr, seedErr error
+}
+
+func (k *fakeKernel) install(t *testing.T) {
+	oldClock, oldSeed, oldLog, oldWait := setClock, addSeed, kernelLog, reseedWait
+	t.Cleanup(func() { setClock, addSeed, kernelLog, reseedWait = oldClock, oldSeed, oldLog, oldWait })
+	setClock = func(at time.Time) error { k.clock = append(k.clock, at); return k.clockErr }
+	addSeed = func(b []byte) error { k.seeds = append(k.seeds, bytes.Clone(b)); return k.seedErr }
+	kernelLog = func() ([]byte, error) {
+		k.reads++
+		log := "[    0.000000] random: crng init done\n"
+		if k.reseededAt > 0 && k.reads >= k.reseededAt {
+			log += "[    4.003909] random: " + vmFork + "\n"
+		}
+		return []byte(log), nil
+	}
+	reseedWait = 200 * time.Millisecond
+}
+
+// The kernel's reseed may come after the restore message: reseeded waits for it, within its limit, and a reseed the
+// log held before does not count.
+func TestReseeded(t *testing.T) {
+	k := &fakeKernel{reseededAt: 3}
+	k.install(t)
+	if err := reseeded(0); err != nil || k.reads != 3 {
+		t.Errorf("a reseed at the third read: %v after %d reads", err, k.reads)
+	}
+	if err := reseeded(1); err == nil || !strings.Contains(err.Error(), "VMGenID") {
+		t.Errorf("only a reseed from before: %v", err)
+	}
+	k = &fakeKernel{}
+	k.install(t)
+	t0 := time.Now()
+	if err := reseeded(0); err == nil || time.Since(t0) < reseedWait || time.Since(t0) > reseedWait+time.Second {
+		t.Errorf("no reseed: %v after %v", err, time.Since(t0))
+	}
+}
+
+// Applied, a restore sets the clock to the host's, adds the host's seed, waits for the kernel's reseed at its new VM
+// generation, swaps the CA in the browser's store, keeps the message but for its seed, with the clock it resumed
+// with, drops the connection to the template's host and tells serve to dial again. A message with no time or a seed
+// of the wrong size changes nothing; a clock, seed or reseed that fails, or a failed swap, keeps no record and tells
+// serve nothing.
 func TestApplyRestore(t *testing.T) {
 	ca, err := egress.NewCA("deskbox test")
 	if err != nil {
@@ -346,18 +515,37 @@ func TestApplyRestore(t *testing.T) {
 	ctl.Lock()
 	ctl.c = g
 	ctl.Unlock()
-	raw, _ := json.Marshal(proto.Restore{CA: ca.Cert.Raw})
+	m := proto.Restore{CA: ca.Cert.Raw, Time: time.Unix(1796079072, 19876547).UTC(), Seed: bytes.Repeat([]byte{7}, 32)}
+	raw, _ := json.Marshal(m)
 	var calls []string
 	certutil := func(args ...string) error { calls = append(calls, args[0]); return nil }
 	restored := make(chan struct{}, 1)
-	if err := applyRestore(home, raw, proto.Restore{CA: ca.Cert.Raw}, certutil, restored); err != nil {
+	k := &fakeKernel{reseededAt: 1}
+	k.install(t)
+	t0 := time.Now()
+	if err := applyRestore(home, raw, m, 0, certutil, restored); err != nil {
 		t.Fatal(err)
+	}
+	if len(k.clock) != 1 || !k.clock[0].Equal(m.Time) || len(k.seeds) != 1 || !bytes.Equal(k.seeds[0], m.Seed) {
+		t.Errorf("clock set to %v, seeds %x", k.clock, k.seeds)
 	}
 	if strings.Join(calls, " ") != "-D -A" {
 		t.Errorf("certutil %v", calls)
 	}
-	if b, err := os.ReadFile(filepath.Join(home, restoreRecord)); err != nil || !bytes.Equal(b, raw) {
-		t.Errorf("record %q %v", b, err)
+	b, err := os.ReadFile(filepath.Join(home, restoreRecord))
+	var rec map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(b, &rec)
+	}
+	var was time.Time
+	if err == nil {
+		err = json.Unmarshal(rec["clock_was"], &was)
+	}
+	var sent map[string]json.RawMessage
+	json.Unmarshal(raw, &sent)
+	if err != nil || len(rec) != 3 || string(rec["ca"]) != string(sent["ca"]) || string(rec["time"]) != string(sent["time"]) ||
+		was.Sub(t0).Abs() > time.Second {
+		t.Errorf("record %s %v, want the message but its seed, and the clock it resumed with (%v)", b, err, t0)
 	}
 	host.SetReadDeadline(time.Now().Add(time.Second))
 	if _, err := host.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
@@ -368,13 +556,49 @@ func TestApplyRestore(t *testing.T) {
 	default:
 		t.Error("serve not told to dial again")
 	}
-	home = t.TempDir()
+
 	fail := func(...string) error { return errors.New("boom") }
-	if err := applyRestore(home, raw, proto.Restore{CA: ca.Cert.Raw}, fail, restored); err == nil {
-		t.Error("a failed swap applied")
+	boom := errors.New("boom")
+	for name, c := range map[string]struct {
+		m        proto.Restore
+		forks    int
+		k        *fakeKernel
+		certutil func(...string) error
+		changed  bool // whether the kernel saw anything
+	}{
+		"no time":     {proto.Restore{CA: m.CA, Seed: m.Seed}, 0, &fakeKernel{reseededAt: 1}, certutil, false},
+		"short seed":  {proto.Restore{CA: m.CA, Time: m.Time, Seed: m.Seed[:31]}, 0, &fakeKernel{reseededAt: 1}, certutil, false},
+		"no seed":     {proto.Restore{CA: m.CA, Time: m.Time}, 0, &fakeKernel{reseededAt: 1}, certutil, false},
+		"clock":       {m, 0, &fakeKernel{reseededAt: 1, clockErr: boom}, certutil, true},
+		"seed":        {m, 0, &fakeKernel{reseededAt: 1, seedErr: boom}, certutil, true},
+		"no reseed":   {m, 0, &fakeKernel{}, certutil, true},
+		"old reseed":  {m, 1, &fakeKernel{reseededAt: 1}, certutil, true},
+		"failed swap": {m, 0, &fakeKernel{reseededAt: 1}, fail, true},
+	} {
+		c.k.install(t)
+		home := t.TempDir()
+		if err := applyRestore(home, raw, c.m, c.forks, c.certutil, restored); err == nil {
+			t.Errorf("%s: applied", name)
+		}
+		if _, err := os.Stat(filepath.Join(home, restoreRecord)); !os.IsNotExist(err) || len(restored) != 0 {
+			t.Errorf("%s: kept the message (%v) or told serve to dial (%d)", name, err, len(restored))
+		}
+		if changed := len(c.k.clock)+len(c.k.seeds) > 0; changed != c.changed {
+			t.Errorf("%s: clock set to %v, seeds %x", name, c.k.clock, c.k.seeds)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(home, restoreRecord)); !os.IsNotExist(err) || len(restored) != 0 {
-		t.Errorf("a failed swap kept the message (%v) or told serve to dial (%d)", err, len(restored))
+}
+
+// The record is the message as it came, but for its seed, with the clock the guest resumed with; one it can't read
+// is no record.
+func TestRecord(t *testing.T) {
+	was := time.Date(2026, 11, 30, 15, 44, 32, 653054586, time.FixedZone("MST", -7*3600))
+	b, err := record(json.RawMessage(`{"ca":"QUJD","time":"2026-11-30T22:51:12.019876547Z","seed":"AQI=","extra":[1]}`), was)
+	if err != nil || string(b) != `{"ca":"QUJD","clock_was":"2026-11-30T22:44:32.653054586Z","extra":[1],"time":"2026-11-30T22:51:12.019876547Z"}` {
+		t.Errorf("%s %v", b, err)
+	}
+	if _, err := record(json.RawMessage(`"not an object"`), was); err == nil {
+		t.Error("a message that is not an object made a record")
 	}
 }
 

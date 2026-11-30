@@ -71,9 +71,10 @@ type Config struct {
 	Logf        func(format string, a ...any)
 }
 
-// defaultSnapshotAge bounds how far behind a clone's clock starts. A restored guest's wall clock goes on from the
-// snapshot's time (#16), and a sandbox's CA is valid from an hour before it was made, so a clone of a snapshot older
-// than an hour would see its own CA as not yet valid.
+// defaultSnapshotAge bounds how long the clones of one snapshot share what its template's processes made before it:
+// their memory layouts, stack canaries and the random state they keep of their own, chromium's among them. At a
+// restore the clone's kernel reseeds its random number generator and its guest sets the clock to the host's (#6), but
+// those it can't make again.
 const defaultSnapshotAge = 30 * time.Minute
 
 // Timing is how long a lifecycle step took, in milliseconds. Warm says the sandbox came from the pool. DevTools says
