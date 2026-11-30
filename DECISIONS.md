@@ -54,8 +54,7 @@ deskboxd mints a fresh fake token per sandbox generation (`dbx_fake_...`), and t
 requests to that host, overwriting whatever the sandbox sent. Reset and delete revoke the token. The stand-in upstream
 checks tokens against the manager (`Manager.Whose`). `verify` greps the sandbox's writable state for the token prefix.
 
-Limit: HTTPS goes through CONNECT, which the proxy can't see inside, so injection is plain-HTTP only in v0. The
-upgrade is TLS interception with a per-session CA installed in the sandbox's NSS store, scoped to credential hosts.
+HTTPS: the proxy terminates TLS for credential hosts only; see 26.
 
 ## 6. Guest agent inside the sandbox, framed JSON over one Unix socket
 
@@ -503,3 +502,66 @@ ms p50 (typed: 181, 181 and 314). In a live session on each runtime only the gue
 the pipe: `/usr/bin/chromium`, Debian's shell wrapper, execs the real binary with fds 3 and 4 intact
 (`results/devtools-path.txt`). The Mac's load was lower than in #14's run (12-24 against 24-34), so the faster cold
 boots are not claimed for this change; a warm reset is almost all navigate, which is what changed.
+
+## 26. HTTPS credentials: a CA per sandbox, trusted through the sandbox's NSS store
+
+The proxy terminates TLS only for CONNECT to a credential host. CONNECT to any other host stays an opaque tunnel.
+
+deskboxd makes a CA for each sandbox when the sandbox boots, before any session claims it, so a warm sandbox needs
+nothing at claim time. The CA has an ECDSA P-256 key, path length 0, and a year's validity. The key lives only in that
+sandbox's proxy, in deskboxd's memory, and goes away with the sandbox, so a reset rotates it along with the
+credential. For each credential host the proxy signs a leaf: its own P-256 key, the host as SAN, serverAuth. It
+answers the browser's TLS with that leaf and forwards each request inside over TLS of its own. Real hosts are checked
+against the system roots; a stand-in only against the stand-in's CA, made per deskboxd run and trusted for the
+stand-in names only. A request inside a tunnel must name the tunnel's host and port, or it gets 421, so a shared front
+end can't route the credential to another site. The policy is read per request, so a reset's deny-all reaches tunnels
+that are already open.
+
+The proxy terminates only TLS. After the 200 it reads the tunnel's first byte: a TLS handshake record (0x16) is
+intercepted, and anything else is an opaque tunnel with no credential, dialled under the policy of that moment.
+Browsers send ws:// through an HTTP proxy as CONNECT to port 80 with plain HTTP inside (RFC 6455 4.1), and a bare
+allow entry allows port 80, so deciding by host alone broke ws:// to every credential host. Deciding by port would
+guess wrong on explicit ports, which can carry either.
+
+The proxy refuses TRACE and TRACK to a credential host (405, `bad_request`) before the credential goes in, in any
+case, since some servers fold the method's case. An upstream that answers TRACE sends the request back, credential
+included, and Apache does by default. Browsers never send either method (the Fetch standard forbids both), so no page
+loses anything. Other hosts still get TRACE: there is no credential to leak.
+
+An intercepted tunnel meets the egress caps (16) as any tunnel does. Its CONNECT passes the same checks first, in the
+same order, and holds its connection slot for the tunnel's life; the requests inside come one at a time, so they take
+no slots of their own. The proxy's own connection to the host is dialled and metered like any other: its 512-byte
+charge and its TLS bytes both ways count against the session's budget, and a response the cap cuts drops the tunnel,
+so a cut body can't look complete. Once the budget is spent, a request in a tunnel that is still open gets
+`403 byte_limit` before the credential goes in. As on plain HTTP, the proxy's TLS asks the host for no encoding on the
+sandbox's behalf and unzips nothing. Plain HTTP and intercepted HTTPS share one forwarding path, so the refusal codes
+of 16 hold for both; a host certificate that does not verify is `502 upstream_cert_invalid`. Until its first request
+an intercepted tunnel has dialled nothing, so it costs the budget nothing: its handshake with the proxy is deskboxd's
+CPU, bounded by the slot cap.
+
+The browser trusts the CA through its NSS store. The guest gets the CA's certificate as an argument (`--ca`, base64
+DER). While Xvfb starts, it runs `certutil -N --empty-password` and `certutil -A -t C,,` on `$HOME/.pki/nssdb`. That
+is the store chromium on Linux reads locally trusted roots from, with trust for TLS servers only: the store and flags
+mkcert uses for Chrome. The cost is certutil (`libnss3-tools`) in the rootfs and two short commands per boot. PID 1's
+reaper pauses while they run, so os/exec gets their exit status. They finish before the guest makes chromium's
+DevTools pipe (25), so certutil never holds it.
+
+Not chromium's `--ignore-certificate-errors-spki-list` with a pinned leaf key. Chromium's IgnoreErrorsCertVerifier
+matches the listed hashes against every certificate the server sends, intermediates included, and on a match it
+returns success without verifying anything, the name check included. The pinned public key is in every handshake the
+sandbox sees. Anyone who learned it could add a certificate carrying that key to a chain of their own, and pass for
+any HTTPS host the sandbox reaches through an opaque tunnel. With a real trust anchor, chromium still checks
+signatures and names, and only the holder of the key can issue.
+
+`deskbox verify` checks that the store trusts the CA, that the guest's argument is that certificate and no key, that
+HTTPS to the credential host chains to it and carries a live credential, that the sandbox holds no private key, that
+HTTPS to a host without a credential stays opaque, and that a reset brings a new CA.
+
+In the VM, with N=20 per runtime, demo passes 17/17 and verify 25/25 on runc, crun and gVisor. The demo's
+`06-https.png` shows the stand-in at `https://app.deskbox.test/` saying "credential valid for s-..., over HTTPS", with
+no certificate interstitial, and the egress log has the intercepted CONNECTs and the GETs inside them with the
+credential added. The two certutil commands took 7.6, 5.5 and 71 ms p50 on runc, crun and gVisor, and in all 30
+measured cold boots they were done before X was ready, so chromium never waited for them (`results/nss-trust.txt`).
+Cold boots did not slow down: 193, 201 and 1416 ms p50, against 187, 251 and 1986 in #1's run. The warm pool is
+untouched, since a warm sandbox made its CA and store in the pool: a warm reset reaches the page request in 21, 17 and
+133 ms p50.

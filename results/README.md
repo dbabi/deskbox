@@ -1,36 +1,40 @@
 # Results
 
 The checks, timings and traces were produced by `N=20 hack/e2e.sh <runtime>` for runc, crun and runsc on 2026-11-30,
-after navigation over chromium's DevTools pipe in #1, merged with everything before it (the tracing from #14, the pool
-pacing from #2, the session recording from #11, the escape probes from #15, the egress caps from #8 on at their
-defaults, no CPU cap); the log is [`e2e.txt`](e2e.txt). Each runtime ran on its own, once the Mac's load average was
-under 30 (1 min) and 35 (5 min), to be redone if it was 35 or more at the end; none was. The trace checks are
-[`trace-check.txt`](trace-check.txt), and a live look at the DevTools path, [`devtools-path.txt`](devtools-path.txt),
-ran just before, on the same commit (DevTools navigation, below). An A/B of deskboxd with and without tracing under
-gVisor, from #14's run, is [`runsc/trace-ab/ab.txt`](runsc/trace-ab/ab.txt) (Traces, below). The live weight check,
+after HTTPS credential injection in #7, merged with everything before it (navigation over chromium's DevTools pipe from
+#1, the tracing from #14, the pool pacing from #2, the session recording from #11, the escape probes from #15, the
+egress caps from #8 on at their defaults, no CPU cap); the log is [`e2e.txt`](e2e.txt). The sandbox rootfs was rebuilt
+just before, for certutil, with chromium, NSS and Xvfb at the versions the earlier runs had
+([`rootfs.txt`](rootfs.txt)). Each runtime ran on its own, once the Mac's load average was under 30 (1 min) and 35 (5
+min), to be redone if it was 35 or more at the end; none was. The trace checks, [`trace-check.txt`](trace-check.txt),
+and the guest's NSS store per cold boot, [`nss-trust.txt`](nss-trust.txt), ran just after, on the same commit (HTTPS
+credentials, below). The live look at the DevTools path, [`devtools-path.txt`](devtools-path.txt), is from #1's run
+(DevTools navigation, below). An A/B of deskboxd with and without tracing under gVisor, from #14's run, is
+[`runsc/trace-ab/ab.txt`](runsc/trace-ab/ab.txt) (Traces, below). The live weight check,
 [`pool-weights.txt`](pool-weights.txt), is from #2's run. Two full runs of #15's commit, while the load rose to 58 and
 45, are in [`e2e-contended.txt`](e2e-contended.txt): in the first a gVisor page never loaded, and the second made cold
 starts on runc and gVisor 2.5 to 3.6 times slower. The density sweeps were produced by `hack/density.sh <runtime>` and
-`hack/density.sh <runtime> 32 1.5` the same day, on #13's code; each one's log is next to its JSON. All of it ran in
-the deskbox Lima VM: vz with nested virtualization on an Apple M5 Pro, 4 vCPUs, 6 GiB, Debian 13, kernel 6.12.115. Raw
-data per runtime in `results/<runtime>/`. The Mac also ran other workflows' VMs: its load average was 12-24 during
-these runs (first and last lines of each in `e2e.txt`), against 24-34 in #14's run and 18-28 in #2's, and 16-38 during
-the sweeps.
+`hack/density.sh <runtime> 32 1.5` the same day, on #13's code; each one's log is next to its JSON. All of it ran in the
+deskbox Lima VM: vz with nested virtualization on an Apple M5 Pro, 4 vCPUs, 6 GiB, Debian 13, kernel 6.12.115. Raw data
+per runtime in `results/<runtime>/`. The Mac also ran other workflows' VMs: its load average was 10-18 during these runs
+(first and last lines of each in `e2e.txt`), against 12-24 in #1's run, 24-34 in #14's and 18-28 in #2's, and 16-38
+during the sweeps.
 
 ## Checks
 
 | runtime | demo (`demo/demo.json`) | isolation (`verify.json`) | escape probes (`probes.json`) | host uids (`host-uids.txt`) | cgroups left (`cgroups-left.txt`) |
 |---|---|---|---|---|---|
-| runc | 15/15 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
-| crun | 15/15 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
-| runsc (gVisor, systrap) | 15/15 | 19/19 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| runc | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| crun | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| runsc (gVisor, systrap) | 17/17 | 25/25 | 23/23 refused as expected | no sandbox process is host root | 0 |
 
 `demo` is the scripted driver: open the stand-in page, look until the text box is painted, type with no click (the
 page, not the address bar, must have the keyboard), click, select all, type, confirm the page received the text, reload
-(cookie set), navigate to a host off the allowlist (refused), reset, confirm the fresh browser has no cookie. Create
-and reset must each report that they opened the page over DevTools (`timing.devtools`), so a browser whose pipe does
-not work fails the demo instead of quietly typing every URL. Screenshots `01-page.png` ... `05-after-reset.png` are in
-each `demo/`.
+(cookie set), navigate to a host off the allowlist (refused), reset, confirm the fresh browser has no cookie, then open
+`https://app.deskbox.test/`: the stand-in must see an HTTPS request with a live credential, and the egress log an
+intercepted CONNECT and a GET with the credential added inside it (HTTPS credentials, below). Create and reset must
+each report that they opened the page over DevTools (`timing.devtools`), so a browser whose pipe does not work fails
+the demo instead of quietly typing every URL. Screenshots `01-page.png` ... `06-https.png` are in each `demo/`.
 
 With `--record`, as `hack/e2e.sh` runs it, the demo also records the session from just after create to the end
 (`DECISIONS.md` 22). `recording.gif` is a screenshot every 250 ms (4 fps), halved to 640x400; a frame holds only what
@@ -42,34 +46,36 @@ two checks in `demo.json`.
 
 | runtime | achieved fps | longest gap | covers | screenshots | GIF frames | dropped | trace lines | `recording.gif` |
 |---|---|---|---|---|---|---|---|---|
-| runc | 4.54 | 258 ms | 1.32 s | 6 | 4 | 0 | 15 | 24.5 KB |
-| crun | 4.11 | 264 ms | 1.46 s | 6 | 5 | 0 | 15 | 26.1 KB |
-| runsc | 4.06 | 419 ms | 4.43 s | 18 | 9 | 0 | 19 | 26.6 KB |
+| runc | 4.15 | 255 ms | 1.93 s | 8 | 6 | 0 | 17 | 33.7 KB |
+| crun | 4.20 | 269 ms | 1.90 s | 8 | 5 | 0 | 17 | 28.7 KB |
+| runsc | 3.98 | 359 ms | 5.02 s | 20 | 11 | 0 | 21 | 35.9 KB |
 
-- The GIF plays in real time: its frame delays add up to what the recording covers, to within 5 ms (1320, 1460 and
-  4430 ms).
-- runc's and crun's demos are shorter than in #14's run (1.32 and 1.46 s, against 2.01 and 1.88), because their
-  navigates are: the off-list navigate took 4, 4 and 9 ms on runc, crun and gVisor (`trace.jsonl`), against 197, 190
-  and 251 ms typed, and the reset 8, 7 and 205 ms, against 174, 181 and 319. With fewer screenshots in them, runc's
-  and crun's recordings have 4 and 5 frames. gVisor's demo (4.43 s, against 4.55) is mostly a 2.2 s wait for the
-  pool's refill before the reset.
+- The GIF plays in real time: its frame delays add up to what the recording covers, to within 5 ms (1930, 1900 and
+  5020 ms).
+- The demos are longer than in #1's run (1.93, 1.90 and 5.02 s, against 1.32, 1.46 and 4.43) by the HTTPS step: its
+  navigate took 11, 10 and 105 ms on runc, crun and gVisor (`trace.jsonl`), then the demo polls the stand-in and waits
+  a fixed 0.5 s before `06-https.png`. The off-list navigate took 4, 14 and 78 ms and the reset 11, 8 and 214 ms.
+  gVisor's demo is still mostly a 2.2 s wait for the pool's refill before the reset.
 - Each trace has every action of the demo in order (screenshot, type, mouse_move, left_click, key, type,
-  cursor_position, key, navigate, reset) and none of the recorder's own screenshots. None failed or was cut. gVisor's
-  is longer because its text box took 6 screenshots to appear, against 2 on runc and crun.
+  cursor_position, key, navigate, reset, navigate) and none of the recorder's own screenshots. None failed or was cut.
+  gVisor's is longer because its text box took 6 screenshots to appear, against 2 on runc and crun.
 - In #11's run the reload had not painted under gVisor when the demo took `03-reloaded.png`, 0.3 s after F5 (`git
-  show 9f912b8:results/runsc/demo/03-reloaded.png`). In #2's, #14's and this run it had: `runsc/demo/03-reloaded.png`
-  shows the returning visitor. The wait after F5 is still a fixed 300 ms.
+  show 9f912b8:results/runsc/demo/03-reloaded.png`). In #2's, #14's, #1's and this run it had:
+  `runsc/demo/03-reloaded.png` shows the returning visitor. The wait after F5 is still a fixed 300 ms.
 
 `verify` runs probes in a sandbox. Allowlisted host through the proxy gives 200. A host off the list gives 403, and so
 do CONNECT to it and the allowed host on another port. The netns has loopback only, a direct connection to the VM
 fails, and there is no DNS. The session credential is not in the sandbox's writable state. PID 1 runs as uid 1000
 with no capabilities and no_new_privs. Seccomp blocks new user and network namespaces. The rootfs is read-only and
-the memory limit is 1 GiB. Reset removes files written before it, and the new sandbox gets a live credential. With
-`--probes`, as `hack/e2e.sh` runs it, the escape-probe suite is one more check (below).
+the memory limit is 1 GiB. Reset removes files written before it, and the new sandbox gets a live credential. Six
+checks cover HTTPS (HTTPS credentials, below): the NSS store trusts the sandbox's CA, the guest was given that
+certificate and no key, HTTPS to the credential host chains to it and carries a live credential, no private key is in
+the sandbox, HTTPS to a host without a credential stays an opaque tunnel, and reset brings a new CA. With `--probes`,
+as `hack/e2e.sh` runs it, the escape-probe suite is one more check (below).
 
 The default egress caps (64 requests and tunnels in flight per sandbox, 1 GiB per session) never refused anything in
 these runs: every egress event in each runtime's `demo/demo.json` and `verify.json` is `ok` or `not_allowlisted`, with
-no `conn_limit` or `byte_limit`.
+no `conn_limit` or `byte_limit`. Six events per runtime are intercepted, all `ok`.
 
 ## Timings
 
@@ -83,64 +89,66 @@ Every create and reset in these benches went over DevTools (`devtools_counts` in
 
 | runtime | pool | measurement | n | p50 ms | p95 ms | min | max |
 |---|---|---|---|---|---|---|---|
-| crun | 0 | create to first page request | 20 | 272.06 | 708.25 | 184.10 | 708.25 |
-| crun | 0 | reset to first page request | 20 | 298.98 | 442.67 | 215.76 | 442.67 |
-| crun | 0 | reset: sandbox swap | 20 | 250.80 | 381.96 | 191.98 | 381.96 |
-| crun | 0 | reset: navigate | 20 | 41.31 | 62.81 | 20.64 | 62.81 |
-| crun | 0 | screenshot (1280x800 PNG) | 20 | 28.99 | 57.37 | 10.71 | 57.37 |
-| crun | 1 | create to first page request | 20 | 16.95 | 25.19 | 10.46 | 25.19 |
-| crun | 1 | reset to first page request | 20 | 22.38 | 33.09 | 12.74 | 33.09 |
-| crun | 1 | reset: sandbox swap | 20 | 0.07 | 1.61 | 0.04 | 1.61 |
-| crun | 1 | reset: navigate | 20 | 19.45 | 30.22 | 11.40 | 30.22 |
-| crun | 1 | screenshot (1280x800 PNG) | 20 | 28.29 | 54.57 | 12.36 | 54.57 |
-| runc | 0 | create to first page request | 20 | 195.50 | 274.73 | 164.94 | 274.73 |
-| runc | 0 | reset to first page request | 20 | 206.64 | 265.09 | 168.98 | 265.09 |
-| runc | 0 | reset: sandbox swap | 20 | 186.85 | 238.71 | 148.11 | 238.71 |
-| runc | 0 | reset: navigate | 20 | 17.80 | 40.01 | 13.92 | 40.01 |
-| runc | 0 | screenshot (1280x800 PNG) | 20 | 22.89 | 40.31 | 8.62 | 40.31 |
-| runc | 1 | create to first page request | 20 | 20.11 | 44.83 | 8.61 | 44.83 |
-| runc | 1 | reset to first page request | 20 | 22.75 | 48.51 | 12.18 | 48.51 |
-| runc | 1 | reset: sandbox swap | 20 | 0.09 | 1.77 | 0.04 | 1.77 |
-| runc | 1 | reset: navigate | 20 | 20.84 | 41.71 | 10.62 | 41.71 |
-| runc | 1 | screenshot (1280x800 PNG) | 20 | 27.40 | 48.52 | 14.09 | 48.52 |
-| runsc | 0 | create to first page request | 20 | 1682.65 | 2702.36 | 1055.90 | 2702.36 |
-| runsc | 0 | reset to first page request | 20 | 2249.48 | 3679.52 | 1587.14 | 3679.52 |
-| runsc | 0 | reset: sandbox swap | 20 | 1985.52 | 2947.07 | 1378.35 | 2947.07 |
-| runsc | 0 | reset: navigate | 20 | 221.96 | 725.61 | 84.67 | 725.61 |
-| runsc | 0 | screenshot (1280x800 PNG) | 20 | 50.03 | 152.86 | 31.15 | 152.86 |
-| runsc | 1 | create to first page request | 20 | 206.21 | 595.98 | 105.20 | 595.98 |
-| runsc | 1 | reset to first page request | 20 | 198.02 | 434.82 | 83.58 | 434.82 |
-| runsc | 1 | reset: sandbox swap | 20 | 0.10 | 0.34 | 0.06 | 0.34 |
-| runsc | 1 | reset: navigate | 20 | 195.49 | 431.61 | 80.74 | 431.61 |
-| runsc | 1 | screenshot (1280x800 PNG) | 20 | 48.22 | 286.08 | 27.36 | 286.08 |
+| crun | 0 | create to first page request | 20 | 180.28 | 256.27 | 156.75 | 256.27 |
+| crun | 0 | reset to first page request | 20 | 234.98 | 316.32 | 202.38 | 316.32 |
+| crun | 0 | reset: sandbox swap | 20 | 201.41 | 258.36 | 171.75 | 258.36 |
+| crun | 0 | reset: navigate | 20 | 31.40 | 71.31 | 22.83 | 71.31 |
+| crun | 0 | screenshot (1280x800 PNG) | 20 | 32.02 | 51.08 | 18.74 | 51.08 |
+| crun | 1 | create to first page request | 20 | 16.28 | 32.99 | 9.20 | 32.99 |
+| crun | 1 | reset to first page request | 20 | 17.22 | 33.43 | 9.67 | 33.43 |
+| crun | 1 | reset: sandbox swap | 20 | 0.06 | 1.67 | 0.03 | 1.67 |
+| crun | 1 | reset: navigate | 20 | 15.22 | 31.77 | 8.21 | 31.77 |
+| crun | 1 | screenshot (1280x800 PNG) | 20 | 20.74 | 43.54 | 11.98 | 43.54 |
+| runc | 0 | create to first page request | 20 | 192.49 | 267.03 | 169.12 | 267.03 |
+| runc | 0 | reset to first page request | 20 | 216.15 | 240.86 | 172.45 | 240.86 |
+| runc | 0 | reset: sandbox swap | 20 | 192.97 | 217.06 | 151.44 | 217.06 |
+| runc | 0 | reset: navigate | 20 | 21.43 | 32.89 | 11.98 | 32.89 |
+| runc | 0 | screenshot (1280x800 PNG) | 20 | 23.39 | 42.28 | 9.94 | 42.28 |
+| runc | 1 | create to first page request | 20 | 16.29 | 35.25 | 7.23 | 35.25 |
+| runc | 1 | reset to first page request | 20 | 21.19 | 47.73 | 12.82 | 47.73 |
+| runc | 1 | reset: sandbox swap | 20 | 0.18 | 1.68 | 0.03 | 1.68 |
+| runc | 1 | reset: navigate | 20 | 19.32 | 40.15 | 10.86 | 40.15 |
+| runc | 1 | screenshot (1280x800 PNG) | 20 | 31.03 | 50.89 | 16.96 | 50.89 |
+| runsc | 0 | create to first page request | 20 | 1209.03 | 1443.13 | 683.12 | 1443.13 |
+| runsc | 0 | reset to first page request | 20 | 1576.65 | 2403.08 | 995.54 | 2403.08 |
+| runsc | 0 | reset: sandbox swap | 20 | 1415.82 | 2237.13 | 882.25 | 2237.13 |
+| runsc | 0 | reset: navigate | 20 | 117.28 | 268.25 | 68.97 | 268.25 |
+| runsc | 0 | screenshot (1280x800 PNG) | 20 | 35.93 | 60.07 | 22.21 | 60.07 |
+| runsc | 1 | create to first page request | 20 | 141.98 | 231.52 | 48.72 | 231.52 |
+| runsc | 1 | reset to first page request | 20 | 132.52 | 252.04 | 45.05 | 252.04 |
+| runsc | 1 | reset: sandbox swap | 20 | 0.08 | 0.66 | 0.04 | 0.66 |
+| runsc | 1 | reset: navigate | 20 | 131.01 | 250.09 | 42.81 | 250.09 |
+| runsc | 1 | screenshot (1280x800 PNG) | 20 | 36.89 | 52.29 | 25.43 | 52.29 |
 
 Reading the numbers (with n=20, p95 is the slowest run):
 
 - With a warm pool, the sandbox swap is about 0.1 ms p50 and at most 2 ms: a channel receive and, since #2, one write
-  of the sandbox's `cpu.weight` (Pool pacing, below). Reset to page is 23 ms on runc and 22 ms on crun at p50, and 49
-  and 33 ms at p95, against 236 and 243 ms p50 in #14's run, when navigate typed the URL: 181 ms on both, a 100 ms
-  pause after ctrl+L plus 2 ms per character (`DECISIONS.md` 11). Navigate over DevTools is 21 and 19 ms p50. #1's
-  bar, a warm reset to page under 100 ms p50 on runc, holds, at p95 too.
-- The bench polls the stand-in as soon as the call returns, then every 50 ms. Navigate now returns only once the page's
+  of the sandbox's `cpu.weight` (Pool pacing, below). Reset to page is 21 ms on runc and 17 ms on crun at p50, and 48
+  and 33 ms at p95, against 23 and 22 ms p50 in #1's run, and 236 and 243 ms in #14's, when navigate typed the URL:
+  181 ms on both, a 100 ms pause after ctrl+L plus 2 ms per character (`DECISIONS.md` 11). Navigate over DevTools is 19
+  and 15 ms p50. #1's bar, a warm reset to page under 100 ms p50 on runc, holds, at p95 too. #7 changes nothing on
+  this path: a warm sandbox's CA and NSS store were made in the pool, before the claim.
+- The bench polls the stand-in as soon as the call returns, then every 50 ms. Navigate returns only once the page's
   response has started, so the first poll already finds the request, and the bench's figure is the API's time plus
-  that poll. On deskboxd's clock the request came 3-4 ms before the reset call returned on runc and crun (Traces,
-  below). In #14's run it came 19 and 34 ms after.
-- gVisor's warm reset to page is 198 ms p50 and 435 ms p95, and create to page 206 and 596 ms; #14's run had 461 and
-  783, and 465 and 867 ms. No create, reset or screenshot took over 0.6 s, so #2's bar, a warm p95 under 1 s, still
-  holds. Navigate is 195 ms p50 under gVisor, against 21 on runc: the stand-in has the request at 115 ms, on deskboxd's
-  clock, and the browser's answer to `Page.navigate` comes 69 ms after that (Traces, below). The bench claims a pool
-  sandbox about 20 ms after its hello, so every navigate here is a freshly started chromium's first; in the live check
-  a reset 1 s after the pool refilled navigated in 22 ms, and the next navigate, off the allowlist, in 19 ms
-  (`devtools-path.txt`), one sample each.
-- Without a pool, the sandbox swap is the boot: 187 ms p50 on runc, 251 on crun and 1986 on gVisor, against 278, 277
-  and 2232 ms in #14's run, though that boot now also holds the guest's DevTools attach (12-29 ms on runc and crun,
-  190-195 ms under gVisor: Traces, below). This run's Mac load was lower, 12-24 against 24-34, and the run does not
-  separate the load from the new start page (`data:,` instead of `about:blank`), so the drop is not claimed for this
-  change. With no pool there is no refill, so pacing plays no part in these. A cold navigate is 18, 41 and 222 ms
-  p50.
-- History: runc's and crun's warm resets to page were 236 and 243 ms p50 in #14's run, 234 and 235 in #2's (`git show
-  1460e23:results/README.md`) and 241 and 236 in v0's (`git show 1da0262:results/README.md`), most of it keystrokes.
-  gVisor's warm reset was 461, 350 and 477 ms p50, with a p95 of 7318 ms in v0's run before #2's pacing. #14's
+  that poll. On deskboxd's clock the request came 3 ms before the reset call returned on runc and crun (Traces,
+  below). In #14's run, which typed the URL, it came 19 and 34 ms after.
+- gVisor's warm reset to page is 133 ms p50 and 252 ms p95, and create to page 142 and 232 ms; #1's run had 198 and
+  435, and 206 and 596 ms. No create, reset or screenshot took over 0.26 s, so #2's bar, a warm p95 under 1 s, still
+  holds. Navigate is 131 ms p50 under gVisor, against 19 on runc: the stand-in has the request at 77 ms, on deskboxd's
+  clock, and the browser's answer to `Page.navigate` comes 44 ms after that (Traces, below). This run's Mac load was
+  10-18, against 12-24 in #1's, and gVisor's figures move the most with it, so its faster numbers are not claimed for
+  #7.
+- Without a pool, the sandbox swap is the boot: 193 ms p50 on runc, 201 on crun and 1416 on gVisor, against 187, 251
+  and 1986 ms in #1's run. Since #7 each cold boot also runs certutil twice to fill the guest's NSS store, beside
+  Xvfb's start: 7.6, 5.5 and 71 ms p50 over 10 boots per runtime, and in all 30 the store was ready before X was
+  (`nss-trust.txt`), so chromium never waited for it. The guest's spans agree: X ready in 12, 14 and 183 ms p50 and
+  chromium's window 126, 151 and 1020 ms after it, against 12, 19 and 183, and 124, 190 and 1498 ms in #1's run.
+  runc's 6 ms more at p50 is within the spread of its 20 boots (151-217 ms), and crun's and gVisor's were faster. A
+  cold navigate is 21, 31 and 117 ms p50.
+- History: runc's and crun's warm resets to page were 23 and 22 ms p50 in #1's run (`git show
+  c5d24d0:results/README.md`), 236 and 243 in #14's, 234 and 235 in #2's (`git show 1460e23:results/README.md`) and
+  241 and 236 in v0's (`git show 1da0262:results/README.md`), most of it keystrokes before #1. gVisor's warm reset was
+  198, 461, 350 and 477 ms p50, with a p95 of 7318 ms in v0's run before #2's pacing. #14's
   A/B showed that tracing costs nothing measurable: deskboxd built from main and from #14, alternated twice at a load
   of 15-20 (N=10 each, `runsc/trace-ab/`), gave means over the 20 runs per arm of 332 and 343 ms (reset to page,
   permutation p=0.72) and 324 and 319 ms (create to page, p=0.87). The egress caps cost nothing measurable either:
@@ -158,7 +166,7 @@ the call, `claim`, the sandbox's `boot` in three steps (`prepare`: state dir, so
 `browser_window` and, since #1, `devtools_attach` (the guest attaching to the tab, which it does before its hello) as
 the guest reported them, `navigate`, and the stand-in's `first_page_request`, a point. `hack/trace-svg.py` draws each
 file's median run, by reset to first page request, as `trace-<label>.svg`. A warm panel cuts the axis between the boot
-in the pool and the call; the cut-out idle time was 19-37 ms p50, since the bench claims as soon as the pool is warm.
+in the pool and the call; the cut-out idle time was 18-36 ms p50, since the bench claims as soon as the pool is warm.
 
 runc, warm pool (cold: [`runc/trace-pool0.svg`](runc/trace-pool0.svg)):
 
@@ -188,43 +196,81 @@ p50s in ms over the 20 runs, from `trace-check.txt`. A warm reset:
 
 | runtime | reset to first page request (bench's figure) | claim | navigate | page request before the call returned |
 |---|---|---|---|---|
-| runc | 17.0 (22.7) | 0.1 | 20.8 | 3.1 |
-| crun | 14.6 (22.4) | 0.1 | 19.5 | 3.6 |
-| runsc | 114.9 (198.0) | 0.1 | 195.5 | 69.0 |
+| runc | 13.8 (21.2) | 0.2 | 19.3 | 3.4 |
+| crun | 12.2 (17.2) | 0.1 | 15.2 | 3.2 |
+| runsc | 77.3 (132.5) | 0.1 | 131.0 | 43.7 |
 
 The reset's sandbox, booted on demand (pool 0) or in the pool (pool 1):
 
 | runtime | pool | boot | prepare | runtime_start | guest_hello | x_ready (guest) | browser_window (guest) | devtools_attach (guest) |
 |---|---|---|---|---|---|---|---|---|
-| runc | 0 | 186.8 | 0.6 | 40.0 | 148.2 | 12.0 | 124.0 | 14.0 |
-| runc | 1 | 266.2 | 0.3 | 48.1 | 210.1 | 18.0 | 170.0 | 19.0 |
-| crun | 0 | 250.8 | 0.6 | 9.7 | 238.8 | 19.0 | 190.0 | 29.0 |
-| crun | 1 | 203.0 | 0.3 | 7.5 | 196.6 | 33.0 | 147.0 | 17.0 |
-| runsc | 0 | 1985.5 | 1.1 | 57.6 | 1924.1 | 183.0 | 1498.0 | 195.0 |
-| runsc | 1 | 1383.7 | 0.7 | 40.1 | 1347.8 | 84.0 | 1080.0 | 183.0 |
+| runc | 0 | 193.0 | 1.0 | 39.7 | 154.3 | 12.0 | 126.0 | 15.0 |
+| runc | 1 | 218.0 | 0.9 | 39.4 | 177.3 | 17.0 | 129.0 | 15.0 |
+| crun | 0 | 201.4 | 1.1 | 7.9 | 194.7 | 14.0 | 151.0 | 24.0 |
+| crun | 1 | 186.8 | 0.5 | 6.9 | 174.3 | 23.0 | 128.0 | 17.0 |
+| runsc | 0 | 1415.8 | 1.2 | 41.6 | 1372.0 | 183.0 | 1020.0 | 118.0 |
+| runsc | 1 | 1118.1 | 0.6 | 32.2 | 1095.9 | 103.0 | 873.0 | 132.0 |
 
 - The bench times the first page request on the Mac, polling the stand-in once the call returns and every 50 ms after;
-  the trace takes the time the stand-in saw it. The bench's p50s are 3-14 ms later on runc and crun, and 76-96 ms
-  under gVisor, where the call returns about 70 ms after the request.
-- A warm reset on runc and crun is now one DevTools navigate: 21 and 19 ms, with the page request 3-4 ms before its
-  end. In #14's run navigate was 181 of 205 and 217 ms, keystrokes, and the request came 19 and 34 ms after the call.
-  Under gVisor navigate is 195 ms, and the request comes at 115 ms: the browser answers `Page.navigate` 69 ms after
-  the stand-in has the request. In #14's run the keystrokes took 314 ms and the request came 163 ms after them.
-- A cold boot is mostly the guest. The runtime's create and start take 40 ms under runc and 10 ms under crun, then the
-  guest's hello comes 148 and 239 ms later: X is ready in 12-19 ms, chromium takes 124 and 190 ms to map its window,
-  and the DevTools attach 14 and 29 ms. gVisor's runtime start is 58 ms, and its guest takes 1.9 s: 1.5 s of
-  chromium's start and 195 ms of attach. `prepare` is about 1 ms everywhere.
-- The attach is what #1 adds to every boot, before the hello: 12-29 ms p50 on runc and crun, 183-205 ms under
+  the trace takes the time the stand-in saw it. The bench's p50s are 4-9 ms later on runc and crun, and 55-78 ms
+  under gVisor, where the call returns about 45 ms after the request.
+- A warm reset on runc and crun is one DevTools navigate: 19 and 15 ms, with the page request 3 ms before its end. In
+  #14's run navigate was 181 of 205 and 217 ms, keystrokes, and the request came 19 and 34 ms after the call. Under
+  gVisor navigate is 131 ms, and the request comes at 77 ms: the browser answers `Page.navigate` 44 ms after the
+  stand-in has the request (195, 115 and 69 ms in #1's run).
+- A cold boot is mostly the guest. The runtime's create and start take 40 ms under runc and 8 ms under crun, then the
+  guest's hello comes 154 and 195 ms later: X is ready in 12-14 ms, chromium takes 126 and 151 ms to map its window,
+  and the DevTools attach 15 and 24 ms. gVisor's runtime start is 42 ms, and its guest takes 1.4 s: 1.0 s of
+  chromium's start and 118 ms of attach. `prepare` is about 1 ms everywhere. Since #7 the guest also fills its NSS
+  store while X starts; it is done first (`nss-trust.txt`), so no span grows by it.
+- The attach is what #1 adds to every boot, before the hello: 9-24 ms p50 on runc and crun, 118-142 ms under
   gVisor. A warm claim never waits for it; a cold create or reset does. Before #1 the hello left as the window mapped,
   and deskboxd placed the guest's times by counting back from it. The attach broke that, so the hello now says when the
   guest sent it (`DECISIONS.md` 25).
-- On runc a pool sandbox booted slower than a cold one (266 ms against 187): it boots at `cpu.weight` 1 right after
-  the claim before it (`--refill-delay` 0), beside that session's page load. On crun it did not (203 against 251); in
-  #14's run it had on both (407 and 362 against 278 and 277). Under gVisor the refill waits 2 s, past the page load,
-  and its boot (1.38 s) was shorter than a cold one (1.99 s).
+- On runc a pool sandbox booted slower than a cold one (218 ms against 193): it boots at `cpu.weight` 1 right after
+  the claim before it (`--refill-delay` 0), beside that session's page load. On crun it did not (187 against 201); in
+  #1's run it was the same (266 and 203 against 187 and 251). Under gVisor the refill waits 2 s, past the page load,
+  and its boot (1.12 s) was shorter than a cold one (1.42 s).
 - A trace costs nothing measurable: #14's A/B in Timings, above.
 
-## DevTools navigation (`devtools-path.txt`)
+## HTTPS credentials (`<runtime>/demo/06-https.png`, `verify.json`, `nss-trust.txt`)
+
+For a credential host the proxy terminates the browser's TLS with a certificate from a CA deskboxd made for that
+sandbox, adds the credential to each request inside, and opens TLS of its own to the host (`DECISIONS.md` 26). The
+guest puts the CA's certificate, never its key, in chromium's NSS store at boot. The stand-in also serves HTTPS, on
+127.0.0.1:18172, with certificates from a CA of its own that only the proxies trust.
+
+`demo` opens `https://app.deskbox.test/` after the reset. On runc, crun and gVisor, `06-https.png` shows the stand-in
+page saying "credential valid for s-..., over HTTPS", with no certificate interstitial and no "Not secure" mark in the
+address bar, which the plain-HTTP pages carry (`03-reloaded.png`). The stand-in counted an HTTPS request with a live
+credential (`https_authorized` 1), and the egress log has two intercepted CONNECTs to `app.deskbox.test:443` and two
+GETs inside them with `Authorization` added, all `ok`. The navigate itself took 11, 10 and 105 ms (`trace.jsonl`).
+
+`verify`'s six HTTPS checks, each `pass` on all three runtimes (details in `verify.json`):
+
+| check | what the sandbox showed |
+|---|---|
+| the NSS store trusts its deskbox CA for TLS servers | `certutil -L -d sql:/home/desk/.pki/nssdb` lists `deskbox C,,` |
+| the guest was given its CA's certificate, no key, and it is the store's | `/proc/1/cmdline`'s `--ca` is `CA certificate deskbox dbx-...`, byte for byte the certificate `certutil -L -a` exports |
+| HTTPS to the credential host chains to the sandbox's CA and carries a live credential | curl `--cacert` with the exported certificate: 200, and the stand-in counted 1 HTTPS request with a live credential |
+| no private key in the sandbox | `certutil -K`: "no keys found"; no `PRIVATE KEY` in /home/desk, /tmp, /run, /dev/shm, /var/tmp, PID 1's arguments or environment |
+| HTTPS to an allowlisted host without a credential is an opaque tunnel | `other.deskbox.test:443` from a second session: curl trusting the sandbox's CA fails (exit 60, "unable to get local issuer certificate"), `-k` gets 200, and the log has its CONNECTs and no intercepted event |
+| after reset the sandbox has a new CA | the exported certificate differs before and after the reset |
+
+`nss-trust.txt` times the guest's NSS store on 10 cold boots per runtime: its log line for the two certutil
+commands, which run beside Xvfb's start, against X ready from the session's trace. The store was ready before X in
+every boot, so chromium, which starts once both are, never waited for it.
+
+| runtime | store ready, p50 (min-max) | X ready, p50 | X ready after the store |
+|---|---|---|---|
+| runc | 7.6 ms (4.8-8.4) | 12.5 ms | 10 of 10, by at least 4.2 ms |
+| crun | 5.5 ms (4.3-11.2) | 11.0 ms | 10 of 10, by at least 2.8 ms |
+| runsc | 71.0 ms (24.2-85.2) | 96.5 ms | 10 of 10, by at least 7.6 ms |
+
+A warm sandbox did all of this in the pool, so a claim never waits for it. The rootfs gained `libnss3-tools` for
+certutil; chromium, NSS and Xvfb kept their versions (`rootfs.txt`).
+
+## DevTools navigation (`devtools-path.txt`, #1's run)
 
 deskbox-guest opens http and https URLs with `Page.navigate` over chromium's `--remote-debugging-pipe`, two anonymous
 pipes on the browser's fds 3 and 4, and types anything else (`DECISIONS.md` 25). `devtools-path.txt` starts deskboxd

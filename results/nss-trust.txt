@@ -1,0 +1,82 @@
+# The guest's NSS store per cold boot (#7), commit 1be82af, 2026-11-30T13:13:29Z, right after N=20 hack/e2e.sh runc crun runsc (e2e.txt).
+# Per runtime, deskboxd with no pool, 10 sessions one at a time: the guest's log line for the two certutil commands
+# (certutil -N and -A, run from the guest's start while Xvfb starts; chromium starts once both X and the store are
+# ready), and the session's trace: x_ready (guest start to X ready) and browser_window (X ready to the window, which
+# includes any wait for the store). Mac load before: 15.13 14.47 14.97. Run from the Mac at the repo root:
+$ cat deskbox-nss-check.sh
+#!/usr/bin/env bash
+# For each runtime: 10 cold sandboxes (no pool), each booted for a session. Per boot, the guest's log line for its NSS
+# store (certutil -N and -A, run while Xvfb starts, before chromium) and the session's trace: X ready and the browser
+# window, from the guest's start. Runs on the Mac from the repo root, against the deskbox VM.
+set -euo pipefail
+vm() { limactl shell deskbox -- "$@"; }
+api=127.0.0.1:18170
+spec='{"allow":["app.deskbox.test"],"credentials":[{"host":"app.deskbox.test"}],"url":"http://app.deskbox.test/"}'
+field() { python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["session"][sys.argv[2]])' "$1" "$2"; }
+for rt in "$@"; do
+  echo "== $rt"
+  echo "\$ vm sudo /deskbox/vm/deskboxd.sh start --runtime $rt --pool 0"
+  vm sudo /deskbox/vm/deskboxd.sh start --runtime "$rt" --pool 0
+  echo "sandbox | guest log | x_ready ms | browser_window ms (from X ready to the window)"
+  for _ in $(seq 10); do
+    cr=$(curl -fsS -X POST $api/v1/sessions -d "$spec")
+    id=$(field "$cr" id)
+    sb=$(field "$cr" sandbox)
+    line=$(vm sudo grep -h 'ca: in the NSS store' "/run/deskbox/s/$sb/guest.log")
+    tr=$(curl -fsS "$api/v1/sessions/$id/trace")
+    python3 -I -c '
+import json, sys
+g = json.loads(sys.argv[1])["generations"][0]
+d = {s["name"]: s["duration_ms"] for s in g["spans"]}
+print(sys.argv[2], "|", sys.argv[3], "|", d.get("x_ready"), "|", d.get("browser_window"))' "$tr" "$sb" "$line"
+    curl -fsS -X DELETE "$api/v1/sessions/$id" >/dev/null
+  done
+done
+vm sudo /deskbox/vm/deskboxd.sh stop
+$ bash deskbox-nss-check.sh runc crun runsc
+== runc
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime runc --pool 0
+sandbox | guest log | x_ready ms | browser_window ms (from X ready to the window)
+dbx-f84bda143394 | deskbox-guest: 13:13:30.120443 ca: in the NSS store in 5.68ms | 12 | 128
+dbx-970ddeeeddfb | deskbox-guest: 13:13:30.647541 ca: in the NSS store in 7.915ms | 13 | 127
+dbx-ee31676342e0 | deskbox-guest: 13:13:31.554204 ca: in the NSS store in 8.076ms | 15 | 167
+dbx-3de860da5ae7 | deskbox-guest: 13:13:32.357835 ca: in the NSS store in 7.55ms | 13 | 168
+dbx-6a354038f274 | deskbox-guest: 13:13:33.212897 ca: in the NSS store in 8.438ms | 14 | 146
+dbx-968f1167bec0 | deskbox-guest: 13:13:33.770037 ca: in the NSS store in 4.878ms | 11 | 124
+dbx-a204bf267d2e | deskbox-guest: 13:13:34.433422 ca: in the NSS store in 6.384ms | 12 | 105
+dbx-66b2b9cb4a79 | deskbox-guest: 13:13:34.976667 ca: in the NSS store in 7.934ms | 13 | 104
+dbx-6c4a3c6722b2 | deskbox-guest: 13:13:35.522509 ca: in the NSS store in 7.741ms | 12 | 147
+dbx-1c141bf32a61 | deskbox-guest: 13:13:36.221825 ca: in the NSS store in 4.776ms | 9 | 105
+== crun
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime crun --pool 0
+sandbox | guest log | x_ready ms | browser_window ms (from X ready to the window)
+dbx-af3931aa79ac | deskbox-guest: 13:13:36.953196 ca: in the NSS store in 11.176ms | 14 | 174
+dbx-608455fb8115 | deskbox-guest: 13:13:37.684496 ca: in the NSS store in 8.934ms | 12 | 104
+dbx-d663bbe108b4 | deskbox-guest: 13:13:38.156273 ca: in the NSS store in 4.303ms | 11 | 102
+dbx-4c2ce6b34445 | deskbox-guest: 13:13:38.642304 ca: in the NSS store in 5.546ms | 11 | 104
+dbx-f323617eebe8 | deskbox-guest: 13:13:39.157222 ca: in the NSS store in 5.518ms | 10 | 146
+dbx-fd95d12427e4 | deskbox-guest: 13:13:39.883625 ca: in the NSS store in 5.585ms | 12 | 166
+dbx-c0f09be4e795 | deskbox-guest: 13:13:40.649660 ca: in the NSS store in 4.989ms | 11 | 124
+dbx-8d56eff270a4 | deskbox-guest: 13:13:41.102989 ca: in the NSS store in 4.637ms | 11 | 105
+dbx-9300004d284a | deskbox-guest: 13:13:41.600808 ca: in the NSS store in 4.669ms | 11 | 104
+dbx-2c5e569149f4 | deskbox-guest: 13:13:42.097187 ca: in the NSS store in 6.123ms | 11 | 105
+== runsc
+$ vm sudo /deskbox/vm/deskboxd.sh start --runtime runsc --pool 0
+sandbox | guest log | x_ready ms | browser_window ms (from X ready to the window)
+dbx-7463592160cd | deskbox-guest: 13:13:42.935739 ca: in the NSS store in 81.441ms | 101 | 555
+dbx-9c08d618301f | deskbox-guest: 13:13:44.202357 ca: in the NSS store in 71.362ms | 98 | 801
+dbx-07ee33142fa0 | deskbox-guest: 13:13:45.678367 ca: in the NSS store in 37.335ms | 57 | 471
+dbx-0f18bea3d8b9 | deskbox-guest: 13:13:47.274945 ca: in the NSS store in 85.227ms | 102 | 436
+dbx-c109b6d052a7 | deskbox-guest: 13:13:48.654362 ca: in the NSS store in 70.709ms | 99 | 631
+dbx-e34734642430 | deskbox-guest: 13:13:50.017920 ca: in the NSS store in 72.651ms | 103 | 497
+dbx-e521b27f94be | deskbox-guest: 13:13:51.469369 ca: in the NSS store in 75.571ms | 95 | 444
+dbx-42d5a5efc957 | deskbox-guest: 13:13:52.742399 ca: in the NSS store in 44.398ms | 52 | 411
+dbx-83b7bbecc221 | deskbox-guest: 13:13:53.807963 ca: in the NSS store in 28.456ms | 50 | 424
+dbx-e2baeb348d2f | deskbox-guest: 13:13:54.899885 ca: in the NSS store in 24.164ms | 44 | 407
+exit: 0
+# Mac load after: 12.80 13.99 14.78
+# Summary (python3 over the lines above): the store's time, X ready, and X ready minus the store, in ms.
+#   runc: n=10; store p50 7.6 (min 4.8, max 8.4); x_ready p50 12.5; X ready after the store in 10 of 10, by at least 4.2
+#   crun: n=10; store p50 5.5 (min 4.3, max 11.2); x_ready p50 11.0; X ready after the store in 10 of 10, by at least 2.8
+#   runsc: n=10; store p50 71.0 (min 24.2, max 85.2); x_ready p50 96.5; X ready after the store in 10 of 10, by at least 7.6
+# In every boot the store was ready before X, so chromium, which starts once both are, never waited for it.

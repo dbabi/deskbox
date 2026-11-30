@@ -11,18 +11,19 @@ Updated 2026-11-30.
 | Reset returns the session to a clean state | `verify.json` (marker files gone, credential rotated), `demo.json` (cookie jar empty after reset) |
 | `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
 
-Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (15/15, the session recording and
-the DevTools path among them) and isolation checks (19/19, the escape probes among them: all 23 refused as expected),
-with no sandbox process running as host root and no cgroup left behind. The latest run (N=20) is after navigation over
-DevTools (#1), with every earlier change merged; the egress caps were on at their defaults and never refused anything,
-and no CPU cap was set. Numbers in `results/README.md`: warm-pool reset to first page request p50 23 ms (runc), 22 ms
-(crun), 198 ms (gVisor), and gVisor's p95 435 ms; without a pool 207, 299 and 2249 ms p50. #14's run, which typed
-URLs, gave 236, 243 and 461 ms warm and a gVisor p95 of 783 ms; #2's 234, 235 and 350 ms and 468 ms; v0's 241, 236
-and 477 ms and 7318 ms. gVisor's figures move the most with the Mac's load: with the same deskboxd and guest, #15's
-run gave 311 ms warm, and a run of #15's commit at a higher load 722 ms (`results/e2e-contended.txt`). This run's load
-was 12-24, against 24-34 in #14's, so its faster cold boots are not claimed for #1. #14's A/B shows tracing costs
-nothing measurable, and an A/B on gVisor with the egress caps off and on shows no measurable cost from them either
-(`results/README.md` reads both).
+Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (17/17, the session recording, the
+DevTools path and an HTTPS page with the session credential among them) and isolation checks (25/25, the escape probes
+among them, all 23 refused as expected, and six HTTPS checks), with no sandbox process running as host root and no
+cgroup left behind. The latest run (N=20) is after HTTPS credentials (#7), with every earlier change merged and the
+rootfs rebuilt for certutil (chromium unchanged); the egress caps were on at their defaults and never refused
+anything, and no CPU cap was set. Numbers in `results/README.md`: warm-pool reset to first page request p50 21 ms
+(runc), 17 ms (crun), 133 ms (gVisor), and gVisor's p95 252 ms; without a pool 216, 235 and 1577 ms p50. #1's run gave
+23, 22 and 198 ms warm and a gVisor p95 of 435 ms; #14's, which typed URLs, 236, 243 and 461 ms and 783 ms; #2's 234,
+235 and 350 ms and 468 ms; v0's 241, 236 and 477 ms and 7318 ms. gVisor's figures move the most with the Mac's load:
+with the same deskboxd and guest, #15's run gave 311 ms warm, and a run of #15's commit at a higher load 722 ms
+(`results/e2e-contended.txt`). This run's load was 10-18, against 12-24 in #1's and 24-34 in #14's, so its faster
+gVisor numbers are not claimed for #7. #14's A/B shows tracing costs nothing measurable, and an A/B on gVisor with the
+egress caps off and on shows no measurable cost from them either (`results/README.md` reads both).
 Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
 of VM memory each.
 
@@ -30,8 +31,20 @@ of VM memory each.
 
 - `deskboxd` in the Lima VM: loopback API, warm pool, per-sandbox egress proxy, stand-in upstream.
 - Computer-use actions (Anthropic tool vocabulary) over X11/XTEST, screenshots via GetImage.
-- Egress allowlist with pinned dialing and non-public refusal; per-session fake credentials injected on plain HTTP.
-  Allow rules match host names only, so a malformed name costs no lookup.
+- Egress allowlist with pinned dialing and non-public refusal; per-session fake credentials injected on plain HTTP
+  and HTTPS. Allow rules match host names only, so a malformed name costs no lookup.
+- HTTPS credentials: for CONNECT to a credential host, the proxy terminates the sandbox's TLS with a leaf from a CA
+  deskboxd makes per sandbox at boot, adds the credential to each request inside and opens TLS of its own to the host.
+  The CA's key stays in deskboxd and goes with the sandbox, so reset rotates it. Every other CONNECT stays an opaque
+  tunnel, and so does one to a credential host that doesn't start TLS (ws://). The guest puts the CA's certificate in
+  chromium's NSS store with certutil while Xvfb starts. TRACE and TRACK to a credential host get 405, since an upstream
+  that answers them sends the credential back. An intercepted tunnel meets the egress caps as any tunnel: one slot,
+  its upstream bytes metered, and `byte_limit` before the credential once the budget is spent. In the VM the demo's
+  `06-https.png` shows the stand-in over HTTPS with the session credential and no interstitial on runc, crun and
+  gVisor, and verify's six HTTPS checks pass: the store trusts the CA, the guest got its certificate and no key, HTTPS
+  to the credential host chains to it with a live credential, no private key is in the sandbox, a host without a
+  credential stays opaque, and reset brings a new CA. certutil takes 7.6, 5.5 and 71 ms p50 and was done before X in
+  all 30 measured cold boots (`results/nss-trust.txt`, `DECISIONS.md` 26).
 - Egress caps: requests and tunnels in flight per sandbox (`--egress-conns`, default 64, `429 conn_limit`), and a byte
   budget per session that lasts across resets (`--egress-bytes`, default 1 GiB, `403 byte_limit`). Each upstream
   connection also costs 512 bytes plus its name, so empty tunnels and refused lookups end at the cap too. A
@@ -120,7 +133,12 @@ of VM memory each.
    guest over vsock (Firecracker maps guest vsock ports to host Unix sockets, which is what deskboxd already listens
    on), boot once, snapshot after the browser is up, restore per session. Expected win: reset as a memory-snapshot
    restore, and clones sharing the snapshot's pages copy-on-write.
-2. HTTPS credential injection: per-session CA in the sandbox's NSS store, TLS interception only for credential hosts.
+2. HTTPS credential injection: done (#7, `DECISIONS.md` 26). Follow-ups: intercepted HTTPS is HTTP/1.1 only and drops
+   WebSocket upgrades, so wss:// to a credential host fails (ws:// is an opaque tunnel without the credential). The
+   CA has no name constraints, since it is made before a session claims the sandbox. Real credential hosts are checked
+   against the VM's system roots, a path no test exercises (tests send no third-party traffic). An intercepted tunnel
+   costs the byte budget nothing until its first request, so its handshakes with the proxy are bounded only by the
+   slot cap. A credential host that echoes request headers, such as a debug endpoint, shows the sandbox its credential.
 3. Run `deskbox agent` with a real key (owner's step, #10). The loop is built (`DECISIONS.md` 19); the run's
    `agent.json` and screenshots go in `results/agent/`, with the steps in #21.
 4. Video capture: done (#11), as `deskbox demo --record` (`DECISIONS.md` 22). Follow-ups: capture in the guest at a
@@ -240,6 +258,19 @@ of VM memory each.
   left when the window mapped, so the guest's spans sat the attach's length too late: 13-40 ms under runc and crun and
   about 127 ms under gVisor in the VM's first look, 12-29 and 183-205 ms p50 in the N=20 run. The hello now says when
   it was sent, and the attach is a span of its own (`results/trace-check.txt`).
+
+## Found and fixed during HTTPS credentials (#7)
+
+- An upstream that answers TRACE (Apache does by default) sent the request back with the credential in it. TRACE and
+  TRACK to a credential host now get 405, in any case, before the credential goes in (`TestTraceRefused`).
+- Intercepting every CONNECT to a credential host broke ws://, which browsers send as CONNECT to port 80 with plain
+  HTTP inside. The proxy now intercepts only a tunnel whose first byte is a TLS handshake record, and passes any other
+  as an opaque tunnel without the credential (`TestCredentialHostPlainTunnel`).
+- Merging with the egress caps (#8) needed two rules the branch didn't have, each pinned by a test that fails
+  without it (`TestHTTPSCaps`). An intercepted CONNECT takes its slot before the interception: in the branch's order,
+  interception first, it took none. And a request in a tunnel still open after the budget is spent is refused before
+  the credential goes in: without that it got the credential, and only the meter on the upstream connection stopped
+  it. The proxy's own TLS also no longer asks for gzip on the sandbox's behalf (`TestHTTPSEncodingPassesThrough`).
 
 ## Blocked
 
