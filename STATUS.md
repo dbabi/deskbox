@@ -13,11 +13,11 @@ Updated 2026-11-30.
 
 Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (10/10) and isolation checks
 (18/18), with no sandbox process running as host root and no cgroup left behind. The latest run is after the egress
-caps (#8), which were on at their defaults and never refused anything. Numbers in `results/README.md`: warm-pool reset
-to first page request p50 238 ms (runc), 246 ms (crun), 610 ms (gVisor); without a pool 471, 442 and 2346 ms. v0's
-run gave 241, 236 and 477 ms warm. An A/B on gVisor with the caps off and on shows no measurable cost from them, so
-its slower run is run-to-run (`results/README.md` reads it). About 200 MiB per runc session, 260 MiB per gVisor
-session.
+caps (#8) for crun and gVisor, and after the API socket (#12) for runc; the caps were on at their defaults and never
+refused anything. Numbers in `results/README.md`: warm-pool reset to first page request p50 254 ms (runc), 246 ms
+(crun), 610 ms (gVisor); without a pool 468, 442 and 2346 ms. v0's run gave 241, 236 and 477 ms warm. An A/B on
+gVisor with the caps off and on shows no measurable cost from them, so its slower run is run-to-run
+(`results/README.md` reads it). About 200 MiB per runc session, 260 MiB per gVisor session.
 
 ## What works
 
@@ -36,6 +36,10 @@ session.
   the generation of the sandbox it came from. A session keeps its last 1000 allowed and 1000 refused decisions, and the
   `Deskbox-Egress-Dropped-Allowed` and `-Refused` headers count what the caps dropped. A decision still in flight at a
   reset is logged under the old generation. `client.EgressJSONL` fails closed on a log that may not be whole.
+- API on a Unix socket, authorized by the kernel's peer credentials (`--socket`, `--allow-uid`, `--allow-gid`).
+  Loopback TCP without auth stays the default; `--listen=` turns it off. In the VM, root and a uid in the socket's
+  group only as a supplementary one were served; a uid outside the group failed at connect(2), and with the socket
+  chmod 0666 by hand it got 403 and one log line per request, `OPTIONS *` included (`results/api-socket.txt`).
 - Reset swaps in a warm sandbox and revokes the old credential.
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
@@ -62,6 +66,10 @@ session.
    sandbox's pids and open-file limits.
 8. Refuse hosts over 253 bytes at the proxy and lower its `MaxHeaderBytes` from net/http's 1 MiB default. The egress
    log already cuts such hosts, but each request still holds up to 1 MiB of deskboxd's memory while in flight.
+9. The API socket's follow-ups. The driver and `internal/client` speak TCP only; a `unix:` base URL would let them use
+   the socket. `vm/deskboxd.sh` waits on the TCP `/healthz`, so a socket-only start (`--listen=`) through it reports
+   a failure. Every allowed caller can drive every session: if callers ever distrust each other, record the creating
+   uid on the session and check it on every `/v1/sessions/{id}` route.
 
 ## Found and fixed during v0
 
@@ -99,6 +107,17 @@ session.
 - One 1000-event cap for both kinds let a burst of off-list names, free for a sandbox, push every allowed decision out
   of the log. Allowed and refused decisions now have a cap each.
 - The client cut any answer over 64 MiB short without an error. It now reads one byte past the cap and fails.
+
+## Found and fixed during the API socket (#12)
+
+- runc and crun made `/run/deskbox` 0700 on their first run, so no non-root member of `--allow-gid` could reach the
+  socket. deskboxd now makes its state dir 0711 before the runtime runs, and refuses a socket path the group can't
+  pass.
+- A symlinked socket dir in a world-writable parent passed the check, and root's chmod of the socket would have
+  followed a swapped-in symlink. Every dir from the socket's up to / is now checked with `Lstat`, and bind makes the
+  socket 0660 under a umask, so there is no chmod.
+- net/http answered `OPTIONS *` itself: 200 to anyone, with no peer check and no log line. It now gets the same 403.
+- `--allow-uid 1000` without `--allow-gid` started a socket uid 1000 could not open. deskboxd now refuses it.
 
 ## Blocked
 

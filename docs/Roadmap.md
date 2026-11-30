@@ -50,7 +50,7 @@ Nested KVM works in the VM (`KVM_CREATE_VM` and `KVM_CREATE_VCPU` succeed).
 |---|---|
 | Claude computer-use loop | `deskbox agent` runs Anthropic's computer-use tool loop against a session; the owner runs it with a real key. |
 | Session recording | Video of a session from the guest's frames, plus the action trace, kept with the results. |
-| API authentication | Real auth for non-loopback use: peer credentials on a Unix socket, or mTLS; loopback stays the default. |
+| API authentication: **built** (#12) | Real auth for non-loopback use: peer credentials on a Unix socket, or mTLS; loopback stays the default. Built: `deskboxd --socket` serves the API on a 0660 Unix socket to the uids and the group given with `--allow-uid` and `--allow-gid`, as the kernel names them (SO_PEERCRED, SO_PEERGROUPS); anyone else gets 403 and a log line. Loopback TCP without auth stays the default (`DECISIONS.md` 18). In the VM, root and a uid in the group only as a supplementary one were served, a uid outside it failed at connect(2), and with the socket's mode widened by hand it got 403, `OPTIONS *` included; demo passes 10/10 and verify 18/18 on runc (`results/`). |
 
 ## 5. Density, tracing, hardening
 
