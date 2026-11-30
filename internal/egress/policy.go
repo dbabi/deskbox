@@ -75,14 +75,12 @@ func ParseRule(s string) (Rule, error) {
 	return r, nil
 }
 
+// validName is whether h is a host name: dot-separated labels of lower-case letters, digits and inner hyphens.
 func validName(h string) bool {
 	if h == "" || len(h) > 253 {
 		return false
 	}
-	if _, err := netip.ParseAddr(h); err == nil {
-		return false // rules name hosts; an IP rule would skip the resolve check
-	}
-	for _, l := range strings.Split(h, ".") {
+	for l := range strings.SplitSeq(h, ".") {
 		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
 			return false
 		}
@@ -92,12 +90,15 @@ func validName(h string) bool {
 			}
 		}
 	}
-	return true
+	// No top-level domain is all digits (RFC 3696, section 2). This is also what keeps IP addresses out: rules name
+	// hosts, an IP rule would skip the resolve check, and "*.4" would match 1.2.3.4.
+	return strings.Trim(h[strings.LastIndexByte(h, '.')+1:], "0123456789") != ""
 }
 
-// Match is whether r allows host:port. host must be lower case without a trailing dot.
+// Match is whether r allows host:port. host must be lower case without a trailing dot: anything that is not a host
+// name, such as ".example.com" or an IP address, matches nothing.
 func (r Rule) Match(host string, port uint16) bool {
-	if r.Port == 0 && port != 80 && port != 443 || r.Port != 0 && r.Port != port {
+	if r.Port == 0 && port != 80 && port != 443 || r.Port != 0 && r.Port != port || !validName(host) {
 		return false
 	}
 	if s, ok := strings.CutPrefix(r.Host, "*."); ok {

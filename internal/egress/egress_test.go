@@ -29,7 +29,9 @@ func TestParseRule(t *testing.T) {
 			t.Errorf("%q: got %+v %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "*", "1.2.3.4", "a..b", "-a.b", "a.b:0", "a.b:99999", "a.b:x", "a_b.c", "*.1.2.3.4"} {
+	// "0", "a.123" and "*.3.4" end in an all-digit label, which no host name does; found by FuzzParseRule.
+	for _, bad := range []string{"", "*", "1.2.3.4", "a..b", "-a.b", "a.b:0", "a.b:99999", "a.b:x", "a_b.c", "*.1.2.3.4",
+		"0", "a.123", "*.4", "*.3.4", "[::1]:443"} {
 		if _, err := ParseRule(bad); err == nil {
 			t.Errorf("%q: want error", bad)
 		}
@@ -49,6 +51,67 @@ func TestMatch(t *testing.T) {
 	p := Rule{"api.test", 8080}
 	if !p.Match("api.test", 8080) || p.Match("api.test", 80) {
 		t.Error("explicit port")
+	}
+	// Names that are no subdomain of example.com, though they end in ".example.com"; found by FuzzParseRule and
+	// FuzzProxy. 1.2.3.4.example.com is a name, and stays one.
+	for h, want := range map[string]bool{".example.com": false, "a..example.com": false, "a_b.example.com": false,
+		"a b.example.com": false, "A.example.com": false, "1.2.3.4.example.com": true} {
+		if r.Match(h, 443) != want {
+			t.Errorf("%q: want %v", h, want)
+		}
+	}
+	// A rule ParseRule now refuses must still not match an address.
+	if (Rule{"*.4", 0}).Match("1.2.3.4", 443) {
+		t.Error("*.4 matched 1.2.3.4")
+	}
+}
+
+func TestMalformedHostRefusedBeforeLookup(t *testing.T) {
+	h := newHarness(t, &Policy{Allow: []Rule{{"*.test", 0}}}, func(_ context.Context, host string) ([]netip.Addr, error) {
+		t.Errorf("looked up %q", host)
+		return nil, nil
+	})
+	for _, target := range []string{".test:443", "a..test:443", "a_b.test:443"} {
+		code, c := connect(t, h, target)
+		c.Close()
+		if code != 403 || h.last(t).Reason != NotAllowed {
+			t.Errorf("CONNECT %s: %d %+v", target, code, h.last(t))
+		}
+	}
+	resp, err := h.client().Get("http://a_b.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 403 || h.last(t).Reason != NotAllowed {
+		t.Errorf("GET http://a_b.test/: %d %+v", resp.StatusCode, h.last(t))
+	}
+}
+
+func TestUpstreamStatusUnder100(t *testing.T) {
+	// net/http reads "000" as status 0, and the proxy used to pass it to WriteHeader, which panics. Found by FuzzProxy.
+	up, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer up.Close()
+	go func() {
+		c, err := up.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		http.ReadRequest(bufio.NewReader(c))
+		io.WriteString(c, "HTTP/1.1 000 Zero\r\nContent-Length: 0\r\n\r\n")
+	}()
+	h := newHarness(t, &Policy{Allow: []Rule{{"app.test", 0}}, Static: map[string]string{"app.test": up.Addr().String()}}, nil)
+	resp, err := h.client().Get("http://app.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if e := h.last(t); resp.StatusCode != 502 || e.Allowed || e.Reason != BadResponse {
+		t.Fatalf("%d %+v", resp.StatusCode, e)
 	}
 }
 

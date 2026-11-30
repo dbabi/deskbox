@@ -24,6 +24,7 @@ const (
 	DialFailed    = "dial_failed"
 	BadRequest    = "bad_request"
 	HTTPSAbsolute = "https_needs_connect"
+	BadResponse   = "bad_response"
 )
 
 // DialBudget is the time one connection's addresses share.
@@ -218,6 +219,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < 100 {
+		// net/http reads any three digits as a status, and WriteHeader panics on one under 100.
+		e.Reason, e.Injected = BadResponse, ""
+		p.deny(w, e, http.StatusBadGateway)
+		return
+	}
 	e.Allowed, e.Reason = true, OK
 	p.Log(e)
 	for k, vs := range resp.Header {
