@@ -1,6 +1,7 @@
 package guest
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -71,6 +72,60 @@ func TestActions(t *testing.T) {
 	}
 }
 
+// browser is a fake Desktop with a DevTools channel. Its Navigate returns err.
+type browser struct {
+	*fake
+	err error
+}
+
+func (b browser) Navigate(u string) error { b.add("devtools %s", u); return b.err }
+
+func TestNavigateDevTools(t *testing.T) {
+	typed := func(u string) string { return fmt.Sprintf(`chord [0xffe3 0x6c]|type %q|chord [0xff0d]|slept 100ms`, u) }
+	cases := []struct {
+		url  string
+		err  error
+		want string
+	}{
+		{"http://a.test/", nil, "devtools http://a.test/"},
+		{"https://a.test/x?q=1#top", nil, "devtools https://a.test/x?q=1#top"},
+		{"HTTP://A.TEST/", nil, "devtools HTTP://A.TEST/"},
+		// The browser did not take it: typed, as before.
+		{"http://a.test/", errors.New("cdp: not exactly one tab: 2 open"), "devtools http://a.test/|" + typed("http://a.test/")},
+		// What these mean is the omnibox's business: fixed up to http, a search, a browser page.
+		{"a.test", nil, typed("a.test")},
+		{"a.test:8080/x", nil, typed("a.test:8080/x")},
+		{"search terms", nil, typed("search terms")},
+		{"about:blank", nil, typed("about:blank")},
+		{"chrome://version", nil, typed("chrome://version")},
+		{"javascript:alert(1)", nil, typed("javascript:alert(1)")},
+		{"http:/a.test", nil, typed("http:/a.test")},
+		{"http://a.test/\x7f", nil, typed("http://a.test/\x7f")},
+	}
+	for _, c := range cases {
+		f := &fake{}
+		var slept time.Duration
+		_, err := Run(browser{f, c.err}, proto.Action{Action: "navigate", URL: c.url}, func(d time.Duration) { slept += d })
+		if err != nil {
+			t.Errorf("%q: %v", c.url, err)
+			continue
+		}
+		if slept > 0 {
+			f.add("slept %v", slept)
+		}
+		if got := strings.Join(f.log, "|"); got != c.want {
+			t.Errorf("%q:\n got %s\nwant %s", c.url, got, c.want)
+		}
+	}
+	// A URL the action refuses never reaches the browser.
+	for _, u := range []string{"", "http://a.test/\nx", "http://a.test/" + strings.Repeat("x", MaxText)} {
+		f := &fake{}
+		if _, err := Run(browser{f, nil}, proto.Action{Action: "navigate", URL: u}, func(time.Duration) {}); err == nil || len(f.log) > 0 {
+			t.Errorf("%.20q: err %v, log %v", u, err, f.log)
+		}
+	}
+}
+
 func TestDrag(t *testing.T) {
 	f, _, err := run(t, proto.Action{Action: "left_click_drag", StartCoordinate: []int{0, 0}, Coordinate: []int{100, 50}})
 	if err != nil {
@@ -105,6 +160,7 @@ func TestErrors(t *testing.T) {
 		{Action: "left_click", Text: "a"},
 		{Action: "navigate"},
 		{Action: "navigate", URL: "http://x\nevil"},
+		{Action: "navigate", URL: "http://a.test/" + strings.Repeat("x", MaxText)},
 		{Action: "type", Text: strings.Repeat("x", MaxText+1)},
 	}
 	for _, a := range bad {

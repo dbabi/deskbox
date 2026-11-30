@@ -20,7 +20,8 @@ const MaxMsg = 32 << 20
 var ErrTooBig = errors.New("proto: message too big")
 
 // Action is one computer-use action. Field names follow Anthropic's computer-use tool input, so an agent's tool call
-// can be passed through as is. Navigate is a deskbox extra: it types URL into the browser's address bar.
+// can be passed through as is. Navigate is a deskbox extra: it opens URL in the browser, over the guest's DevTools
+// pipe for an http or https URL, else by typing it into the address bar.
 type Action struct {
 	Action          string  `json:"action"`
 	Coordinate      []int   `json:"coordinate,omitempty"`

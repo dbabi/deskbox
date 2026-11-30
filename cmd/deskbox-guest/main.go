@@ -2,10 +2,12 @@
 
 // Command deskbox-guest is PID 1 inside a deskbox sandbox. It starts Xvfb and the browser, forwards the browser's
 // proxy port to the host's egress socket, and runs the host's computer-use actions on the X display. It runs as the
-// unprivileged session user with no capabilities; the host is its only peer.
+// unprivileged session user with no capabilities; the host is its only peer. It opens pages over the browser's
+// DevTools pipe, a pair of anonymous pipes only it and the browser hold.
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"deskbox/internal/cdp"
 	"deskbox/internal/guest"
 	"deskbox/internal/proto"
 	"deskbox/internal/x11"
@@ -37,7 +40,7 @@ func main() {
 	w := flag.Int("width", 1280, "screen width")
 	h := flag.Int("height", 800, "screen height")
 	url := flag.String("url", "about:blank", "page the browser opens")
-	browser := flag.String("browser", "/usr/bin/chromium", "browser binary")
+	browserBin := flag.String("browser", "/usr/bin/chromium", "browser binary")
 	flag.Parse()
 	log.SetPrefix("deskbox-guest: ")
 	log.SetFlags(log.Lmicroseconds)
@@ -46,7 +49,7 @@ func main() {
 	if err := forwardProxy(); err != nil {
 		log.Fatal(err)
 	}
-	xvfb, err := spawn("/tmp/xvfb.log", "/usr/bin/Xvfb", display, "-screen", "0", fmt.Sprintf("%dx%dx24", *w, *h),
+	xvfb, err := spawn("/tmp/xvfb.log", nil, "/usr/bin/Xvfb", display, "-screen", "0", fmt.Sprintf("%dx%dx24", *w, *h),
 		"-nolisten", "tcp", "-nolisten", "local", "-noreset")
 	if err != nil {
 		log.Fatal(err)
@@ -57,7 +60,14 @@ func main() {
 		log.Fatal(err)
 	}
 	xReady := time.Since(start)
-	b, err := spawn("/tmp/browser.log", *browser, browserArgs(*w, *h, *url)...)
+	browser, ends, err := cdp.Pipe()
+	if err != nil {
+		log.Fatal(err)
+	}
+	b, err := spawn("/tmp/browser.log", ends, *browserBin, browserArgs(*w, *h, *url)...)
+	for _, f := range ends {
+		f.Close() // the browser has its own copies; ours would hide its exit from the client
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -66,15 +76,52 @@ func main() {
 		log.Fatal(err)
 	}
 	hello := proto.Hello{Width: d.W, Height: d.H, XReadyMS: xReady.Milliseconds(), BrowserMS: time.Since(start).Milliseconds()}
-	if err := serve(d, hello); err != nil {
+	if err := serve(desktop(d, browser, guest.DevToolsStart), hello); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// desktop is what actions run on: the X display, and the browser's DevTools pipe for navigate if the browser attaches
+// within wait. If it does not, navigate types URLs, as before the pipe, rather than wait on a browser that never
+// answers at every navigate.
+func desktop(d *x11.Display, c *cdp.Client, wait time.Duration) guest.Desktop {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	t0 := time.Now()
+	if err := c.Attach(ctx); err != nil {
+		log.Printf("devtools: %v; navigate types urls", err)
+		return d
+	}
+	log.Printf("devtools: attached to the tab in %v", time.Since(t0).Round(time.Microsecond))
+	return devtools{d, c}
+}
+
+// devtools is the X display with navigate over DevTools.
+type devtools struct {
+	*x11.Display
+	c *cdp.Client
+}
+
+// Navigate opens url over DevTools. An error sends the navigate action to the keyboard.
+func (d devtools) Navigate(url string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), guest.DevToolsWait)
+	defer cancel()
+	t0 := time.Now()
+	if err := d.c.Navigate(ctx, url); err != nil {
+		log.Printf("navigate: devtools: %v; typing the url", err)
+		return err
+	}
+	log.Printf("navigate: devtools in %v", time.Since(t0).Round(time.Microsecond))
+	return nil
 }
 
 func browserArgs(w, h int, url string) []string {
 	return []string{
 		// The container (namespaces, seccomp, no capabilities) is the sandbox; chromium's own needs userns.
 		"--no-sandbox", "--test-type",
+		// DevTools on fds 3 and 4 (cdp.Pipe). Never a TCP port: pages in this browser can reach its loopback, which
+		// chromium does not send through the proxy.
+		"--remote-debugging-pipe",
 		"--proxy-server=http://" + proxyAddr,
 		"--user-data-dir=/home/desk/.chromium",
 		"--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-dev-shm-usage",
@@ -86,8 +133,8 @@ func browserArgs(w, h int, url string) []string {
 	}
 }
 
-// spawn starts a child with its output in logPath. The reaper collects it.
-func spawn(logPath, bin string, args ...string) (int, error) {
+// spawn starts a child with its output in logPath and extra as its fds 3 and up. The reaper collects it.
+func spawn(logPath string, extra []*os.File, bin string, args ...string) (int, error) {
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return 0, err
@@ -95,6 +142,7 @@ func spawn(logPath, bin string, args ...string) (int, error) {
 	defer f.Close()
 	c := exec.Command(bin, args...)
 	c.Stdout, c.Stderr = f, f
+	c.ExtraFiles = extra
 	c.Env = append(os.Environ(), "DISPLAY="+display)
 	if err := c.Start(); err != nil {
 		return 0, err
@@ -203,7 +251,7 @@ func pipe(c net.Conn) {
 }
 
 // serve dials the host and runs its requests in order until the host hangs up.
-func serve(d *x11.Display, hello proto.Hello) error {
+func serve(d guest.Desktop, hello proto.Hello) error {
 	c, err := net.Dial("unix", ctlSock)
 	if err != nil {
 		return err

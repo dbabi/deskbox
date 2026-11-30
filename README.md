@@ -45,11 +45,11 @@ Measured numbers, with the commands that made them, are in [results/](results/RE
 ```
 
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
-- `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, runs actions on the X display, forwards
-  chromium's proxy port to the egress socket.
+- `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, runs actions on the X display, opens pages
+  over chromium's DevTools pipe (no TCP port), forwards chromium's proxy port to the egress socket.
 - `cmd/deskbox`: the scripted driver (`demo`), isolation checks (`verify`) and timings (`bench`).
 - `internal/egress`: the proxy. `internal/session`: lifecycle and pool. `internal/oci`, `internal/seccomp`: the
-  container spec. `internal/x11`, `internal/keys`, `internal/guest`: actions.
+  container spec. `internal/x11`, `internal/keys`, `internal/guest`: actions. `internal/cdp`: the DevTools pipe.
 
 Why each piece is the way it is: [DECISIONS.md](DECISIONS.md). What works and what's next: [STATUS.md](STATUS.md).
 
