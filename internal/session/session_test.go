@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -263,5 +264,40 @@ func TestDeadSandbox(t *testing.T) {
 	}
 	if _, err := m.Act(context.Background(), s.ID, proto.Action{Action: "screenshot"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCPUCap(t *testing.T) {
+	m, _ := newManager(t, 0, nil)
+	m.cfg.CPUs = 1.5 // no pool, so nothing has booted with the old value
+	s, _, err := m.Create(context.Background(), Spec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := m.Info(s.ID)
+	b, err := os.ReadFile(filepath.Join(m.cfg.StateDir, in.Sandbox, "bundle", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Linux struct {
+			Resources struct {
+				CPU struct {
+					Quota  int64
+					Period uint64
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(b, &spec); err != nil {
+		t.Fatal(err)
+	}
+	if cpu := spec.Linux.Resources.CPU; cpu.Quota != 150000 || cpu.Period != 100000 {
+		t.Fatalf("sandbox spec cpu %+v, want 150000 per 100000", cpu)
+	}
+	for _, bad := range []float64{-1, 0.001} {
+		if _, err := New(Config{Runtime: fakert.New(), StateDir: t.TempDir(), CPUs: bad}); err == nil {
+			t.Errorf("cap %v accepted", bad)
+		}
 	}
 }

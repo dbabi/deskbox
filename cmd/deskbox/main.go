@@ -1,6 +1,8 @@
 // Command deskbox drives a deskboxd from outside the VM. "demo" is the scripted computer-use driver (no model): it
 // opens a page, clicks, types, takes screenshots, hits the egress policy and resets. "verify" runs the isolation
-// checks (deskboxd needs --allow-exec). "bench" times session start and reset. Each writes its evidence to --out.
+// checks (deskboxd needs --allow-exec). "bench" times session start and reset. "density" starts sessions one at a
+// time and measures memory and load time at each step, through a probe command given after "--" that reads the VM's
+// side (hack/density.sh passes hack/density-probe.sh). Each writes its evidence to --out.
 package main
 
 import (
@@ -18,7 +20,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: deskbox demo|verify|bench [flags]")
+		fmt.Fprintln(os.Stderr, "usage: deskbox demo|verify|bench [flags], or deskbox density [flags] -- probe command...")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
@@ -26,7 +28,10 @@ func main() {
 	out := fs.String("out", "results", "evidence directory")
 	n := fs.Int("n", 10, "bench: runs per measurement")
 	direct := fs.String("direct", "", "verify: an IP:port on the VM the sandbox must not reach directly")
-	label := fs.String("label", "", "bench: label for this configuration")
+	label := fs.String("label", "", "bench, density: label for this configuration, in the output file's name")
+	sessions := fs.Int("sessions", maxDensity, "density: most sessions to start (at most 12)")
+	floor := fs.Float64("floor", 20, "density: stop once the VM's available memory is under this percent")
+	settle := fs.Duration("settle", 3*time.Second, "density: wait after each page paints, before measuring")
 	fs.Parse(os.Args[2:])
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		log.Fatal(err)
@@ -41,6 +46,9 @@ func main() {
 		err = verify(ctx, c, *out, *direct)
 	case "bench":
 		err = bench(ctx, c, *out, *n, *label)
+	case "density":
+		err = density(ctx, c, *out, densityOpts{Sessions: *sessions, Floor: *floor, Settle: *settle,
+			Load: 60 * time.Second, Label: *label, Probe: commandProbe(fs.Args())})
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

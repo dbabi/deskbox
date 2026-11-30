@@ -10,3 +10,11 @@ func TestLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestCPUCap(t *testing.T) {
+	for cpus, ok := range map[float64]bool{0: true, 1.5: true, 4: true, 4.01: false, 64: false} {
+		if err := cpuCap(cpus, 4); (err == nil) != ok {
+			t.Errorf("--cpus %v on 4 CPUs: %v, want ok=%v", cpus, err, ok)
+		}
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +39,7 @@ func main() {
 	maxS := flag.Int("max", 4, "most live sessions")
 	memMiB := flag.Int64("memory", 1024, "memory limit per sandbox, MiB")
 	pids := flag.Int64("pids", 1024, "process limit per sandbox")
+	cpus := flag.Float64("cpus", 0, "CPU cap per sandbox, in CPUs (1.5 is one and a half); 0 is no cap")
 	width := flag.Int("width", 1280, "screen width")
 	height := flag.Int("height", 800, "screen height")
 	allowExec := flag.Bool("allow-exec", false, "enable POST /exec (isolation tests only)")
@@ -48,6 +50,9 @@ func main() {
 		if err := loopback(a); err != nil {
 			log.Fatal(err)
 		}
+	}
+	if err := cpuCap(*cpus, runtime.NumCPU()); err != nil {
+		log.Fatal(err)
 	}
 	runtimeRoot := filepath.Join(*state, *rt)
 	o := session.OCI{Bin: *rt, Root: runtimeRoot}
@@ -73,7 +78,7 @@ func main() {
 	}
 	m, err := session.New(session.Config{
 		Runtime: o, Rootfs: *rootfs, GuestBin: *guest, StateDir: sandboxes, Width: *width, Height: *height,
-		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, Static: static,
+		PoolSize: *pool, MaxSessions: *maxS, MemoryBytes: *memMiB << 20, Pids: *pids, CPUs: *cpus, Static: static,
 		AllowExec: *allowExec, Logf: log.Printf, CgroupRoot: cgroupRoot,
 	})
 	if err != nil {
@@ -85,7 +90,7 @@ func main() {
 	errc := make(chan error, 2)
 	go func() { errc <- sis.ListenAndServe() }()
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d", *listen, *standinAddr, *rt, *pool)
+	log.Printf("deskboxd: api %s, stand-in %s, runtime %s, pool %d, cpus %g", *listen, *standinAddr, *rt, *pool, *cpus)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -113,6 +118,15 @@ func loopback(addr string) error {
 	ip, err := netip.ParseAddr(h)
 	if err != nil || !ip.IsLoopback() {
 		return fmt.Errorf("%s: deskboxd listens on loopback IPs only", addr)
+	}
+	return nil
+}
+
+// cpuCap refuses a cap above the machine's CPU count: it could never throttle anything, so it is a mistake, not a
+// setting. session.New checks the rest of the range.
+func cpuCap(cpus float64, ncpu int) error {
+	if cpus > float64(ncpu) {
+		return fmt.Errorf("--cpus %g: this machine has %d CPUs", cpus, ncpu)
 	}
 	return nil
 }

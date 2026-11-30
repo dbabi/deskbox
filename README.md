@@ -73,6 +73,7 @@ it checked.
 ```
 vm/up.sh                    # create and provision the Lima VM (Debian 13, rootfs, runc/crun/gVisor)
 hack/e2e.sh runc crun runsc # build, then demo + verify + bench per runtime; evidence in results/<runtime>/
+hack/density.sh runc 12     # density sweep: one session at a time up to 12, or until VM memory is under 20%
 limactl stop deskbox
 ```
 
