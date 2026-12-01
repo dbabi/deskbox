@@ -145,3 +145,34 @@ func TestEgressJSONLFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+// Clock is the server's Date header, to the second; an answer with none is an error, not a zero time.
+func TestClock(t *testing.T) {
+	date := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch date {
+		case "":
+		case "none":
+			w.Header()["Date"] = nil // net/http's way to send no Date
+		default:
+			w.Header()["Date"] = []string{date}
+		}
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+	t0 := time.Now().Truncate(time.Second)
+	got, err := c.Clock(context.Background())
+	if err != nil || got.Before(t0) || got.After(time.Now()) {
+		t.Errorf("the server's own Date: %v %v, want about %v", got, err, t0)
+	}
+	date = "Mon, 30 Nov 2026 22:51:12 GMT"
+	if got, err := c.Clock(context.Background()); err != nil || !got.Equal(time.Date(2026, 11, 30, 22, 51, 12, 0, time.UTC)) {
+		t.Errorf("%s: %v %v", date, got, err)
+	}
+	for _, date = range []string{"not a date", "none"} {
+		if got, err := c.Clock(context.Background()); err == nil {
+			t.Errorf("%q read as %v", date, got)
+		}
+	}
+}

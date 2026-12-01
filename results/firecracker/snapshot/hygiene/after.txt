@@ -1,0 +1,35 @@
+A clone's clock with #6's code: deskboxd --runtime firecracker --snapshot --pool 0 --allow-exec, a clone created 4
+minutes after its snapshot; the VM's clock read before and after the clone's, its restore record, PID 1's capabilities,
+and the guest's own log line for the restore. x.sh is the exec helper in before.txt.
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 --allow-exec && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T00:15:21Z, on ff646a6; Mac load: { 12.16 27.72 105.27 }
+exit=0
+$ until limactl shell deskbox -- sudo sh -c 'tail -n 3 /var/log/deskboxd.log | grep -q "snapshotted in"'; do sleep 2; done; limactl shell deskbox -- sudo tail -n 2 /var/log/deskboxd.log   # 2026-12-01T00:15:22Z, on ff646a6; Mac load: { 12.16 27.72 105.27 }
+2026/11/30 17:15:27.372810 firecracker: dbx-7b3bb36b07c8 idle after 1.263s, paused and saved in 993ms
+2026/11/30 17:15:27.372834 snapshot: template dbx-7b3bb36b07c8 booted in 2.588s, snapshotted in 2.256s
+exit=0
+$ sleep 240   # 2026-12-01T00:15:29Z, on ff646a6; Mac load: { 11.91 27.40 104.70 }
+exit=0
+$ C=$(curl -s -m 180 -X POST -H "Content-Type: application/json" -d "{\"allow\":[\"app.deskbox.test\"]}" 127.0.0.1:18170/v1/sessions | python3 -I -c "import json,sys; print(json.load(sys.stdin)[\"session\"][\"id\"])"); echo "C=$C"; echo "$C" >/tmp/deskbox-probe/idafter; limactl shell deskbox -- date -u +%FT%T.%N; /tmp/deskbox-probe/x.sh $C "date -u +%FT%T.%N; cat /proc/uptime; dmesg | grep fork; grep -E \"^Cap(Prm|Eff)\" /proc/1/status; cat /home/desk/.pki/deskbox-restore.json; echo"; limactl shell deskbox -- date -u +%FT%T.%N   # 2026-12-01T00:19:30Z, on ff646a6; Mac load: { 18.06 22.34 83.17 }
+C=s-242cf4889d30752a
+2026-12-01T00:19:45.854133214
+2026-12-01T00:19:48.055910793
+22.82 2.70
+[    3.817438] random: crng reseeded due to virtual machine fork
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+{"ca":"MIIBsTCCAVegAwIBAgIUQIj8CEQZl0uY4pngbvZHhHrsKTQwCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMjI3ZWNkMDE2YWNlMB4XDTI2MTEzMDIzMTkzMFoXDTI3MTIwMTAwMTkzMFowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMjI3ZWNkMDE2YWNlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBQE6WsRcU3yF/pRE8g28gZfYVsQv7SWeYzcVH6XLYRxrBayJUTA/vu8QKQmT4q509HBLnU4cUZfBHjdu1cbBtKNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFGkrxg0vwJTRy4wb7T2gC5K8EvhxMAoGCCqGSM49BAMCA0gAMEUCIBJ6zsapQ4J6RFxeX4b7UPVspr0FAD2JJ0EKr+cZKOwsAiEAhNDoEfoZ00klrNv8BpQ6zjzYhVigAFDZOktIQrxVNe4=","clock_was":"2026-12-01T00:15:26.982758543Z","time":"2026-12-01T00:19:30.664948202Z"}
+
+exit 0
+2026-12-01T00:19:52.666043975
+exit=0
+$ limactl shell deskbox -- sudo sh -c 'grep -h -E "restore|waiting for a restore" /run/deskbox/s/*/guest.log; tail -n 3 /var/log/deskboxd.log'   # 2026-12-01T00:19:52Z, on ff646a6; Mac load: { 21.58 22.83 81.93 }
+deskbox-guest: 00:15:26.884906 ctl: read vsock:2:1024: transport endpoint is not connected; waiting for a restore
+deskbox-guest: 00:19:43.802951 restore: clock set 4m3.682s ahead, the host's seed added and the kernel's reseed seen in 952.657ms; the sandbox's CA in the NSS store in 12.187351s
+deskbox-guest: 00:19:45.047138 devtools: attached again after the restore in 1.187023s
+2026/11/30 17:15:27.372810 firecracker: dbx-7b3bb36b07c8 idle after 1.263s, paused and saved in 993ms
+2026/11/30 17:15:27.372834 snapshot: template dbx-7b3bb36b07c8 booted in 2.588s, snapshotted in 2.256s
+2026/11/30 17:19:44.386340 firecracker: dbx-227ecd016ace restored: API up in 1ms, snapshot loaded in 15ms, the guest's clock, seed and CA in 13.935s
+exit=0
+$ curl -s -X DELETE 127.0.0.1:18170/v1/sessions/$(cat /tmp/deskbox-probe/idafter) -o /dev/null -w "%{http_code}\n"; limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop   # 2026-12-01T00:19:52Z, on ff646a6; Mac load: { 21.58 22.83 81.93 }
+204
+exit=0

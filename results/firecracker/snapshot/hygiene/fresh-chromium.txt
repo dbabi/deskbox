@@ -1,0 +1,61 @@
+What a chromium started fresh costs a sandbox (#34): the start a restart of chromium after each restore would add to a
+clone, against the same start in a booted microVM. On #6's integrated code (d8b05d8), with deskboxd --runtime
+firecracker --pool 0 --allow-exec, --snapshot for the clones (e2e.txt has the command lines: the clones' run started
+2026-12-01T08:25:43Z, at a Mac load of 26.62 (1 min) and 31.11 (5 min), the booted microVMs' 2026-12-01T08:20:08Z, at a
+Mac load of 26.04 (1 min) and 28.65 (5 min)). Each run creates a session with no URL, waits 15 s, then starts a second
+chromium in it as the session user, headless, with the guest's flags and an empty profile, and times it until it has
+printed a data: page's DOM (rc is its exit code, ms its time, dom 1 if the DOM came). Its first chromium keeps running
+beside it, so it is a lower bound on a restart, which would also start the browser's window on X. A first version of the
+script, without the guest's flags, took 296 s in its one clone run (e2e.txt). The script:
+
+  #!/usr/bin/env bash
+  # fresh-chromium.sh <label> <n>: what a chromium started fresh costs a sandbox, the start a restart after each restore
+  # would add (#34). n times: create a session with no URL (deskboxd with --pool 0 --allow-exec, so each create starts a
+  # sandbox of its own: a clone under --snapshot, a booted microVM without), wait 15 s, then start a second chromium in
+  # it as the session user, headless, with the guest's flags and an empty profile, and time it until it has printed a
+  # data: page's DOM; then delete the session. deskboxd's exec answers within 30 s, so the chromium runs in the
+  # background and the script reads its result every 5 s, for up to 5 minutes.
+  set -uo pipefail
+  label=$1 n=$2 api=127.0.0.1:18170
+  # x <session> <shell command>: the command's output in the session, through deskboxd's exec API
+  x() {
+    python3 -I -c 'import json,sys; print(json.dumps({"argv":["sh","-c",sys.argv[1]]}))' "$2" |
+      curl -fsS -m 60 -X POST -H 'Content-Type: application/json' --data-binary @- "$api/v1/sessions/$1/exec" |
+      python3 -I -c 'import json,sys; print(json.load(sys.stdin)["output"].strip())'
+  }
+  # The flags the guest starts its own chromium with (cmd/deskbox-guest), but for its window, its DevTools pipe and its
+  # profile dir.
+  flags="--no-sandbox --test-type --proxy-server=http://127.0.0.1:3128 --no-first-run --no-default-browser-check"
+  flags+=" --disable-gpu --disable-dev-shm-usage --disable-background-networking --disable-component-update"
+  flags+=" --disable-sync --disable-features=Translate,MediaRouter,OptimizationHints --password-store=basic"
+  flags+=" --use-mock-keychain"
+  # shellcheck disable=SC2016 # expanded in the sandbox
+  start='flags="'"$flags"'"; d=/tmp/deskbox-fresh; rm -rf $d; mkdir -p $d/profile
+  nohup sh -c "t0=\$(date +%s%N); timeout 300 chromium --headless=new $flags --user-data-dir=$d/profile --dump-dom \"data:text/html,<p>fresh</p>\" >$d/out 2>$d/err; rc=\$?; t1=\$(date +%s%N); echo rc=\$rc ms=\$(( (t1 - t0) / 1000000 )) dom=\$(grep -c fresh $d/out)" >$d/result.tmp 2>&1 </dev/null &
+  echo started'
+  for i in $(seq "$n"); do
+    id=$(curl -fsS -m 180 -X POST "$api/v1/sessions" -d '{"allow":["app.deskbox.test"]}' |
+      python3 -I -c 'import json,sys; print(json.load(sys.stdin)["session"]["id"])') || exit 1
+    sleep 15
+    x "$id" "$start" >/dev/null
+    r=""
+    for _ in $(seq 60); do
+      r=$(x "$id" 'grep -h "^rc=" /tmp/deskbox-fresh/result.tmp 2>/dev/null')
+      [ -n "$r" ] && break
+      sleep 5
+    done
+    echo "$label run $i: $id ${r:-no result in 5 min}"
+    curl -fsS -o /dev/null -X DELETE "$api/v1/sessions/$id"
+  done
+
+Its output, clones:
+
+clone run 1: s-3cdab5b76d88fbb2 rc=0 ms=216003 dom=1
+clone run 2: s-50a390f8cfa0839e rc=0 ms=230583 dom=1
+clone run 3: s-0c90877a30cc1592 rc=0 ms=169737 dom=1
+
+Its output, booted microVMs:
+
+booted run 1: s-0750922c9a8c0567 rc=0 ms=2550 dom=1
+booted run 2: s-a05e6df7ef1c97ba rc=0 ms=1859 dom=1
+booted run 3: s-f8593cbea30d320e rc=0 ms=2245 dom=1

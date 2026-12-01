@@ -8,7 +8,8 @@
 //
 // With --microvm it is a Firecracker microVM's init instead: it sets the VM up as root, drops to the session user
 // (microvm.go), and reaches the host over vsock rather than Unix sockets. With --snapshot too, it outlives a restore
-// from a snapshot of it: it takes its sandbox's own CA from the host, then dials the host again.
+// from a snapshot of it: it takes the host's clock, a seed for its kernel's random number generator and its sandbox's
+// own CA from the host, then dials the host again.
 package main
 
 import (
@@ -86,8 +87,8 @@ func main() {
 		"user, reach the host over vsock")
 	allowExec := flag.Bool("allow-exec", false, "microVM: run the host's commands on the exec port (isolation tests only)")
 	pids := flag.Uint64("pids", 0, "microVM: most tasks the session user may have (RLIMIT_NPROC), the container's pids.max")
-	snapshot := flag.Bool("snapshot", false, "microVM: the VM may be snapshotted: once restored, take the sandbox's CA on "+
-		"the restore port, then dial the host again")
+	snapshot := flag.Bool("snapshot", false, "microVM: the VM may be snapshotted: once restored, take the host's clock, a "+
+		"seed and the sandbox's CA on the restore port, then dial the host again")
 	flag.Parse()
 	log.SetPrefix("deskbox-guest: ")
 	log.SetFlags(log.Lmicroseconds)
@@ -98,7 +99,7 @@ func main() {
 	}
 	var restored chan struct{}
 	if *micro {
-		if err := microVM(*pids); err != nil {
+		if err := microVM(*pids, *snapshot); err != nil {
 			log.Fatal(err)
 		}
 		dialCtl, dialEgress = vsockHost()
@@ -110,6 +111,11 @@ func main() {
 			go serveExec(l)
 		}
 		if *snapshot {
+			// A restore must log one more reseed at a new VM generation ID than the kernel has by now (applyRestore).
+			forks, err := vmForks()
+			if err != nil {
+				log.Fatal(err)
+			}
 			// Listening before the snapshot: a guest's listeners outlive its restore, its connections do not.
 			l, err := vsock.Listen(vsock.Any, proto.RestorePort)
 			if err != nil {
@@ -117,7 +123,7 @@ func main() {
 			}
 			restored = make(chan struct{}, 1)
 			go serveRestore(func() (net.Conn, error) { return l.Accept() }, func(raw json.RawMessage, m proto.Restore) error {
-				return applyRestore(os.Getenv("HOME"), raw, m, runCertutil, restored)
+				return applyRestore(os.Getenv("HOME"), raw, m, forks, runCertutil, restored)
 			})
 		}
 	}

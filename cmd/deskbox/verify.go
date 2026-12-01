@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -98,15 +99,17 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	stored := sh("certutil -L -d " + nssdb + " -n " + nssNick + " -a")
 	args := sh(`tr '\0' '\n' </proc/1/cmdline`)
 	given, kind := caArg(args.Output)
-	if fc && slices.Contains(strings.Split(args.Output, "\n"), "--snapshot") {
-		// A clone of a snapshot: its arguments are its template's, and their CA went with the template. Its own CA came
-		// on its restore port, and the guest kept that message as it came.
-		record := sh("cat " + restoreRecord)
-		own, okind := restoredCA(record.Output)
+	// A clone of a snapshot: its arguments are its template's, and their CA went with the template.
+	clone := fc && slices.Contains(strings.Split(args.Output, "\n"), "--snapshot")
+	var first cloneState
+	if clone {
+		// Its own CA came on its restore port, and the guest kept that message as it came, but for its seed.
+		rec, okind := restored(sh("cat " + restoreRecord).Output)
 		r.add("the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its "+
 			"snapshot's, in its arguments, holds no key either and is not",
-			own != nil && given != nil && bytes.Equal(own.Raw, pemDER(stored.Output)) && !bytes.Equal(given.Raw, own.Raw),
+			rec.CA != nil && given != nil && bytes.Equal(rec.CA.Raw, pemDER(stored.Output)) && !bytes.Equal(given.Raw, rec.CA.Raw),
 			map[string]any{"restore_message": okind, "ca_argument": kind, "nss": stored})
+		first = readClone(ctx, c, sh)
 	} else {
 		r.add("the guest was given its CA's certificate, no key, and it is the one in the NSS store",
 			given != nil && bytes.Equal(given.Raw, pemDER(stored.Output)), map[string]any{"ca_argument": kind, "nss": stored})
@@ -126,12 +129,34 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	if err != nil {
 		return err
 	}
+	shIn := func(id string) func(string) client.ExecResult {
+		return func(s string) client.ExecResult { return runIn(id, "sh", "-c", s) }
+	}
+	var clones []cloneState
+	if clone {
+		clones = []cloneState{first, readClone(ctx, c, shIn(opaque.Session.ID))}
+	}
 	own := runIn(opaque.Session.ID, "sh", "-c", "certutil -L -d "+nssdb+" -n "+nssNick+" -a >/tmp/deskbox-ca.pem && "+
 		"curl -sS -m 5 -o /dev/null -w '%{http_code}' -x "+proxy+" --cacert /tmp/deskbox-ca.pem https://other.deskbox.test/")
 	insecure := runIn(opaque.Session.ID, "curl", "-sS", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}", "-k", "-x", proxy,
 		"https://other.deskbox.test/")
 	oev, _ := c.Egress(ctx, opaque.Session.ID)
 	c.Delete(ctx, opaque.Session.ID)
+	if clone {
+		// Two clones of one snapshot, whose PID 1s have the same arguments: what must be each one's own, they have.
+		clones, err = enoughClones(clones, func() (cloneState, error) {
+			more, err := c.Create(ctx, session.Spec{})
+			if err != nil {
+				return cloneState{}, err
+			}
+			defer c.Delete(ctx, more.Session.ID)
+			return readClone(ctx, c, shIn(more.Session.ID)), nil
+		})
+		if err != nil {
+			return err
+		}
+		cloneChecks(r, clones)
+	}
 	tunnels, intercepted := 0, 0
 	for _, e := range oev {
 		if e.Method == "CONNECT" && e.Host == "other.deskbox.test" && e.Allowed {
@@ -260,18 +285,161 @@ func caArg(cmdline string) (*x509.Certificate, string) {
 	return nil, "no --ca argument"
 }
 
-// restoredCA is the certificate in the restore message a clone kept, and what the message held. It must hold the CA's
-// certificate and nothing else.
-func restoredCA(record string) (*x509.Certificate, string) {
+// cloneRecord is what a clone kept of its restore message (cmd/deskbox-guest): its CA's certificate, the host's clock,
+// to which it set its own, and the clock it resumed with, its snapshot's. The seed stays out of it.
+type cloneRecord struct {
+	CA       *x509.Certificate
+	Time     time.Time
+	ClockWas time.Time
+}
+
+// restored reads the record a clone kept, and says what it held. It must hold the CA's certificate and the two times,
+// and nothing else: no key, and no seed.
+func restored(record string) (cloneRecord, string) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(record), &m); err != nil {
-		return nil, "no restore message"
+		return cloneRecord{}, "no restore message"
 	}
+	var rec cloneRecord
 	var ca string
-	if len(m) != 1 || json.Unmarshal(m["ca"], &ca) != nil {
-		return nil, fmt.Sprintf("a restore message with %d fields", len(m))
+	if len(m) != 3 || json.Unmarshal(m["ca"], &ca) != nil || json.Unmarshal(m["time"], &rec.Time) != nil ||
+		json.Unmarshal(m["clock_was"], &rec.ClockWas) != nil {
+		return cloneRecord{}, fmt.Sprintf("a restore message with fields %v", slices.Sorted(maps.Keys(m)))
 	}
-	return caCert(ca)
+	var kind string
+	if rec.CA, kind = caCert(ca); rec.CA == nil {
+		return cloneRecord{}, kind
+	}
+	return rec, kind
+}
+
+// vmFork is what a guest kernel logs when it reseeds its random number generator at a new VM generation ID, which
+// Firecracker gives each restored VM (VMGenID).
+const vmFork = "crng reseeded due to virtual machine fork"
+
+// cloneScript prints, one key=value a line, what verify compares between two clones of one snapshot: PID 1's
+// arguments, which are its template's; the kernel's random output, boot ID and reseeds at a new VM generation ID;
+// chromium's browser process, its PID and start in clock ticks since boot; the session user's try at setting the
+// clock; and the clock, last, so that deskboxd's clock, read as the exec returns, is close to it.
+const cloneScript = `echo "template=$(tr '\0' ' ' </proc/1/cmdline | sha256sum | cut -c1-16)"
+echo "uuid=$(cat /proc/sys/kernel/random/uuid)"
+echo "boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+echo "urandom=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+echo "vm_forks=$(dmesg | grep -c '` + vmFork + `')"
+p=$(pgrep -o -x chromium); echo "browser=$p $(cut -d' ' -f22 /proc/$p/stat)"
+s=$(date -s "@$(date +%s)" 2>&1 >/dev/null); echo "set_clock=rc=$? $s"
+echo "clock=$(date +%s.%N)"`
+
+// cloneState is what verify reads in a clone: cloneScript's output, deskboxd's clock just after, and the clock the
+// clone resumed with and the host's it was set to, from its restore record.
+type cloneState struct {
+	Template      string    `json:"template"`
+	UUID          string    `json:"uuid"`
+	BootID        string    `json:"boot_id"`
+	Random        string    `json:"urandom"`
+	VMForks       int       `json:"vm_forks"`
+	Browser       string    `json:"browser"`
+	SetClock      string    `json:"set_clock"`
+	Clock         time.Time `json:"clock"`
+	Deskboxd      time.Time `json:"deskboxd_clock"` // to the second, from an HTTP Date
+	Resumed       time.Time `json:"resumed_at"`
+	Set           time.Time `json:"set_to"`
+	ResumedBehind string    `json:"resumed_behind"`
+}
+
+// parseClone reads cloneScript's output. What it can't read stays empty, and fails the checks.
+func parseClone(out string) cloneState {
+	var x cloneState
+	for _, l := range strings.Split(out, "\n") {
+		k, v, _ := strings.Cut(l, "=")
+		switch k {
+		case "template":
+			x.Template = v
+		case "uuid":
+			x.UUID = v
+		case "boot_id":
+			x.BootID = v
+		case "urandom":
+			x.Random = v
+		case "vm_forks":
+			x.VMForks, _ = strconv.Atoi(v)
+		case "browser":
+			x.Browser = v
+		case "set_clock":
+			x.SetClock = v
+		case "clock":
+			sec, ns, _ := strings.Cut(v, ".")
+			s, err := strconv.ParseInt(sec, 10, 64)
+			n, nerr := strconv.ParseInt(ns, 10, 64)
+			if err == nil && nerr == nil && len(ns) == 9 {
+				x.Clock = time.Unix(s, n).UTC()
+			}
+		}
+	}
+	return x
+}
+
+// readClone reads a clone's state with sh, which runs a shell command in it.
+func readClone(ctx context.Context, c *client.Client, sh func(string) client.ExecResult) cloneState {
+	x := parseClone(sh(cloneScript).Output)
+	x.Deskboxd, _ = c.Clock(ctx)
+	rec, _ := restored(sh("cat " + restoreRecord).Output)
+	x.Resumed, x.Set = rec.ClockWas, rec.Time
+	x.ResumedBehind = rec.Time.Sub(rec.ClockWas).Round(time.Millisecond).String()
+	return x
+}
+
+// clockSkew is how far a clone's clock may read from deskboxd's: the exec's way back, and a Date's lost fraction.
+const clockSkew = 5 * time.Second
+
+// oneSnapshot is whether two of clones come from one snapshot: their PID 1s have the same arguments, which hold their
+// template's own CA.
+func oneSnapshot(clones []cloneState) bool {
+	for i, a := range clones {
+		for _, b := range clones[i+1:] {
+			if a.Template != "" && a.Template == b.Template {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// enoughClones is clones, and one more from more unless two of them come from one snapshot already. A pool sandbox
+// waits for its claim however long, while deskboxd retakes the snapshot every 15 minutes: the first session's clone
+// can be from the snapshot before, and the next session's from the new one, as is one more.
+func enoughClones(clones []cloneState, more func() (cloneState, error)) ([]cloneState, error) {
+	if oneSnapshot(clones) {
+		return clones, nil
+	}
+	x, err := more()
+	if err != nil {
+		return nil, err
+	}
+	return append(clones, x), nil
+}
+
+// cloneChecks adds what clones must show: two of them from one snapshot, and randomness from the kernel of each one's
+// own, from kernels that each reseeded at its restore; and each the host's clock, which the session user can't set.
+// What their processes made before the snapshot stays the template's, chromium's among it (SECURITY.md).
+func cloneChecks(r *report, clones []cloneState) {
+	random := oneSnapshot(clones)
+	for i, a := range clones {
+		random = random && len(a.UUID) == 36 && len(a.BootID) == 36 && len(a.Random) == 64 && a.VMForks == 1
+		for _, b := range clones[i+1:] {
+			random = random && a.UUID != b.UUID && a.BootID != b.BootID && a.Random != b.Random
+		}
+	}
+	r.add("two clones of one snapshot draw their own randomness from the kernel: each kernel reseeded at its restore "+
+		"(VMGenID), and their random UUIDs, boot IDs and urandom bytes differ", random, clones)
+	clock := len(clones) > 0
+	for _, x := range clones {
+		clock = clock && !x.Set.IsZero() && !x.Resumed.IsZero() && !x.Clock.IsZero() && !x.Deskboxd.IsZero() &&
+			x.Clock.Sub(x.Deskboxd).Abs() <= clockSkew && strings.HasPrefix(x.SetClock, "rc=1 ") &&
+			strings.Contains(x.SetClock, "not permitted")
+	}
+	r.add(fmt.Sprintf("each clone's clock is deskboxd's, set at its restore, not its snapshot's: within %v of "+
+		"deskboxd's, and the session user can't set it", clockSkew), clock, clones)
 }
 
 // caCert is the CA certificate in b64, base64 DER, and what b64 held.

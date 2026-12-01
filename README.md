@@ -53,7 +53,9 @@ init, a guest kernel built from pinned sources (`image/build-kernel.sh`), and vs
 (Firecracker maps the guest's vsock ports onto them). With `--snapshot` too, deskboxd boots one microVM, snapshots it
 once it is idle, and restores every sandbox from that snapshot, so clones share its memory pages; under this Mac's
 nested virtualization a restore takes about as long as a boot, and a clone's first page several times longer
-([results/](results/README.md) has why).
+([results/](results/README.md) has why). Each clone sets its clock to deskboxd's and has its kernel's random number
+generator reseeded at its restore; what the template's processes made before the snapshot, chromium's random state
+and profile identifiers among it, every clone shares ([SECURITY.md](SECURITY.md)).
 
 - `cmd/deskboxd`: the daemon. Loopback-only API, warm pool, per-sandbox egress proxy, stand-in upstream.
 - `cmd/deskbox-guest`: PID 1 in the sandbox. Starts Xvfb and chromium, puts the sandbox's CA certificate in

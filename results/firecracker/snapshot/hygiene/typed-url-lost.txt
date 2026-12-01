@@ -1,0 +1,70 @@
+Why the snapshot benches on #6's final code stopped (e2e.txt, bench, 2026-12-01): a clone's navigate typed its URL
+and the typed URL lost its first key, #5's failure (results/firecracker/snapshot/typed-url-lost.txt), seen whole here.
+The pool1 bench's second create (run 1) never had its page in 10 minutes; its session was gone before it could be
+read. The pool0 bench's first create is below, read while the bench still waited, with /tmp/deskbox-issue6-run/stuck.sh
+(the session's trace, the stand-in's view, its egress log, a screenshot, and its guest's log from the VM).
+
+The guest's log: its restore, its attach to chromium again, then a navigate whose DevTools exchange took longer than
+navigate's 2 s, so it typed the URL:
+deskbox-guest: 05:17:07.351772 ctl: read vsock:2:1024: transport endpoint is not connected; waiting for a restore
+deskbox-guest: 05:17:27.272977 restore: clock set 9.766s ahead in 307.295ms, the host's seed added in 30.431ms, the kernel's reseed seen in 460.318ms; the sandbox's CA in the NSS store in 9.157907s
+deskbox-guest: 05:17:28.925450 devtools: attached again after the restore in 1.508463s
+deskbox-guest: 05:17:30.988960 navigate: devtools: cdp: Target.getTargets: no answer: context deadline exceeded; typing the url
+
+The session's trace (deskboxd's clock):
+generation 1, create, warm False, sandbox dbx-940501739c1c, started 2026-12-01T05:17:17.007003803Z
+  create              18489.6 ms
+  claim               12361.5 ms
+  boot                12361.3 ms
+  prepare                10.6 ms
+  runtime_start       10778.5 ms
+  guest_hello          1572.3 ms
+  navigate             6127.9 ms
+
+The stand-in never had a request from it: {"requests":0,"authorized":0,"typed":"","max_cookie_visits":0,"first_visits":0,"https_requests":0,"https_authorized":0}
+
+The screenshot (typed-url-lost.png) shows why: the address bar got "ttp://app.deskbox.test/", the URL without its
+first key, which chromium took for a search, so it went to its search engine. The proxy refused that, before any
+lookup, as a host off the session's allowlist. The session's egress log, all of it:
+  2026-12-01T05:17:40.84529726Z CONNECT duckduckgo.com:443 allowed=False not_allowlisted
+  2026-12-01T05:17:43.073542162Z CONNECT duckduckgo.com:443 allowed=False not_allowlisted
+  2026-12-01T05:17:43.791016998Z CONNECT duckduckgo.com:443 allowed=False not_allowlisted
+  2026-12-01T05:17:58.709660359Z CONNECT duckduckgo.com:443 allowed=False not_allowlisted
+  2026-12-01T05:18:05.310142818Z CONNECT duckduckgo.com:443 allowed=False not_allowlisted
+  2026-12-01T05:18:27.167987735Z CONNECT duckduckgo.com:443 allowed=False not_allowlisted
+  2026-12-01T05:18:27.432619145Z CONNECT duckduckgo.com:443 allowed=False not_allowlisted
+  2026-12-01T05:18:37.87621792Z GET     connectivitycheck.gstatic.com:80 allowed=False not_allowlisted
+  2026-12-01T05:18:43.112433368Z CONNECT update.googleapis.com:443 allowed=False not_allowlisted
+  2026-12-01T05:18:47.695623912Z POST    update.googleapis.com:80 allowed=False not_allowlisted
+
+stuck.sh. Its egress summary failed on the egress log's shape in this run and is fixed below; the egress log above is
+read from the file it saved:
+
+  #!/usr/bin/env bash
+  # stuck.sh <dir>: for every live session of the running deskboxd (a bench that failed leaves its session), save what
+  # shows why its page did not come: its trace (the navigate's path: devtools true or false), the stand-in's view, its
+  # egress log, a screenshot, and its guest's log from the VM.
+  set -uo pipefail
+  api=127.0.0.1:18170 dir=$1
+  mkdir -p "$dir"
+  for id in $(curl -fsS "$api/v1/sessions" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); [print(s if isinstance(s, str) else s["id"]) for s in d["sessions"]]'); do
+    echo "== session $id"
+    curl -fsS "$api/v1/sessions/$id/trace" >"$dir/$id-trace.json" && python3 -I -c '
+  import json,sys
+  t = json.load(open(sys.argv[1]))
+  for g in t["generations"]:
+      print("generation sandbox=%s" % g["sandbox"], {k: v for k, v in g.items() if k not in ("spans", "sandbox")})
+      for s in g["spans"]:
+          print("  %-16s %10.1f ms" % (s["name"], s["duration_ms"]))
+  ' "$dir/$id-trace.json"
+    echo "standin: $(curl -fsS "$api/v1/sessions/$id/standin")"
+    curl -fsS "$api/v1/sessions/$id/egress" >"$dir/$id-egress.json" && python3 -I -c '
+  import json,sys
+  for e in json.load(open(sys.argv[1]))["events"][-8:]:
+      print("egress:", e)
+  ' "$dir/$id-egress.json"
+    curl -fsS -m 120 -o "$dir/$id-screenshot.png" "$api/v1/sessions/$id/screenshot" && echo "screenshot $dir/$id-screenshot.png" || echo "screenshot failed"
+    sb=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["generations"][-1]["sandbox"])' "$dir/$id-trace.json")
+    limactl shell deskbox -- sudo cat "/run/deskbox/s/$sb/guest.log" >"$dir/$id-guest.log"
+    grep -E "restore|navigate|devtools|typ" "$dir/$id-guest.log" | tail -n 12
+  done

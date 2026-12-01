@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 
@@ -39,8 +40,9 @@ const (
 
 // microVM sets the VM up and drops to the session user. pids is the bundle's pids limit, 0 for none: in a container
 // it is the cgroup's pids.max; here it is RLIMIT_NPROC, which counts the tasks of the session user, who owns every
-// task of the sandbox.
-func microVM(pids uint64) error {
+// task of the sandbox. With keepClock, for a guest that may be snapshotted, it keeps CAP_SYS_TIME for the one clock
+// set a restore makes (applyRestore).
+func microVM(pids uint64, keepClock bool) error {
 	if os.Getpid() != 1 || os.Getuid() != 0 {
 		return errors.New("--microvm is for a microVM's init: PID 1, as root")
 	}
@@ -76,14 +78,10 @@ func microVM(pids uint64) error {
 	if err := os.Chdir(oci.Home); err != nil {
 		return err
 	}
-	if err := dropPrivileges(); err != nil {
+	if err := dropPrivileges(keepClock); err != nil {
 		return err
 	}
-	st, err := os.ReadFile("/proc/self/status")
-	if err != nil {
-		return err
-	}
-	if err := checkDropped(string(st)); err != nil {
+	if err := checkSelf(keepClock); err != nil {
 		return err
 	}
 	log.Printf("microvm: root switched and privileges dropped in %v", time.Since(t0).Round(time.Microsecond))
@@ -188,8 +186,10 @@ func loopbackUp() error {
 // dropPrivileges makes every thread of this process the session user with no capability and no way to gain one, under
 // the guest's seccomp filter: what a container's PID 1 starts with. Bounding-set drops need CAP_SETPCAP, so they come
 // first; the change of uid clears the other sets and makes the process non-dumpable, which keeps other processes of
-// the session user from its /proc files, and from ptrace of it even without Yama.
-func dropPrivileges() error {
+// the session user from its /proc files, and from ptrace of it even without Yama. With keepClock the change of uid
+// keeps the permitted set, cut to CAP_SYS_TIME there and in the effective one: with no bounding, inheritable or
+// ambient set left, no child of this process can have it.
+func dropPrivileges(keepClock bool) error {
 	b, err := os.ReadFile("/proc/sys/kernel/cap_last_cap")
 	if err != nil {
 		return err
@@ -203,6 +203,17 @@ func dropPrivileges() error {
 			return fmt.Errorf("drop capability %d: %w", c, e)
 		}
 	}
+	keep := func(on uintptr) error {
+		if _, _, e := syscall.AllThreadsSyscall(syscall.SYS_PRCTL, unix.PR_SET_KEEPCAPS, on, 0); e != 0 {
+			return fmt.Errorf("keepcaps: %w", e)
+		}
+		return nil
+	}
+	if keepClock {
+		if err := keep(1); err != nil {
+			return err
+		}
+	}
 	// Go applies these to every thread.
 	if err := syscall.Setgroups(nil); err != nil {
 		return err
@@ -213,16 +224,59 @@ func dropPrivileges() error {
 	if err := syscall.Setresuid(oci.UID, oci.UID, oci.UID); err != nil {
 		return err
 	}
+	if keepClock {
+		if err := setCaps(clockCaps); err != nil {
+			return err
+		}
+		if err := keep(0); err != nil {
+			return err
+		}
+	}
 	return seccomp.InstallGuest()
 }
 
+// clockCaps is CAP_SYS_TIME as a capability mask: what a guest that may be snapshotted keeps, to set its clock once.
+const clockCaps = 1 << unix.CAP_SYS_TIME
+
+// capHdr and capData are capset(2)'s arguments. They are package variables so that they never move: setCaps hands
+// their addresses to every thread as plain numbers, and a stack copy in between would leave those pointing at nothing.
+var (
+	capHdr  unix.CapUserHeader
+	capData [2]unix.CapUserData
+)
+
+// setCaps makes caps, a mask of capabilities under 32, the permitted and effective sets of every thread, and empties
+// their inheritable sets. A thread can only keep what it has, so this only ever drops.
+func setCaps(caps uint32) error {
+	capHdr = unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	capData = [2]unix.CapUserData{{Effective: caps, Permitted: caps}}
+	_, _, e := syscall.AllThreadsSyscall(unix.SYS_CAPSET, uintptr(unsafe.Pointer(&capHdr)),
+		uintptr(unsafe.Pointer(&capData[0])), 0)
+	if e != 0 {
+		return fmt.Errorf("capset %#x: %w", caps, e)
+	}
+	return nil
+}
+
+// checkSelf runs checkDropped on this process's own status.
+func checkSelf(keepClock bool) error {
+	st, err := os.ReadFile("/proc/self/status")
+	if err != nil {
+		return err
+	}
+	return checkDropped(string(st), keepClock)
+}
+
 // checkDropped is the guest's own check of /proc/self/status after the drop: the session user, nothing in any
-// capability set, no_new_privs, the seccomp filter. A guest that can't confirm it fails closed: PID 1 exits, and the
-// kernel's panic ends the VM.
-func checkDropped(status string) error {
-	want := map[string]string{"NoNewPrivs": "1", "Seccomp": "2", "CapInh": "0000000000000000",
-		"CapPrm": "0000000000000000", "CapEff": "0000000000000000", "CapBnd": "0000000000000000",
-		"CapAmb": "0000000000000000"}
+// capability set but CAP_SYS_TIME in the permitted and effective ones with keepClock, no_new_privs, the seccomp
+// filter. A guest that can't confirm it fails closed: PID 1 exits, and the kernel's panic ends the VM.
+func checkDropped(status string, keepClock bool) error {
+	none, kept := "0000000000000000", "0000000000000000"
+	if keepClock {
+		kept = fmt.Sprintf("%016x", clockCaps)
+	}
+	want := map[string]string{"NoNewPrivs": "1", "Seccomp": "2", "CapInh": none, "CapPrm": kept, "CapEff": kept,
+		"CapBnd": none, "CapAmb": none}
 	id := strconv.Itoa(oci.UID)
 	seen := 0
 	for _, l := range strings.Split(status, "\n") {
@@ -326,9 +380,82 @@ func (c *capped) Write(p []byte) (int, error) {
 
 func (c *capped) Bytes() []byte { return c.buf.Bytes() }
 
-// restoreRecord is where, under its home, a restored guest keeps the host's restore message as it came: deskbox verify
-// reads there which CA the guest was given, since the guest's own arguments are its template's.
+// restoreRecord is where, under its home, a restored guest keeps the host's restore message as it came, but for its
+// seed, with the clock the guest resumed with: deskbox verify reads there which CA the guest was given, since the
+// guest's own arguments are its template's, and how far behind its clock was.
 const restoreRecord = ".pki/deskbox-restore.json"
+
+// What a restore changes in the guest's kernel, and how it reads the kernel's log. Tests replace them.
+var (
+	// setClock sets the wall clock to t, then gives up CAP_SYS_TIME, which the guest kept for this alone, and checks
+	// that no capability is left. Monotonic time goes on from the snapshot's, as it must.
+	setClock = func(t time.Time) error {
+		ts := unix.NsecToTimespec(t.UnixNano())
+		err := unix.ClockSettime(unix.CLOCK_REALTIME, &ts)
+		if derr := setCaps(0); err == nil {
+			err = derr
+		}
+		if err != nil {
+			return err
+		}
+		return checkSelf(false)
+	}
+	// addSeed mixes b into the kernel's entropy pool. Any user may write to /dev/urandom: the bytes are not credited,
+	// and the generator takes them in at its next reseed.
+	addSeed   = func(b []byte) error { return os.WriteFile("/dev/urandom", b, 0) }
+	kernelLog = readKernelLog
+)
+
+// vmFork is what the guest kernel logs when it reseeds its random number generator at a new VM generation ID:
+// Firecracker gives each restored VM a new one (VMGenID, in the device tree on arm64) and raises an interrupt as the
+// VM resumes, in which the kernel's vmgenid driver mixes the ID in and reseeds.
+const vmFork = "crng reseeded due to virtual machine fork"
+
+// vmForks counts those reseeds in the kernel's log. The guest is the session user by now, so a kernel that keeps its
+// log from users fails this at the template's boot, before any snapshot.
+func vmForks() (int, error) {
+	b, err := kernelLog()
+	if err != nil {
+		return 0, fmt.Errorf("the kernel's log, read as the session user (kernel.dmesg_restrict must be 0): %w", err)
+	}
+	return bytes.Count(b, []byte(vmFork)), nil
+}
+
+// readKernelLog reads the kernel's log buffer as dmesg does, which any user may: the guest kernel leaves
+// kernel.dmesg_restrict at 0 (Firecracker's config has no SECURITY_DMESG_RESTRICT).
+func readKernelLog() ([]byte, error) {
+	n, err := unix.Klogctl(unix.SYSLOG_ACTION_SIZE_BUFFER, nil)
+	if err != nil {
+		return nil, err
+	}
+	b := make([]byte, n)
+	if n, err = unix.Klogctl(unix.SYSLOG_ACTION_READ_ALL, b); err != nil {
+		return nil, err
+	}
+	return b[:n], nil
+}
+
+// reseedWait bounds the wait for the kernel's reseed: Firecracker raises VMGenID's interrupt before the VM resumes, but
+// the vCPU that takes it may run only after another has taken the restore message, on a loaded host. It costs nothing
+// unless the reseed never comes, and leaves the CA swap most of the host's 60 s.
+var reseedWait = 10 * time.Second
+
+// reseeded waits until the kernel's log holds more reseeds at a new VM generation ID than before.
+func reseeded(before int) error {
+	for end := time.Now().Add(reseedWait); ; time.Sleep(10 * time.Millisecond) {
+		n, err := vmForks()
+		if err != nil {
+			return err
+		}
+		if n > before {
+			return nil
+		}
+		if time.Now().After(end) {
+			return fmt.Errorf("the kernel logged no reseed of its random number generator at a new VM generation ID "+
+				"(VMGenID) within %v: no %q", reseedWait, vmFork)
+		}
+	}
+}
 
 // serveRestore takes the host's restore message, one per connection that accept gives it, from the host only, and
 // applies it with apply (applyRestore). It answers once the message is applied, so the host learns of a failed swap
@@ -373,25 +500,68 @@ func restore(c net.Conn, apply func(raw json.RawMessage, m proto.Restore) error)
 	proto.WriteMsg(c, res)
 }
 
-// applyRestore makes a guest restored from a snapshot its sandbox's own. Its browser's store holds its template's CA,
-// and its connection to the host is its template's: it puts m's CA in the store in its place, keeps raw for verify,
-// drops the connection and tells serve to dial again.
-func applyRestore(home string, raw json.RawMessage, m proto.Restore, certutil func(args ...string) error,
+// applyRestore makes a guest restored from a snapshot its sandbox's own. Its clock resumed at its snapshot's time: it
+// sets it to the host's. Its kernel's random number generator is its template's until reseeded: it adds the host's
+// seed, and fails unless the kernel has reseeded since boot, when its log held forks such reseeds (vmForks). Its
+// browser's store holds its template's CA, and its connection to the host is its template's: it puts m's CA in the
+// store in its place, keeps raw for verify, drops the connection and tells serve to dial again.
+func applyRestore(home string, raw json.RawMessage, m proto.Restore, forks int, certutil func(args ...string) error,
 	restored chan<- struct{}) error {
 	t0 := time.Now()
+	switch {
+	case m.Time.IsZero():
+		return errors.New("clock: the host sent no time")
+	case len(m.Seed) != proto.SeedSize:
+		return fmt.Errorf("seed: %d bytes, want %d", len(m.Seed), proto.SeedSize)
+	}
+	if err := setClock(m.Time); err != nil {
+		return fmt.Errorf("clock: %w", err)
+	}
+	tc := time.Now()
+	if err := addSeed(m.Seed); err != nil {
+		return fmt.Errorf("seed: %w", err)
+	}
+	ts := time.Now()
+	if err := reseeded(forks); err != nil {
+		return err
+	}
+	t1 := time.Now()
 	if err := guest.ReplaceCA(home, m.CA, certutil); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(home, restoreRecord), raw, 0o600); err != nil {
+	rec, err := record(raw, t0)
+	if err != nil {
 		return err
 	}
-	log.Printf("restore: the sandbox's CA in the NSS store in %v", time.Since(t0).Round(time.Microsecond))
+	if err := os.WriteFile(filepath.Join(home, restoreRecord), rec, 0o600); err != nil {
+		return err
+	}
+	us := func(a, b time.Time) time.Duration { return b.Sub(a).Round(time.Microsecond) }
+	log.Printf("restore: clock set %v ahead in %v, the host's seed added in %v, the kernel's reseed seen in %v; the "+
+		"sandbox's CA in the NSS store in %v", m.Time.Sub(t0).Round(time.Millisecond), us(t0, tc), us(tc, ts), us(ts, t1),
+		us(t1, time.Now()))
 	dropCtl()
 	select {
 	case restored <- struct{}{}:
 	default:
 	}
 	return nil
+}
+
+// record is the restore message raw as the guest keeps it: without its seed, since what went into the kernel's random
+// number generator must stay out of what the session user can read, and with was, the clock the guest resumed with.
+func record(raw json.RawMessage, was time.Time) ([]byte, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	delete(m, "seed")
+	w, err := json.Marshal(was.UTC())
+	if err != nil {
+		return nil, err
+	}
+	m["clock_was"] = w
+	return json.Marshal(m)
 }
 
 // vsockHost is how a microVM's guest reaches deskboxd.

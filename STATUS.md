@@ -51,6 +51,16 @@ touch of one goes through both hypervisors (`results/firecracker/snapshot/`). On
 Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 probes (`N=10 hack/e2e.sh`,
 `results/firecracker/snapshot/regression/`).
 
+Clone hygiene (#6): each clone sets its wall clock to deskboxd's at its restore, adds 32 bytes from deskboxd to its
+kernel's pool, and refuses the restore unless its kernel logged the reseed of its random number generator at the new VM
+generation ID Firecracker gives each restore (VMGenID); verify checks two clones of one snapshot for it, 29 checks for a
+clone in all (`DECISIONS.md` 29). In the VM, at a Mac load of 14-28, clones pass verify 29/29, and again after deskboxd
+has retaken its snapshot, with three clones; a clone restored 2.4 minutes after its snapshot read within a second of
+deskboxd's clock (on main one read 6 min 39 s behind), and the new steps cost about 0.2 s of a restore. What the
+template's processes made before the snapshot, chromium's random state, memory layouts and profile identifiers among it,
+stays every clone's (#34): a chromium started fresh in a clone took 170-231 s, against 1.9-2.6 s booted. On #6's code,
+booted Firecracker passes demo 17/17, verify 27/27 and the 23 probes (`results/firecracker/snapshot/hygiene/`).
+
 ## What works
 
 - `deskboxd` in the Lima VM: loopback API, warm pool, per-sandbox egress proxy, stand-in upstream.
@@ -165,10 +175,19 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
   own vsock socket (`vsock_override`). The guest, told on vsock port 1027, swaps its template's CA for its sandbox's
   in chromium's NSS store, keeps the message for verify, attaches to chromium again and says hello again. A new
   template is snapshotted in the background every 15 minutes, while clones go on restoring from the one before, and
-  no clone is restored from a snapshot 30 minutes old, since its clock resumes at the snapshot's time. Each deskboxd
-  keeps its snapshots in a dir of its own and removes it when it stops. `hack/hello-time.sh` times restores to the
-  hello, `hack/clone-memory.sh` reads each VMM's guest memory, and `hack/e2e.sh firecracker-snapshot` runs the checks
-  on clones (`results/firecracker/snapshot/`, `DECISIONS.md` 28).
+  no clone is restored from a snapshot 30 minutes old, so only clones restored within 30 minutes of one another share
+  a template's processes. Each deskboxd keeps its snapshots in a dir of its own and removes it when it stops.
+  `hack/hello-time.sh` times restores to the hello, `hack/clone-memory.sh` reads each VMM's guest memory, and
+  `hack/e2e.sh firecracker-snapshot` runs the checks on clones (`results/firecracker/snapshot/`, `DECISIONS.md` 28).
+- Clone hygiene: the restore message gives the guest deskboxd's clock, written as it is sent, and 32 bytes from
+  `crypto/rand`. The guest sets `CLOCK_REALTIME` to that clock, writes the bytes to `/dev/urandom`, and waits up to
+  10 s for its kernel's log to show one more `random: crng reseeded due to virtual machine fork` than at the
+  template's boot (VMGenID); without it the restore fails. Only a template's PID 1 keeps `CAP_SYS_TIME` (permitted and
+  effective, with no bounding, inheritable or ambient set and no_new_privs), and it gives it up as it sets the clock,
+  so a clone's PID 1 has no capability by its hello. deskbox's kernel options pin `CONFIG_VMGENID=y`. verify reads two
+  clones of one snapshot, or three when a retake came between the first two, and checks each kernel's one reseed,
+  their UUIDs, boot IDs and urandom bytes, and each clone's clock against deskboxd's `Date`
+  (`results/firecracker/snapshot/hygiene/`, `DECISIONS.md` 29).
 - Unit tests for every package (`go test -race ./...`), `go vet`, gofmt, shellcheck on all scripts.
 - Go fuzz targets for the guest framing, the allow rules and the proxy, with seed corpora under `testdata/fuzz`. CI
   runs each for 30 s on every pull request and weekly (`.github/workflows/fuzz.yml`).
@@ -183,23 +202,30 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
    after the hello); in one live session a reset 1 s after the refill navigated in 22 ms. Measure a fresh gVisor
    chromium's first navigates against later ones. Also from #1: a DevTools navigate leaves the keyboard focus where it was, so after an agent clicks the
    address bar and calls navigate, keys still go to the address bar (the keyboard path moved focus to the page).
-1. Firecracker backend: boot (#4) and snapshots (#5) done (`DECISIONS.md` 27, 28). Next: clone hygiene (#6), since
-   clones share the template's userspace random state (chromium's among it), the identifiers in chromium's profile, and
-   a wall clock that resumes at the snapshot's time. From #5: in this VM a clone's first page takes 6.6-9.3 s p50 and
-   its first screenshot 3.6-6.0 s, first touches of 4 KiB pages through two hypervisors; whether clones beat boots
-   without nested virtualization is for the bare-metal runs, and if not, the likely change is huge pages for clone
-   memory, which Firecracker restores only through userfaultfd. A restore beside another clone at work took 20.9 s p50
-   against 1.5 s alone, and a warm pool's refill restores beside the clone just claimed: a refill delay under
-   `--snapshot` is unmeasured. A navigate whose own DevTools exchange passes 2 s still types the URL, which a clone that
-   slow can lose (one in 7 creates after the fix). The CA swap is two certutil processes; certutil's batch mode could
-   make it one. A retake's template is one microVM more than `--max` and `--pool` for its few seconds, and deskboxd's
-   memory check does not count it. Also from #4: the microVM's seccomp filter is a denylist of the probed calls, not the
-   container's allowlist profile; the VMM is not jailed (no chroot or mount namespace); a VMM keeps any guest memory it
-   has touched, so `--max` is 3 under Firecracker by default and deskboxd refuses a setup that could not hold every
-   microVM at its full memory. Screenshots are slower than in a container (97 ms p50, against 31 on runc and 37 on
-   gVisor). deskbox's kernel drops the options only Amazon Linux's tree has, SYSGENID (a VM generation id for clones)
-   among them, which #6 may want back. The first full run on the review's code ended when Apple's Virtualization
-   framework stopped the Lima VM (`results/firecracker/vm-crash.txt`); it has not happened since, and why is not known.
+1. Firecracker backend: boot (#4), snapshots (#5) and clone hygiene (#6) done (`DECISIONS.md` 27-29). Next: #34, since
+   clones still share what their template's processes made before the snapshot: chromium's random state, memory layouts,
+   stack canaries and profile identifiers. Making them each clone's own means a chromium started in each clone, the
+   start the snapshot saves, and in this VM a chromium started fresh in a clone took 170-231 s, against 1.9-2.6 s in a
+   booted microVM (`results/firecracker/snapshot/hygiene/fresh-chromium.txt`); measure it on bare metal (#16) before
+   choosing. From #6: the reseed check matches the kernel's log text, so a kernel that rewords the line fails every
+   restore, closed and at once; deskboxd's seed enters the generator only at its next reseed, at most a minute later
+   (the reseed at the restore is VMGenID's); a template's PID 1 holds `CAP_SYS_TIME` from its boot to its snapshot, and
+   a clone's until its restore message, while no session runs; clones on x86 are untested (#16). From #5: in this VM a
+   clone's first page takes 6.6-9.3 s p50 and its first screenshot 3.6-6.0 s, first touches of 4 KiB pages through two
+   hypervisors; whether clones beat boots without nested virtualization is for the bare-metal runs, and if not, the
+   likely change is huge pages for clone memory, which Firecracker restores only through userfaultfd. A restore beside
+   another clone at work took 20.9 s p50 against 1.5 s alone, and a warm pool's refill restores beside the clone just
+   claimed: a refill delay under `--snapshot` is unmeasured. A navigate whose own DevTools exchange passes 2 s still
+   types the URL, which a clone that slow can lose (one in 7 creates after the fix). The CA swap is two certutil
+   processes; certutil's batch mode could make it one. A retake's template is one microVM more than `--max` and `--pool`
+   for its few seconds, and deskboxd's memory check does not count it. Also from #4: the microVM's seccomp filter is a
+   denylist of the probed calls, not the container's allowlist profile; the VMM is not jailed (no chroot or mount
+   namespace); a VMM keeps any guest memory it has touched, so `--max` is 3 under Firecracker by default and deskboxd
+   refuses a setup that could not hold every microVM at its full memory. Screenshots are slower than in a container (97
+   ms p50, against 31 on runc and 37 on gVisor). deskbox's kernel drops the options only Amazon Linux's tree has; #6 did
+   not need SYSGENID among them (`DECISIONS.md` 29). The first full run on the review's code ended when Apple's
+   Virtualization framework stopped the Lima VM (`results/firecracker/vm-crash.txt`); it has not happened since, and why
+   is not known.
 2. HTTPS credential injection: done (#7, `DECISIONS.md` 26). Follow-ups: intercepted HTTPS is HTTP/1.1 only and drops
    WebSocket upgrades, so wss:// to a credential host fails (ws:// is an opaque tunnel without the credential). The
    CA has no name constraints, since it is made before a session claims the sandbox. Real credential hosts are checked
@@ -405,6 +431,23 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
   - Now that deskboxd exits at once, Lima's port forwarder dropped the API's forward once, when the port closed and
     opened again within milliseconds: it handled the old listener's removal after the new one's addition, and the
     Mac lost the API. `vm/deskboxd.sh start` waits 1 s after a stop.
+
+## Found and fixed during clone hygiene (#6)
+
+- Found in review, before the merge, each pinned by a test:
+  - verify failed on a healthy `--snapshot` deskboxd that had retaken its snapshot while its pool's clone waited: the
+    first session claimed a clone of the snapshot before, the next session's came from the new one, and the check
+    compared clones of two templates, so it reported a randomness failure. verify now takes one more clone when no
+    two of its clones come from one snapshot, and compares those (`TestEnoughClones`, `TestCloneChecks`). In the VM,
+    a verify after a retake passed 29/29 with three clones (`results/firecracker/snapshot/hygiene/retake/verify.json`).
+  - Every restore needs the kernel's vmgenid driver, which only Firecracker's config had: an update that dropped it, or
+    made it a module, would have built a kernel whose every restore fails. deskbox's options pin `CONFIG_VMGENID=y`,
+    so the build fails instead. The rebuilt kernel is the same image, sha256 5b864c49
+    (`results/firecracker/snapshot/hygiene/e2e.txt`).
+  - The guest reads the kernel's log as the session user. A kernel that keeps its log from users (`dmesg_restrict`)
+    now fails the template's boot with an error that says so (`TestReseeded`).
+  - The verify check said "their own randomness", but showed only what the kernel gives. It now says "randomness
+    from the kernel", and what the template's processes made before the snapshot moved to #34.
 
 ## Blocked
 

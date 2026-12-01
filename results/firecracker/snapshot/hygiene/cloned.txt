@@ -1,0 +1,132 @@
+What two clones of one snapshot share, and what each has of its own, on #6's integrated code (d8b05d8): deskboxd
+--runtime firecracker --snapshot --pool 0 --allow-exec, so each create restored a clone of its own; both clones ran at
+once. The command line is in e2e.txt; it ran 2026-12-01T07:42:15Z, at a Mac load of 17.21 (1 min) and 21.32 (5 min). In
+each clone the script reads, as the session user: the kernel's reseeds at a new VM generation ID, uptime, boot ID, a
+random UUID and 16 urandom bytes; where a process started for the probe (grep) has its text and stack; the clock;
+chromium's browser process (its PID and start in clock ticks since boot, where its text, libc and stack are) and Xvfb's
+text; and the identifiers chromium keeps in its profile. "template" is a hash of PID 1's arguments, its template's.
+chromium writes some of Local State only after the restore, so the script waits 15 s before it reads. The script, the
+build agent's from a622cbe's run, unchanged:
+
+  #!/usr/bin/env bash
+  # cloned.sh: what two clones of one snapshot share and what each has of its own. deskboxd must run with --snapshot
+  # --pool 0 --allow-exec, so that each create restores a clone of its own. It creates two sessions, waits 15 s, since
+  # chromium writes some of its Local State only after the restore, then prints for each, through the exec API, one
+  # key=value a line; then a table of which keys are the same in both and which differ.
+  set -uo pipefail
+  api=127.0.0.1:18170
+  # shellcheck disable=SC2016 # expanded in the clone, by sh -c
+  probe='lst="/home/desk/.chromium/Local State"
+  echo "template=$(tr "\0" " " </proc/1/cmdline | sha256sum | cut -c1-16)"
+  echo "kernel.vm_fork_reseeds=$(dmesg | grep -c "crng reseeded due to virtual machine fork")"
+  echo "kernel.uptime_s=$(cut -d" " -f1 /proc/uptime)"
+  echo "kernel.boot_id=$(cat /proc/sys/kernel/random/boot_id)"
+  echo "kernel.random_uuid=$(cat /proc/sys/kernel/random/uuid)"
+  echo "kernel.urandom_16=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d " \n")"
+  echo "new_process.text=$(grep -m 1 " /usr/bin/grep$" /proc/self/maps | cut -d" " -f1)"
+  echo "new_process.stack=$(grep -m 1 "\[stack\]" /proc/self/maps | cut -d" " -f1)"
+  echo "clock.utc=$(date -u +%FT%T.%N)"
+  p=$(pgrep -o -x chromium); x=$(pgrep -o -x Xvfb)
+  echo "chromium.browser_pid_and_start=$p $(cut -d" " -f22 /proc/$p/stat)"
+  echo "chromium.browser_text=$(grep -m 1 " /usr/lib/chromium/chromium$" /proc/$p/maps | cut -d" " -f1)"
+  echo "chromium.browser_libc=$(grep -m 1 "/libc.so" /proc/$p/maps | cut -d" " -f1)"
+  echo "chromium.browser_stack=$(grep -m 1 "\[stack\]" /proc/$p/maps | cut -d" " -f1)"
+  echo "chromium.processes=$(pgrep -c -x chromium)"
+  echo "xvfb.text=$(grep -m 1 " /usr/bin/Xvfb$" /proc/$x/maps | cut -d" " -f1)"
+  echo "profile.limited_entropy_randomization_source=$(grep -o "\"limited_entropy_randomization_source\":\"[0-9A-F]*\"" "$lst" | cut -d\" -f4)"
+  echo "profile.low_entropy_source3=$(grep -o "\"low_entropy_source3\":[0-9]*" "$lst" | cut -d: -f2)"
+  echo "profile.autofill_ablation_seed=$(grep -o "\"ablation_seed\":\"[^\"]*\"" "$lst" | cut -d\" -f4)"
+  echo "profile.session_id_generator_last_value=$(grep -o "\"session_id_generator_last_value\":\"[0-9]*\"" "$lst" | cut -d\" -f4)"
+  echo "profile.singleton_cookie=$(readlink /home/desk/.chromium/SingletonCookie)"
+  echo "profile.singleton_dir=$(ls -d /tmp/org.chromium.Chromium.*)"'
+  ids=() outs=()
+  for i in 1 2; do
+    ids+=("$(curl -fsS -m 180 -X POST -H 'Content-Type: application/json' -d '{"allow":["app.deskbox.test"]}' "$api/v1/sessions" |
+      python3 -I -c 'import json,sys; print(json.load(sys.stdin)["session"]["id"])')") || exit 1
+  done
+  sleep 15
+  for i in 0 1; do
+    out=$(python3 -I -c 'import json,sys; print(json.dumps({"argv":["sh","-c",sys.argv[1]]}))' "$probe" |
+      curl -fsS -m 60 -X POST -H 'Content-Type: application/json' --data-binary @- "$api/v1/sessions/${ids[$i]}/exec" |
+      python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r["output"], end=""); sys.exit(r["exit_code"])') || exit 1
+    echo "== clone $((i + 1)): session ${ids[$i]}"
+    echo "$out"
+    outs+=("$out")
+  done
+  for id in "${ids[@]}"; do curl -fsS -o /dev/null -X DELETE "$api/v1/sessions/$id"; done
+  python3 -I - "${outs[0]}" "${outs[1]}" <<'PY'
+  import sys
+  a, b = (dict(l.split("=", 1) for l in s.splitlines() if "=" in l) for s in sys.argv[1:])
+  print("== same in both clones (the template's), and different (each clone's own)")
+  for k in a:
+      print("%-48s %s" % (k, "same" if a[k] == b.get(k) else "differs"))
+  PY
+
+Its output:
+
+== clone 1: session s-6555ae94a9771cc7
+template=b7c709e439a6cc82
+kernel.vm_fork_reseeds=1
+kernel.uptime_s=49.80
+kernel.boot_id=234a1f59-b4b2-458c-84c9-79e4554bc963
+kernel.random_uuid=7c6b64f4-2507-4ad3-9c0c-c999239842df
+kernel.urandom_16=1bf0857bf37ed5c40c9d276e0854bb24
+new_process.text=aaaab8170000-aaaab819f000
+new_process.stack=ffffc3fec000-ffffc400d000
+clock.utc=2026-12-01T07:43:05.178691658
+chromium.browser_pid_and_start=123 35
+chromium.browser_text=aaaac5b80000-aaaac87ca000
+chromium.browser_libc=ffffb31d0000-ffffb336c000
+chromium.browser_stack=fffff0708000-fffff0729000
+chromium.processes=8
+xvfb.text=aaaac6d10000-aaaac6f10000
+profile.limited_entropy_randomization_source=A4D5EE6591151CC8DCB498871ADB44D3
+profile.low_entropy_source3=1812
+profile.autofill_ablation_seed=8GMbY2BoBWk=
+profile.session_id_generator_last_value=2146212988
+profile.singleton_cookie=6506566411553980779
+profile.singleton_dir=/tmp/org.chromium.Chromium.Sf7pPd
+== clone 2: session s-c254e9bc5e05b4cf
+template=b7c709e439a6cc82
+kernel.vm_fork_reseeds=1
+kernel.uptime_s=70.46
+kernel.boot_id=441533d2-093b-491b-b1c7-0eebe74086be
+kernel.random_uuid=992bcd77-2977-4903-9e09-438a1bd21eff
+kernel.urandom_16=159609400cde623ddb173e2d05d4674a
+new_process.text=aaaabef20000-aaaabef4f000
+new_process.stack=ffffc7cc8000-ffffc7ce9000
+clock.utc=2026-12-01T07:43:22.416693945
+chromium.browser_pid_and_start=123 35
+chromium.browser_text=aaaac5b80000-aaaac87ca000
+chromium.browser_libc=ffffb31d0000-ffffb336c000
+chromium.browser_stack=fffff0708000-fffff0729000
+chromium.processes=8
+xvfb.text=aaaac6d10000-aaaac6f10000
+profile.limited_entropy_randomization_source=A4D5EE6591151CC8DCB498871ADB44D3
+profile.low_entropy_source3=1812
+profile.autofill_ablation_seed=8GMbY2BoBWk=
+profile.session_id_generator_last_value=2146212988
+profile.singleton_cookie=6506566411553980779
+profile.singleton_dir=/tmp/org.chromium.Chromium.Sf7pPd
+== same in both clones (the template's), and different (each clone's own)
+template                                         same
+kernel.vm_fork_reseeds                           same
+kernel.uptime_s                                  differs
+kernel.boot_id                                   differs
+kernel.random_uuid                               differs
+kernel.urandom_16                                differs
+new_process.text                                 differs
+new_process.stack                                differs
+clock.utc                                        differs
+chromium.browser_pid_and_start                   same
+chromium.browser_text                            same
+chromium.browser_libc                            same
+chromium.browser_stack                           same
+chromium.processes                               same
+xvfb.text                                        same
+profile.limited_entropy_randomization_source     same
+profile.low_entropy_source3                      same
+profile.autofill_ablation_seed                   same
+profile.session_id_generator_last_value          same
+profile.singleton_cookie                         same
+profile.singleton_dir                            same

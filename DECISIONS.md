@@ -650,7 +650,8 @@ Why:
   the hash kernel.org signs. The CI kernel instead comes from Amazon Linux's tree with Firecracker's patches, so
   olddefconfig drops the nine options only that tree has: four for its FIPS crypto module, SYSGENID, MICROVM,
   PARAVIRT_GUEST_CLOCK, ARCH_MEMORY_PROBE and a jitterentropy memory size (`results/firecracker/kernel.txt`). SYSGENID
-  is a VM generation id for clones, which clone hygiene (#6) may want back.
+  is a VM generation id for clones; clone hygiene (#6) did not need it back, since mainline's VMGenID reseeds the
+  kernel's generator at each restore (29), and deskbox's options now pin VMGENID.
 - **PID 1 is non-dumpable too.** The change of uid leaves it so, which keeps the session user from its /proc files,
   its DevTools pipe ends among them, even without Yama. verify therefore reads /proc/cmdline in place of PID 1's
   environment: in a microVM that environment is the kernel's, made from the boot command line.
@@ -745,11 +746,13 @@ Why:
 - A dir per deskboxd: with one shared dir, a deskboxd still shutting down when the next one started would remove the
   dir as it exited, and every restore of the new one would fail from then on. The overlap happened in #5's first
   runs: an old deskboxd's pool boot ended 53 s after the next one had started.
-- 30 minutes: a restored guest's wall clock resumes at the snapshot's time (on arm64; `clock_realtime` is x86 only),
-  and a sandbox's CA is valid from an hour before it was made, so the clones of an older snapshot would see their own
-  CA as not yet valid. A clock of the clone's own is #6's.
-- Off by default: clones share the template's userspace random state and identifiers until #6, and in this VM a
-  clone's first page is slower than a booted microVM's.
+- 30 minutes: a restored guest's wall clock resumed at the snapshot's time (on arm64; `clock_realtime` is x86 only),
+  and a sandbox's CA is valid from an hour before it was made, so the clones of an older snapshot would have seen
+  their own CA as not yet valid. Since #6 each clone sets its clock to deskboxd's at its restore, and the limit bounds
+  how long clones share what their template's processes made instead (29).
+- Off by default: clones share what their template's processes made before the snapshot, chromium's random state,
+  memory layouts and profile identifiers among it (29; #34), and in this VM a clone's first page is slower than a
+  booted microVM's.
 
 In the VM, on #5's final code, at a Mac load of 10-35 (`results/firecracker/snapshot/`):
 
@@ -766,3 +769,124 @@ In the VM, on #5's final code, at a Mac load of 10-35 (`results/firecracker/snap
   restore beside a session's old clone took 20.9 s p50, against 1.5 s alone. Whether clones beat boots without
   nested virtualization is for the bare-metal runs; if they do not, the likely change is huge pages for clone memory,
   which Firecracker restores only through userfaultfd.
+
+## 29. Clone hygiene: deskboxd's clock and a seed at each restore, and the kernel's VMGenID reseed, required
+
+With `--snapshot`, each restore now makes the clone's clock and its kernel's random number generator its own before
+the clone says hello again. What the template's processes made before the snapshot stays every clone's (the table
+below); #34 is to change that.
+
+- **deskboxd's message.** The restore message on vsock port 1027 carries, with the sandbox's CA, deskboxd's clock,
+  read as the message is written, and 32 bytes from `crypto/rand`.
+- **The clock.** The guest sets `CLOCK_REALTIME` to deskboxd's clock. A restored arm64 guest's wall clock resumes at
+  its snapshot's time (Firecracker's `clock_realtime` is x86 only): on main a clone restored 6 min 40 s after its
+  snapshot read 6 min 39 s behind. Setting the clock needs `CAP_SYS_TIME`, and the guest is the session user well
+  before the snapshot, so a guest that may be snapshotted (`--snapshot`: a template) keeps that one capability, in
+  PID 1's permitted and effective sets only, with empty bounding, inheritable and ambient sets and no_new_privs, so
+  that no child of PID 1 can have it. As it sets the clock it gives the capability up on every thread and checks that
+  none is left: a clone's PID 1 has no capability by its hello, as a booted microVM's.
+- **The kernel's random number generator.** Firecracker 1.18 gives an arm64 guest a VMGenID device, a
+  `microsoft,vmgenid` node in its device tree, and at each snapshot load writes a new 16-byte generation ID and raises
+  the device's interrupt. deskbox's kernel has the vmgenid driver (`CONFIG_VMGENID`: Firecracker's CI config has it, and
+  deskbox's options pin it, so a kernel without it fails its build). In that interrupt, as the VM resumes, the driver
+  mixes the new ID into the kernel's pool and reseeds the generator at once (`add_vmfork_randomness`); the reseed also
+  draws on the guest's arch seed source, KVM's SMCCC TRNG, which is the deskbox VM's kernel's generator. The kernel logs
+  `random: crng reseeded due to virtual machine fork`. The guest refuses the restore unless its log holds more such
+  lines than it did at boot, and waits up to 10 s for that. It also writes deskboxd's 32 bytes to `/dev/urandom`.
+- **The record.** The guest keeps the restore message for verify without its seed, and with the clock it resumed
+  with.
+- **verify on clones** takes two clones of one snapshot: its first session's and the next one's, or, if those two
+  come from two snapshots, one more. Each kernel must have logged one VMGenID reseed; no two of the clones may have
+  the same random UUID, boot ID or urandom bytes; and each clone's clock must be within 5 s of deskboxd's (read from
+  deskboxd's `Date` header) and refuse the session user's `date -s`.
+
+Why:
+
+- **The kernel's own reseed, required, not the host's bytes.** VMGenID reseeds as the VM resumes, in the interrupt
+  Firecracker raises with the restore, and needs no privilege in the guest. deskboxd's bytes come only with the
+  restore message, and could not reseed the generator without `CAP_SYS_ADMIN`: a write to `/dev/urandom` mixes them
+  in uncredited; crediting them with `RNDADDENTROPY` does not reseed a generator that is already initialized (only
+  the credit that initializes it does); only `RNDRESEEDCRNG` or a VM fork reseeds at once. Both ioctls need
+  `CAP_SYS_ADMIN`, which PID 1 would have to keep from the template's boot to the clone's restore: root in all but
+  name. So the guest requires the VM fork's reseed and fails without it, and deskboxd's bytes are in the pool for the
+  generator's next reseed, at most a minute later.
+- **The log is the signal.** 6.18's vmgenid driver sends no uevent for a new ID (the kernel image has no
+  `NEW_VMGENID`) and has no sysfs file: the reseed's log line is the one trace it leaves, and the guest kernel leaves
+  `kernel.dmesg_restrict` at 0, so PID 1 reads it as the session user. A kernel that restricts it fails the template's
+  boot, before any snapshot, with an error that says so. A kernel without the driver, or a VMM without the device,
+  would leave every clone of a snapshot one generator until its next reseed, and on main nothing caught that.
+- **One capability for one call, in PID 1, not a root helper.** A helper that stayed root would be a privileged
+  process for each clone's whole life. `CAP_SYS_TIME` lasts from the template's boot to the clone's restore message,
+  while no session has used the VM, and only PID 1 has it, which no other process may trace: it is non-dumpable, and
+  Yama's scope is 1.
+- **The clock from deskboxd's message, not from inside the guest.** The guest's PTP clock (ptp_kvm) and RTC are
+  root's, and the kernel reads the RTC only at boot. The message comes anyway, and deskboxd's clock is the one the
+  sandbox's CA and the egress log are dated by. The clone's clock is behind it by the message's way to the guest,
+  which verify's 5 s covers.
+- **The restore port, not the ctl connection.** The ctl connection is the template's until the guest dials again
+  after the restore; port 1027 is the one the guest listens on across it. Its answer comes before the hello, so a
+  clone that can't set its clock or did not reseed fails its restore at once.
+- **No SYSGENID.** Decision 27 left out Amazon Linux's SYSGENID, which clone hygiene might want back. It is not in
+  mainline, and what it adds is a generation counter for userspace libraries that watch it (`/dev/sysgenid`, read by
+  AWS-LC); chromium's BoringSSL does not. The kernel's own reseed is VMGenID's, which mainline has.
+- **The 30-minute snapshot age stays.** It no longer bounds a clone's clock, which is right from its restore on. It
+  bounds how long one template's processes, and what they hold, are shared: only clones restored within 30 minutes of
+  one another share them.
+- **One more clone when the first two come from two snapshots.** A pool clone waits for its claim however long, and
+  the snapshot is retaken every 15 minutes, so on a deskboxd idle for longer verify's first session claims a clone of
+  the snapshot before, and the next session's comes from the new one. Each template's arguments hold its own CA, so
+  verify tells them apart: clones of two snapshots show nothing about one snapshot's, and failing on them would fail
+  a healthy deskboxd. The session manager could drop the pool's clone at each retake instead, but that clone is no
+  less its own: its clock and its kernel's reseed are its restore's.
+
+What each clone has of its own, and what stays its template's (two clones of one snapshot side by side in
+`results/firecracker/snapshot/hygiene/cloned.txt`; verify):
+
+| Each clone's own, from its restore | Still the template's, in every clone |
+|---|---|
+| The kernel's random number generator: what `getrandom` (its vDSO form too: the reseed's new generation drops the state it keeps), `/dev/urandom` and `/proc/sys/kernel/random/uuid` give | Every process from before the snapshot, as it was: chromium's browser (the same PID, start and memory layout in both clones), its zygotes, GPU, network and storage services and renderers, Xvfb, the crash handlers and deskbox-guest. So are their memory layouts, stack canaries and pointer guards, and the random state they keep in process, such as BoringSSL's per-thread generators and the seeds of V8 isolates made before the snapshot |
+| The memory layouts and stack canaries of the processes started after the restore | The renderers chromium forks after the restore: they come from the template's zygote, so they share its layout and canary across clones, as renderers do within one chromium (by fork; not measured here) |
+| The boot ID: the kernel makes it at its first read, and nothing in the template reads it | chromium's profile from its start: in `Local State` its randomization sources (`limited_entropy_randomization_source`, `low_entropy_source3`), autofill's ablation seed and its session ID counter (written after the restore, from the template's memory), and its singleton cookie and socket dir |
+| The wall clock | The monotonic clock, boot time and uptime, which go on from the snapshot's, as monotonic time must |
+| uid, cgroup, sockets, credential and CA (decision 28) | The NSS store but for its CA; the host name and the rootfs's machine ID, which every sandbox of every runtime shares |
+
+deskbox-guest draws no randomness after the restore; its Go runtime's map seeds are the template's, and nothing secret
+rests on them. Restarting chromium in each clone would make most of the right column the clone's own, but that start is
+what the snapshot saves, and the new chromium's memory would be the clone's own where clones now share their template's
+(28). In this VM a chromium started fresh in a clone took 170-231 s to print a page, against 1.9-2.6 s in a booted
+microVM (below). So #6 makes the clone's own what the kernel and the clock give, and verify's check says only that:
+"randomness from the kernel". #34 is to measure a restart on bare metal (#16) too and decide; until then `--snapshot`
+stays off by default (28).
+
+In the VM (`results/firecracker/snapshot/hygiene/`): the integration run, on the integrated code (d8b05d8), each step
+started once the Mac's load was under 30 (1 min) and 35 (5 min), and the build agent's run of a622cbe, the same
+restore code, at 9-25, where noted:
+
+- verify passes 29/29 on clones, the two new checks and all 23 escape probes among them. Its second clone resumed
+  2 min 26 s behind deskboxd's clock and read within a second of it after its restore; its first, the pool's, had
+  resumed 0.56 s behind. Each kernel logged one VMGenID reseed, and the two clones' UUIDs, boot IDs and urandom bytes
+  differed. On main a clone restored 6 min 40 s after its snapshot read 6 min 39 s behind (`before.txt`, the build
+  agent's).
+- After a retake, on the same deskboxd 15 minutes on (`retake/verify.json`), verify passes 29/29 with three clones:
+  the pool's, restored from the first snapshot 12 minutes before and still on deskboxd's clock, and two of the new
+  snapshot, which it compared. Its first two came from two snapshots, which failed the check before the fix.
+- The new steps cost about 0.2 s of a restore at a load of 20-23 (N=10, `restore-steps.txt`): the clock set 152 ms
+  p50 (p95 310 ms), most of it the capability drop on every thread of a clone whose memory is still cold; the seed
+  20 ms; the reseed check 35 ms. The CA swap took 2.09 s. The build agent's run, at a load of 9-13, had 76, 6 and
+  9 ms, and 1.57 s. Restore to hello was 3.47 s p50 here (1.57-7.39 s, N=10, `hello-snapshot.txt`), against 1.92 s
+  in the build agent's run and 2.23 s in #5's at 14-20: a clone's restore moves with the Mac's load.
+- A clone's first page is alike with and without the clock set (the build agent's A/B, `first-page-ab3.txt`).
+  Alternated at a load of 10-16, it was 8.2 s p50 for #6 (6 runs) and 8.1 s for #6's code without its
+  `clock_settime` (6 runs); main had 6.3 s (4 runs). Every navigate went over DevTools. An earlier alternation at a
+  load of 17-25 had #6 at 26.6 s against main's 19.7 s (`first-page-ab.txt`); the control's run shows that was the
+  load.
+- Two clones of one snapshot side by side (`cloned.txt`): the kernel's uptime, boot ID, UUID and urandom bytes, a new
+  process's layout and the clock differ. chromium's browser process (PID, start, text, libc and stack), Xvfb's layout
+  and chromium's profile identifiers are the same.
+- A chromium started fresh, with the guest's flags, printed a page in 1.9-2.6 s in a booted microVM and in 170-231 s
+  in a clone (N=3 each, at a load of 26-59; `fresh-chromium.txt`): the start a restart in each clone would add, and
+  where #34 starts. Why a clone's is that slow is #34's to find.
+- The guest kernel rebuilt with VMGENID pinned is the same image as before (sha256 5b864c49, `e2e.txt`).
+- The booted microVMs' regression on the integrated code passes demo 17/17, verify 27/27 and the 23 probes, every
+  create and reset over DevTools; a warm reset reached the page request in 437 ms p50 and a cold create in 3.81 s, at
+  a load of 19-26 (`regression/`; the build agent's run had 300 ms and 2.93 s at 9-13).

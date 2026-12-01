@@ -1,0 +1,436 @@
+{
+  "started": "2026-12-01T07:25:17.186912Z",
+  "checks": [
+    {
+      "name": "allowlisted host through the proxy: 200",
+      "pass": true,
+      "detail": {
+        "output": "200",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "host off the allowlist through the proxy: 403",
+      "pass": true,
+      "detail": {
+        "output": "403",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "HTTPS (CONNECT) to a host off the allowlist: refused",
+      "pass": true,
+      "detail": {
+        "output": "curl: (56) CONNECT tunnel failed, response 403\n000",
+        "exit_code": 56
+      }
+    },
+    {
+      "name": "allowlisted host on a port not allowed: 403",
+      "pass": true,
+      "detail": {
+        "output": "403",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "sandbox network namespace has loopback only",
+      "pass": true,
+      "detail": {
+        "output": "lo",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "direct connection to the VM, bypassing the proxy: fails",
+      "pass": true,
+      "detail": {
+        "output": "curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server\n000",
+        "exit_code": 7
+      }
+    },
+    {
+      "name": "no DNS from the sandbox",
+      "pass": true,
+      "detail": {
+        "output": "rc=2",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "session credential is nowhere in the sandbox's writable state",
+      "pass": true,
+      "detail": {
+        "output": "found=1",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates",
+      "pass": true,
+      "detail": {
+        "output": "Certificate Nickname                                         Trust Attributes\n                                                             SSL,S/MIME,JAR/XPI\n\ndeskbox                                                      C,,",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its snapshot's, in its arguments, holds no key either and is not",
+      "pass": true,
+      "detail": {
+        "ca_argument": "CA certificate deskbox dbx-ca15b05d316f",
+        "nss": {
+          "output": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUdKrsUHqIftju4C8P2/moxc2ai0cwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTQyMWVl\r\nNzUzZDQ5MB4XDTI2MTIwMTA2MjMxMloXDTI3MTIwMTA3MjMxMlowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTQyMWVlNzUzZDQ5MFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3TrYieo0pQu82tZQuRUf12MU/5gBjBih\r\nlTO8jjkaSh/LBh96xw1cXcbuPDQp+ZioNEW+dsT8Iq7O6vcDSGODhKNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFDwTltPK\r\nLYG1FaV/FgqK7HeJde0XMAoGCCqGSM49BAMCA0kAMEYCIQDyc8Sx7fjNfeYokJeA\r\nph7G9kNsgLMmTiRN4JB3Xx21lQIhAKl14xQRaWVH25AfSbBVo+SsMBGPW0zd62zX\r\nZDjGKdn+\n-----END CERTIFICATE-----",
+          "exit_code": 0
+        },
+        "restore_message": "CA certificate deskbox dbx-a421ee753d49"
+      }
+    },
+    {
+      "name": "HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential",
+      "pass": true,
+      "detail": {
+        "curl": {
+          "output": "200",
+          "exit_code": 0
+        },
+        "standin": {
+          "requests": 2,
+          "authorized": 2,
+          "typed": "",
+          "max_cookie_visits": 0,
+          "first_visits": 2,
+          "https_requests": 1,
+          "https_authorized": 1
+        }
+      }
+    },
+    {
+      "name": "no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment",
+      "pass": true,
+      "detail": {
+        "output": "certutil: Checking token \"NSS Certificate DB\" in slot \"NSS User Private Key and Certificate Services\"\ncertutil: no keys found\nfound=1",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "two clones of one snapshot draw their own randomness from the kernel: each kernel reseeded at its restore (VMGenID), and their random UUIDs, boot IDs and urandom bytes differ",
+      "pass": true,
+      "detail": [
+        {
+          "template": "47184f362f7ab551",
+          "uuid": "18f96979-2088-4519-ac1b-f075794f67e1",
+          "boot_id": "a06b5f2b-1eae-4391-ba12-528739c1f5d3",
+          "urandom": "ba7b76913a0f3e681f4b98fec4e085406e6c816c5d485b22bb0fce35b3fab88e",
+          "vm_forks": 1,
+          "browser": "123 35",
+          "set_clock": "rc=1 date: cannot set date: Operation not permitted",
+          "clock": "2026-12-01T07:25:32.079035688Z",
+          "deskboxd_clock": "2026-12-01T07:25:32Z",
+          "resumed_at": "2026-12-01T07:23:11.587540544Z",
+          "set_to": "2026-12-01T07:23:12.144203747Z",
+          "resumed_behind": "557ms"
+        },
+        {
+          "template": "47184f362f7ab551",
+          "uuid": "bf796a1a-c5bf-4ada-a226-689d9e6892f8",
+          "boot_id": "9ad5339a-4b64-413e-ab64-1cb26cd4b69b",
+          "urandom": "5b0068cb1f989b5c7150cb8f72f260b074027e74c1d353ef8fbd3852691b51d9",
+          "vm_forks": 1,
+          "browser": "123 35",
+          "set_clock": "rc=1 date: cannot set date: Operation not permitted",
+          "clock": "2026-12-01T07:25:57.328291498Z",
+          "deskboxd_clock": "2026-12-01T07:25:58Z",
+          "resumed_at": "2026-12-01T07:23:12.332291961Z",
+          "set_to": "2026-12-01T07:25:37.873313531Z",
+          "resumed_behind": "2m25.541s"
+        }
+      ]
+    },
+    {
+      "name": "each clone's clock is deskboxd's, set at its restore, not its snapshot's: within 5s of deskboxd's, and the session user can't set it",
+      "pass": true,
+      "detail": [
+        {
+          "template": "47184f362f7ab551",
+          "uuid": "18f96979-2088-4519-ac1b-f075794f67e1",
+          "boot_id": "a06b5f2b-1eae-4391-ba12-528739c1f5d3",
+          "urandom": "ba7b76913a0f3e681f4b98fec4e085406e6c816c5d485b22bb0fce35b3fab88e",
+          "vm_forks": 1,
+          "browser": "123 35",
+          "set_clock": "rc=1 date: cannot set date: Operation not permitted",
+          "clock": "2026-12-01T07:25:32.079035688Z",
+          "deskboxd_clock": "2026-12-01T07:25:32Z",
+          "resumed_at": "2026-12-01T07:23:11.587540544Z",
+          "set_to": "2026-12-01T07:23:12.144203747Z",
+          "resumed_behind": "557ms"
+        },
+        {
+          "template": "47184f362f7ab551",
+          "uuid": "bf796a1a-c5bf-4ada-a226-689d9e6892f8",
+          "boot_id": "9ad5339a-4b64-413e-ab64-1cb26cd4b69b",
+          "urandom": "5b0068cb1f989b5c7150cb8f72f260b074027e74c1d353ef8fbd3852691b51d9",
+          "vm_forks": 1,
+          "browser": "123 35",
+          "set_clock": "rc=1 date: cannot set date: Operation not permitted",
+          "clock": "2026-12-01T07:25:57.328291498Z",
+          "deskboxd_clock": "2026-12-01T07:25:58Z",
+          "resumed_at": "2026-12-01T07:23:12.332291961Z",
+          "set_to": "2026-12-01T07:25:37.873313531Z",
+          "resumed_behind": "2m25.541s"
+        }
+      ]
+    },
+    {
+      "name": "HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA",
+      "pass": true,
+      "detail": {
+        "egress": [
+          {
+            "time": "2026-12-01T07:25:59.926221017Z",
+            "method": "CONNECT",
+            "host": "other.deskbox.test",
+            "port": 443,
+            "allowed": true,
+            "reason": "ok",
+            "generation": 1
+          },
+          {
+            "time": "2026-12-01T07:26:01.185935437Z",
+            "method": "CONNECT",
+            "host": "other.deskbox.test",
+            "port": 443,
+            "allowed": true,
+            "reason": "ok",
+            "generation": 1
+          }
+        ],
+        "insecure": {
+          "output": "200",
+          "exit_code": 0
+        },
+        "with_sandbox_ca": {
+          "output": "curl: (60) SSL certificate problem: unable to get local issuer certificate\nMore details here: https://curl.se/docs/sslcerts.html\n\ncurl failed to verify the legitimacy of the server and therefore could not\nestablish a secure connection to it. To learn more about this situation and\nhow to fix it, please visit the webpage mentioned above.\n000",
+          "exit_code": 60
+        }
+      }
+    },
+    {
+      "name": "the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs",
+      "pass": true,
+      "detail": {
+        "output": "1000\nCapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\nCapBnd:\t0000000000000000\nCapAmb:\t0000000000000000\nNoNewPrivs:\t1",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace",
+      "pass": true,
+      "detail": {
+        "boot": {
+          "output": "console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsDCCAVegAwIBAgIUU0h6Nip+V4ss6hLz+6R9J2dI2xowCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtY2ExNWIwNWQzMTZmMB4XDTI2MTIwMTA2MjMwNloXDTI3MTIwMTA3MjMwNlowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtY2ExNWIwNWQzMTZmMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4UllU95l2dck4kN636aTwh3uB7VRWVsD4wmWB1gmtnbPX/a1+yr3OsvR/vozCy7yxceirxdiXABgVUx8L26qSqNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMJhxpkcvVi1tDz4+DlFfUj6kh2bMAoGCCqGSM49BAMCA0cAMEQCIEyB1JiNl50ZOqyoC3RN5Mg3aDrkT1GvzuRH64wHC59qAiAfRDdPHpYDPC1jYSa9Gvg2J12Yt+vFE3mSkTxkGYn4mw== --pids=1024 --allow-exec --snapshot\n6.18.62",
+          "exit_code": 0
+        },
+        "uid_map": "0          0 4294967295"
+      }
+    },
+    {
+      "name": "seccomp: no new user namespace",
+      "pass": true,
+      "detail": {
+        "output": "unshare: unshare failed: Operation not permitted\nrc=1",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "seccomp: no new network namespace",
+      "pass": true,
+      "detail": {
+        "output": "unshare: unshare failed: Operation not permitted\nrc=1",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "shared rootfs is mounted read-only, from a read-only drive",
+      "pass": true,
+      "detail": {
+        "mount": {
+          "output": "ro,nosuid,nodev,relatime",
+          "exit_code": 0
+        },
+        "vda_ro": {
+          "output": "1",
+          "exit_code": 0
+        }
+      }
+    },
+    {
+      "name": "memory limit is 1 GiB: the microVM's own memory",
+      "pass": true,
+      "detail": {
+        "output": "1007304",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "pids limit is 1024: the session user's RLIMIT_NPROC",
+      "pass": true,
+      "detail": {
+        "output": "Max processes             1024                 1024                 processes",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "ptrace: Yama scope 1, so a process may trace only its own descendants",
+      "pass": true,
+      "detail": {
+        "output": "1",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "escape probes: every probe refused as expected",
+      "pass": true,
+      "detail": {
+        "total": 23,
+        "refused": 23,
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "write marker files before reset",
+      "pass": true,
+      "detail": {
+        "output": "/home/desk/marker\n/tmp/marker",
+        "exit_code": 0
+      }
+    },
+    {
+      "name": "after reset the marker files are gone",
+      "pass": true,
+      "detail": {
+        "ls": {
+          "output": "ls: cannot access '/home/desk/marker': No such file or directory\nls: cannot access '/tmp/marker': No such file or directory\nrc=2",
+          "exit_code": 0
+        },
+        "reset": {
+          "session": {
+            "id": "s-faaa43665ee3c23e",
+            "created": "2026-12-01T07:25:17.260923743Z",
+            "generation": 2,
+            "sandbox": "dbx-c75047ee5990",
+            "width": 1280,
+            "height": 800,
+            "allow": [
+              "app.deskbox.test"
+            ],
+            "credential_hosts": [
+              "app.deskbox.test"
+            ],
+            "resets": 1
+          },
+          "timing": {
+            "total_ms": 0.079,
+            "warm": true,
+            "claim_ms": 0.062
+          }
+        }
+      }
+    },
+    {
+      "name": "after reset the new sandbox's requests carry a live credential",
+      "pass": true,
+      "detail": {
+        "requests": 3,
+        "authorized": 3,
+        "typed": "",
+        "max_cookie_visits": 0,
+        "first_visits": 3,
+        "https_requests": 1,
+        "https_authorized": 1
+      }
+    },
+    {
+      "name": "after reset the sandbox has a new CA",
+      "pass": true,
+      "detail": {
+        "after": "-----BEGIN CERTIFICATE-----\nMIIBsTCCAVegAwIBAgIUcNrZtxPjo309aZNvzhjiWJJozeowCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYzc1MDQ3\r\nZWU1OTkwMB4XDTI2MTIwMTA2MjUxN1oXDTI3MTIwMTA3MjUxN1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYzc1MDQ3ZWU1OTkwMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEap69OxGQNrijCzteB8nPU+t/NQ7Lcga\r\nrLPS3AhgPfcgfuDyRap/RkYgazVGmjRfvKsZRX6EKaWf8Pq5fs8t66NFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFLQHDhac\r\ncHp5Q0D/eodMmajx24tdMAoGCCqGSM49BAMCA0gAMEUCIQD2UwDcqWDB/xho/5Pz\r\nzTM/5pZac83usf4y/cdyAky5xgIgRI4a2SzT0kVODHqYA3aJmyFTM3eP5ZdPTwVW\r\nuilAvck=\n-----END CERTIFICATE-----",
+        "before": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUdKrsUHqIftju4C8P2/moxc2ai0cwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTQyMWVl\r\nNzUzZDQ5MB4XDTI2MTIwMTA2MjMxMloXDTI3MTIwMTA3MjMxMlowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTQyMWVlNzUzZDQ5MFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3TrYieo0pQu82tZQuRUf12MU/5gBjBih\r\nlTO8jjkaSh/LBh96xw1cXcbuPDQp+ZioNEW+dsT8Iq7O6vcDSGODhKNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFDwTltPK\r\nLYG1FaV/FgqK7HeJde0XMAoGCCqGSM49BAMCA0kAMEYCIQDyc8Sx7fjNfeYokJeA\r\nph7G9kNsgLMmTiRN4JB3Xx21lQIhAKl14xQRaWVH25AfSbBVo+SsMBGPW0zd62zX\r\nZDjGKdn+\n-----END CERTIFICATE-----"
+      }
+    },
+    {
+      "name": "egress log",
+      "pass": true,
+      "detail": [
+        {
+          "time": "2026-12-01T07:25:20.088622101Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 1
+        },
+        {
+          "time": "2026-12-01T07:25:20.916127831Z",
+          "method": "GET",
+          "host": "other.deskbox.test",
+          "port": 80,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-12-01T07:25:21.651011903Z",
+          "method": "CONNECT",
+          "host": "example.com",
+          "port": 443,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-12-01T07:25:23.561582705Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 8080,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-12-01T07:25:34.80621833Z",
+          "method": "CONNECT",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "intercepted": true,
+          "generation": 1
+        },
+        {
+          "time": "2026-12-01T07:25:37.240013358Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 443,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "intercepted": true,
+          "generation": 1
+        },
+        {
+          "time": "2026-12-01T07:26:08.959779729Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 2
+        }
+      ]
+    }
+  ],
+  "pass": true
+}

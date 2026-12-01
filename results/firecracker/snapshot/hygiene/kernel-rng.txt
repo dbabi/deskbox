@@ -1,0 +1,20 @@
+What the guest kernel and Firecracker offer a clone's random number generator and clock, read in the deskbox VM: the
+kernel's config, whether its image has the vmgenid driver's log line and a uevent for a new generation ID (a driver
+that sends one has the string NEW_VMGENID), and Firecracker's VMGenID strings. before.txt has a clone's device tree,
+bound drivers and kernel log on main.
+$ limactl shell deskbox -- sh -c 'cd /var/lib/deskbox/images && grep -E "^CONFIG_(VMGENID|HW_RANDOM_ARM_SMCCC_TRNG|VDSO_GETRANDOM|PTP_1588_CLOCK_KVM|PTP_1588_CLOCK_VMCLOCK|RTC_HCTOSYS|SECURITY_DMESG_RESTRICT)=" vmlinux.config; echo "NEW_VMGENID in vmlinux: $(grep -c NEW_VMGENID vmlinux)"; strings vmlinux | grep -E "virtual machine fork|^microsoft,vmgenid\$"; sha256sum vmlinux; firecracker --version | head -1; strings /usr/local/bin/firecracker | grep -o -E "microsoft,vmgenid|building VMGenID device|notifying guest about new generation ID" | sort -u'   # 2026-12-01T05:05:11Z, on a622cbe; Mac load: { 10.61 12.86 17.46 }
+CONFIG_HW_RANDOM_ARM_SMCCC_TRNG=y
+CONFIG_PTP_1588_CLOCK_KVM=y
+CONFIG_PTP_1588_CLOCK_VMCLOCK=y
+CONFIG_RTC_HCTOSYS=y
+CONFIG_VMGENID=y
+CONFIG_VDSO_GETRANDOM=y
+NEW_VMGENID in vmlinux: 0
+microsoft,vmgenid
+5random: crng reseeded due to virtual machine fork
+5b864c49bdbfb25d42a8c30a5a71d0f9e7573aff66419daf09675128fd32f0c1  vmlinux
+Firecracker v1.18.0
+building VMGenID device
+microsoft,vmgenid
+notifying guest about new generation ID
+exit=0
