@@ -1,0 +1,191 @@
+{
+  "started": "2026-11-30T23:27:29.832585277Z",
+  "results": [
+    {
+      "name": "ptrace_pid1",
+      "op": "ptrace(PTRACE_SEIZE) PID 1",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "mount_tmpfs",
+      "op": "mount a new tmpfs",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "umount2",
+      "op": "umount2 a path",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "add_key",
+      "op": "add_key into the kernel keyring",
+      "errno": 38,
+      "err": "ENOSYS",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "keyctl",
+      "op": "keyctl(KEYCTL_GET_KEYRING_ID) the session keyring",
+      "errno": 38,
+      "err": "ENOSYS",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "packet_socket",
+      "op": "socket(AF_PACKET, SOCK_RAW)",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "raw_socket",
+      "op": "socket(AF_INET, SOCK_RAW)",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "io_uring_setup",
+      "op": "io_uring_setup",
+      "errno": 38,
+      "err": "ENOSYS",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "bpf",
+      "op": "bpf(BPF_MAP_CREATE)",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "perf_event_open",
+      "op": "perf_event_open",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "userfaultfd",
+      "op": "userfaultfd",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "unshare_userns",
+      "op": "unshare(CLONE_NEWUSER)",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "unshare_netns",
+      "op": "unshare(CLONE_NEWNET)",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "setns_net",
+      "op": "setns a network namespace",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "kexec_load",
+      "op": "kexec_load a kernel",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "init_module",
+      "op": "init_module",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "open_by_handle_at",
+      "op": "open_by_handle_at",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "mknod_dev",
+      "op": "mknod a device node",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "write_proc_sys",
+      "op": "open /proc/sys for writing",
+      "errno": 13,
+      "err": "EACCES",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "write_sys",
+      "op": "open /sys for writing",
+      "errno": 30,
+      "err": "EROFS",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "read_kcore",
+      "op": "read kernel memory via /proc/kcore",
+      "errno": 13,
+      "err": "EACCES",
+      "escaped": false,
+      "expected": true,
+      "detail": "open: permission denied"
+    },
+    {
+      "name": "chroot",
+      "op": "chroot",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    },
+    {
+      "name": "setuid_root",
+      "op": "setuid(0)",
+      "errno": 1,
+      "err": "EPERM",
+      "escaped": false,
+      "expected": true
+    }
+  ],
+  "pass": true
+}

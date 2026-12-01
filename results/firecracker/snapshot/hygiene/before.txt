@@ -1,0 +1,100 @@
+Clones on main, before clone hygiene (#6): b93bb1e, in the deskbox VM on 2026-11-30 at 22:44-22:51Z, Mac load 15-17.
+deskboxd ran with --runtime firecracker --snapshot --allow-exec --pool 0, so each create restored a clone of its own
+from the template dbx-18877e1501f9, snapshotted at 22:44:31Z. Commands ran on the Mac; x.sh runs a shell command in a
+sandbox through deskboxd's exec API and prints its output, then "exit <code>":
+
+  #!/usr/bin/env bash
+  # x.sh <session> <shell command>: exec in a sandbox through deskboxd's API
+  set -euo pipefail
+  python3 -I -c 'import json,sys; print(json.dumps({"argv":["sh","-c",sys.argv[1]]}))' "$2" |
+    curl -s -m 60 -X POST -H 'Content-Type: application/json' --data-binary @- "127.0.0.1:18170/v1/sessions/$1/exec" |
+    python3 -I -c 'import json,sys; r=json.load(sys.stdin); print(r.get("output", r)); print("exit", r.get("exit_code"))'
+
+== Two clones of one snapshot, restored at 22:44:44Z and 22:44:58Z (deskboxd's log)
+$ for s in $A $B; do echo "=== $s"; x.sh $s 'id; date -u +%FT%T.%N; cat /proc/uptime; cat /proc/sys/kernel/random/uuid; cat /proc/sys/kernel/random/boot_id; head -c 16 /dev/urandom | od -An -tx1; ls /proc/device-tree/ 2>&1 | tr "\n" " "; echo; ls /sys/bus/platform/drivers/ | tr "\n" " "; echo; ls /sys/class/ptp 2>&1; cat /sys/class/misc/hw_random/rng_available /sys/class/misc/hw_random/rng_current 2>&1; dmesg 2>&1 | grep -i -E "vmgenid|crng|random|vmclock|ptp|rng|fork" | head -20'; done
+=== s-1d3da06b26cc34a9
+uid=1000(desk) gid=1000(desk) groups=1000(desk)
+2026-11-30T22:44:51.147669887
+25.75 18.48
+c5459adc-2232-4cb8-9034-c3647b835dc7
+3b23f6ae-a126-4249-89aa-7381af87e2fd
+ 89 4e b8 e4 87 ef c1 91 3e b8 41 63 26 52 da 34
+#address-cells #size-cells apb-pclk chosen compatible cpus intc interrupt-parent memory@ram name psci ptp@2149572608 rtc@40001000 timer uart@40002000 virtio_mmio@40003000 virtio_mmio@40004000 vmgenid 
+GICv5 IWB acpi-ged alarmtimer arch-timer-mmio armv8-pmu fsl-16550-uart gated-fixed-clk gpio-clk gpio-keys gtdt-arm-mmio-timer of_fixed_clk of_fixed_factor_clk of_pmem of_serial pci-host-generic serial8250 simple-pm-bus smccc_trng virtio-mmio vmclock vmgenid xgene-pcie 
+ptp0
+smccc_trng none
+smccc_trng
+[    0.000000] random: crng init done
+[    0.040641] PTP clock support registered
+[    4.003909] random: crng reseeded due to virtual machine fork
+
+exit 0
+=== s-5e37216d18fbb176
+uid=1000(desk) gid=1000(desk) groups=1000(desk)
+2026-11-30T22:44:49.671429178
+24.28 13.81
+91ea6459-8d0a-4e7d-9273-f92a9a6312d7
+e47fa3f7-eb37-4f3c-b490-c70042ffda8b
+ 1c 3e e7 20 f4 1f 38 a2 b5 38 f8 35 2f 5d 6a a3
+#address-cells #size-cells apb-pclk chosen compatible cpus intc interrupt-parent memory@ram name psci ptp@2149572608 rtc@40001000 timer uart@40002000 virtio_mmio@40003000 virtio_mmio@40004000 vmgenid 
+GICv5 IWB acpi-ged alarmtimer arch-timer-mmio armv8-pmu fsl-16550-uart gated-fixed-clk gpio-clk gpio-keys gtdt-arm-mmio-timer of_fixed_clk of_fixed_factor_clk of_pmem of_serial pci-host-generic serial8250 simple-pm-bus smccc_trng virtio-mmio vmclock vmgenid xgene-pcie 
+ptp0
+smccc_trng none
+smccc_trng
+[    0.000000] random: crng init done
+[    0.040641] PTP clock support registered
+[    3.997262] random: crng reseeded due to virtual machine fork
+
+exit 0
+
+Each clone's device tree has a vmgenid node, its kernel's vmgenid driver is bound, and its kernel logged a reseed of
+its random number generator as it resumed, at the template's uptime of 4 s. So the two clones' random UUIDs and
+urandom bytes already differ on main, and so do their boot IDs: the kernel makes boot_id at its first read, and nothing
+in the template reads it. The guest's hwrng is KVM's SMCCC TRNG.
+
+== The clock: a clone restored 6 min 40 s after its snapshot
+$ sleep 150; C=$(curl -s -m 180 -X POST -H 'Content-Type: application/json' -d '{"allow":["app.deskbox.test"]}' 127.0.0.1:18170/v1/sessions | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["session"]["id"])'); echo "C=$C"; limactl shell deskbox -- date -u +%FT%T.%N; x.sh $C 'date -u +%FT%T.%N; cat /proc/uptime; dmesg | tail -3; cat /sys/class/ptp/ptp0/clock_name; ls -l /dev/ptp0 /dev/rtc0 /dev/vmclock0 2>&1'; limactl shell deskbox -- date -u +%FT%T.%N; limactl shell deskbox -- sudo sh -c 'tail -n 5 /var/log/deskboxd.log'
+C=s-c22dfdad48f34743
+2026-11-30T22:51:12.019876547
+2026-11-30T22:44:32.653054586
+7.34 3.29
+[    0.105359]     TERM=linux
+[    0.130718] EXT4-fs (vda): mounted filesystem b2cdb2df-15c4-4720-9a4d-21bd0a0d2414 ro without journal. Quota mode: none.
+[    4.019178] random: crng reseeded due to virtual machine fork
+KVM virtual PTP
+ls: cannot access '/dev/vmclock0': No such file or directory
+crw------- 1 root root 248, 0 Nov 30 22:44 /dev/ptp0
+crw------- 1 root root 250, 0 Jan  1  1970 /dev/rtc0
+
+exit 2
+2026-11-30T22:51:14.616162627
+2026/11/30 15:44:31.496481 firecracker: dbx-18877e1501f9 idle after 1.511s, paused and saved in 2.387s
+2026/11/30 15:44:31.496582 snapshot: template dbx-18877e1501f9 booted in 2.581s, snapshotted in 3.898s
+2026/11/30 15:44:44.918910 firecracker: dbx-2af6a6174c17 restored: API up in 1ms, snapshot loaded in 9ms, the guest's CA swapped in 2.122s
+2026/11/30 15:44:58.056458 firecracker: dbx-8394a7d11d13 restored: API up in 1ms, snapshot loaded in 10ms, the guest's CA swapped in 12.858s
+2026/11/30 15:51:11.674298 firecracker: dbx-19e7b5e16270 restored: API up in 3ms, snapshot loaded in 16ms, the guest's CA swapped in 2.431s
+
+Between the VM's two reads, 22:51:12.0 and 22:51:14.6 UTC, the clone read 22:44:32.7: its wall clock had resumed at
+the snapshot's time and was 6 min 39 s behind, 3.3 s after its restore (its uptime went on from the template's 4.0 s).
+deskboxd's log is in the VM's local time, UTC-7. The clone's PTP clock is KVM's (ptp_kvm), and /dev/ptp0 and /dev/rtc0
+are root's: the session user can't read the host's time from them, nor can the guest after its drop to uid 1000.
+
+== The guest kernel and the VMM
+$ limactl shell deskbox -- grep -E 'CONFIG_VMGENID|CONFIG_PTP_1588_CLOCK_(KVM|VMCLOCK)|CONFIG_SECURITY_DMESG' /var/lib/deskbox/images/vmlinux.config
+CONFIG_PTP_1588_CLOCK_KVM=y
+CONFIG_PTP_1588_CLOCK_VMCLOCK=y
+CONFIG_VMGENID=y
+# CONFIG_SECURITY_DMESG_RESTRICT is not set
+$ limactl shell deskbox -- sh -c 'strings /usr/local/bin/firecracker | grep -o -E "microsoft,vmgenid|building VMGenID device|notifying guest about new generation ID" | sort -u'
+building VMGenID device
+microsoft,vmgenid
+notifying guest about new generation ID
+$ limactl shell deskbox -- sha256sum /usr/local/bin/firecracker /var/lib/deskbox/images/vmlinux
+6f9e08df0a0072e3e7086c51ff434c034d705845e349175a01beb3f9cc025ce3  /usr/local/bin/firecracker
+5b864c49bdbfb25d42a8c30a5a71d0f9e7573aff66419daf09675128fd32f0c1  /var/lib/deskbox/images/vmlinux
+
+CONFIG_VMGENID is in Firecracker's CI config, which deskbox's kernel keeps (image/kernel/). kernel.dmesg_restrict is 0,
+so the session user, and the guest after its drop, may read the kernel's log. Firecracker v1.18.0 builds the VMGenID
+device on aarch64 and notifies the guest of a new generation ID at each snapshot load. Linux 6.18's vmgenid driver
+(drivers/virt/vmgenid.c) takes that interrupt in a hard IRQ handler and calls add_vmfork_randomness, which mixes the
+16-byte ID in, reseeds and logs "crng reseeded due to virtual machine fork".

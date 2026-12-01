@@ -1,0 +1,138 @@
+Linux-only tests of #6's code, run in the deskbox VM: each package's tests as the Lima user, and the privilege drop's
+test, which needs root, as root, with its two children's own reports. Built on the Mac with GOOS=linux GOARCH=arm64
+CGO_ENABLED=0 go test -c. The vsock loopback tests skip: the VM's kernel has no vsock_loopback
+(results/firecracker/review-tests.txt). TestDropPrivileges skips as the Lima user and runs as root.
+$ for p in cmd/deskbox-guest internal/vsock internal/firecracker internal/session internal/seccomp; do GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c -o bin/linux/deskbox-$(basename $p | sed s/deskbox-//).test ./$p || exit 1; done   # 2026-11-30T23:21:55Z, on ff646a6; Mac load: { 24.86 41.27 37.81 }
+exit=0
+$ limactl shell deskbox -- sh -c 'cd /tmp && /deskbox/bin/linux/deskbox-guest.test -test.count=1 -test.v; echo test-exit=$?' | grep -E '^(--- |PASS|FAIL|ok|panic|test-exit)|no local'   # 2026-11-30T23:21:59Z, on ff646a6; Mac load: { 24.86 41.27 37.81 }
+2026/11/30 16:21:59 devtools: attached to the tab in 1.014ms
+2026/11/30 16:21:59 navigate: devtools in 171µs
+2026/11/30 16:21:59 devtools: cdp: Target.getTargets: no answer: context deadline exceeded; navigate types urls
+2026/11/30 16:22:01 restore: nss: boom
+2026/11/30 16:22:01 restore: json: cannot unmarshal string into Go value of type proto.Restore
+2026/11/30 16:22:01 restore: proto: message too big: 65537 > 65536
+2026/11/30 16:22:01 restore: use of closed network connection
+2026/11/30 16:22:02 restore: clock set -30m50.252s ahead, the host's seed added and the kernel's reseed seen in 2µs; the sandbox's CA in the NSS store in 334µs
+2026/11/30 16:22:02 devtools: attached to the tab in 147µs
+2026/11/30 16:22:02 ctl: <nil>; waiting for a restore
+2026/11/30 16:22:02 devtools: attached again after the restore in 21µs
+2026/11/30 16:22:02 ctl: read unix @->/tmp/TestServeAfterRestore3619082868/001/ctl.sock: use of closed network connection; waiting for a restore
+2026/11/30 16:22:02 devtools: attached again after the restore in 14µs
+2026/11/30 16:22:02 ctl: <nil>; waiting for a restore
+--- PASS: TestBrowserArgs (0.00s)
+--- PASS: TestDesktop (0.10s)
+--- PASS: TestRunBesideReaper (0.01s)
+--- PASS: TestMountFlags (0.00s)
+--- PASS: TestCheckDropped (0.00s)
+--- SKIP: TestDropPrivileges (0.00s)
+--- PASS: TestRunExec (1.01s)
+--- PASS: TestPipeHostShutsDownFirst (1.28s)
+    microvm_test.go:298: no local vsock transport: vsock: bind 1:52393: cannot assign requested address
+--- SKIP: TestServeExecHostOnly (0.00s)
+--- PASS: TestPipeWithoutHalfClose (0.00s)
+--- PASS: TestRestore (0.00s)
+--- PASS: TestServeRestoreHostOnly (0.00s)
+--- PASS: TestReseeded (0.43s)
+--- PASS: TestApplyRestore (0.41s)
+--- PASS: TestRecord (0.00s)
+--- PASS: TestServeAfterRestore (0.00s)
+PASS
+test-exit=0
+exit=0
+$ limactl shell deskbox -- sh -c 'cd /tmp && /deskbox/bin/linux/deskbox-vsock.test -test.count=1 -test.v; echo test-exit=$?' | grep -E '^(--- |PASS|FAIL|ok|panic|test-exit)|no local'   # 2026-11-30T23:22:02Z, on ff646a6; Mac load: { 25.75 41.19 37.80 }
+    vsock_linux_test.go:27: no local vsock transport: vsock: bind 1:52391: cannot assign requested address
+--- SKIP: TestLoopback (0.00s)
+    vsock_linux_test.go:72: no local vsock transport: vsock: bind 1:52392: cannot assign requested address
+--- SKIP: TestAcceptAfterClose (0.00s)
+PASS
+test-exit=0
+exit=0
+$ limactl shell deskbox -- sh -c 'cd /tmp && /deskbox/bin/linux/deskbox-firecracker.test -test.count=1 -test.v; echo test-exit=$?' | grep -E '^(--- |PASS|FAIL|ok|panic|test-exit)|no local'   # 2026-11-30T23:22:03Z, on ff646a6; Mac load: { 25.75 41.19 37.80 }
+--- PASS: TestReadBundle (0.01s)
+--- PASS: TestBootArgs (0.00s)
+--- PASS: TestVMConfig (0.00s)
+--- PASS: TestSetupCgroup (0.00s)
+--- PASS: TestKillCgroup (0.03s)
+--- PASS: TestUp (0.04s)
+--- PASS: TestExec (0.00s)
+--- PASS: TestExecOver (0.05s)
+--- PASS: TestNew (0.00s)
+--- PASS: TestInitrd (0.00s)
+--- PASS: TestKVMGroup (0.00s)
+--- PASS: TestSnapshot (0.01s)
+--- PASS: TestNewSnapshotDir (0.00s)
+--- PASS: TestLoadParams (0.00s)
+--- PASS: TestCAArg (0.00s)
+--- PASS: TestRestoreOver (0.00s)
+--- PASS: TestQuiesce (0.86s)
+--- PASS: TestCallRefused (0.00s)
+--- PASS: TestVMM (0.00s)
+--- PASS: TestRestore (0.41s)
+PASS
+test-exit=0
+exit=0
+$ limactl shell deskbox -- sh -c 'cd /tmp && /deskbox/bin/linux/deskbox-session.test -test.count=1 -test.v; echo test-exit=$?' | grep -E '^(--- |PASS|FAIL|ok|panic|test-exit)|no local'   # 2026-11-30T23:22:04Z, on ff646a6; Mac load: { 25.53 40.88 37.71 }
+--- PASS: TestRemoveCgroupWaitsForEmpty (0.06s)
+--- PASS: TestSetCPUWeight (0.00s)
+--- PASS: TestRemoveCgroupKillsAndTimesOut (0.06s)
+--- PASS: TestHTTPSCredential (0.03s)
+--- PASS: TestBootFailureShowsGuestLog (0.11s)
+--- PASS: TestOCIStart (0.00s)
+--- PASS: TestOCIStartFailCleansUp (0.01s)
+--- PASS: TestOCIKillGone (0.00s)
+--- PASS: TestOCIExec (0.00s)
+--- PASS: TestColdCreateActDelete (0.00s)
+--- PASS: TestWarmPoolAndReset (0.01s)
+--- PASS: TestRefillWaitsBehindClaims (0.63s)
+--- PASS: TestSteadyClaimsDoNotStarveRefill (0.33s)
+--- PASS: TestCloseDuringRefillDelay (0.01s)
+--- PASS: TestPoolCPUWeight (0.02s)
+--- PASS: TestClaimDropsSandboxItCannotRaise (0.02s)
+--- PASS: TestPoolWeightNeedsCgroupRoot (0.01s)
+--- PASS: TestPolicyAndCredentials (0.02s)
+--- PASS: TestEventCaps (0.02s)
+--- PASS: TestEventSizeCap (0.07s)
+--- PASS: TestSocketNames (0.01s)
+--- PASS: TestEventsAcrossReset (0.03s)
+--- PASS: TestEgressCaps (0.02s)
+--- PASS: TestBadSpecs (0.00s)
+--- PASS: TestLimitAndBootFailure (0.17s)
+--- PASS: TestCgroupRemoved (0.03s)
+--- PASS: TestDeadSandbox (0.04s)
+--- PASS: TestCPUCap (0.00s)
+--- PASS: TestSnapshotTemplate (0.03s)
+--- PASS: TestSnapshotColdClaim (0.01s)
+--- PASS: TestSnapshotRetake (0.43s)
+--- PASS: TestSnapshotRetakeNoWait (2.33s)
+--- PASS: TestSnapshotFailure (2.02s)
+--- PASS: TestSnapshotClose (0.01s)
+--- PASS: TestSnapshotNeedsSnapshotter (0.00s)
+--- PASS: TestGuestMarks (0.00s)
+--- PASS: TestTraceColdCreate (0.00s)
+--- PASS: TestTraceWarmAndReset (0.03s)
+--- PASS: TestTraceResetNavigateFails (0.02s)
+--- PASS: TestTraceFirstPage (0.00s)
+--- PASS: TestTraceKeepsLast (0.00s)
+PASS
+test-exit=0
+exit=0
+$ limactl shell deskbox -- sh -c 'cd /tmp && /deskbox/bin/linux/deskbox-seccomp.test -test.count=1 -test.v; echo test-exit=$?' | grep -E '^(--- |PASS|FAIL|ok|panic|test-exit)|no local'   # 2026-11-30T23:22:12Z, on ff646a6; Mac load: { 25.57 40.64 37.64 }
+--- PASS: TestGuestFilter (0.26s)
+--- PASS: TestGuestDenied (0.00s)
+--- PASS: TestProfile (0.00s)
+--- PASS: TestApplies (0.00s)
+PASS
+test-exit=0
+exit=0
+$ limactl shell deskbox -- sudo sh -c 'cd /tmp && /deskbox/bin/linux/deskbox-guest.test -test.count=1 -test.v -test.run ^TestDropPrivileges$'   # 2026-11-30T23:22:13Z, on ff646a6; Mac load: { 25.57 40.64 37.64 }
+=== RUN   TestDropPrivileges
+--- PASS: TestDropPrivileges (0.68s)
+PASS
+exit=0
+$ limactl shell deskbox -- sudo sh -c 'cd /tmp && DESKBOX_GUEST_DROP_CHILD=none /deskbox/bin/linux/deskbox-guest.test -test.run=^$'   # 2026-11-30T23:22:15Z, on ff646a6; Mac load: { 29.53 41.21 37.86 }
+threads=6 settime=1 child_settime=1 <nil>
+exit=0
+$ limactl shell deskbox -- sudo sh -c 'cd /tmp && DESKBOX_GUEST_DROP_CHILD=clock /deskbox/bin/linux/deskbox-guest.test -test.run=^$'   # 2026-11-30T23:22:16Z, on ff646a6; Mac load: { 29.53 41.21 37.86 }
+threads=6 settime=0 child_settime=1 <nil>
+threads=7 settime=1 child_settime=1 <nil>
+exit=0
