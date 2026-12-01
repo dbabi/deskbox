@@ -513,9 +513,11 @@ func applyRestore(home string, raw json.RawMessage, m proto.Restore, forks int, 
 	if err := setClock(m.Time); err != nil {
 		return fmt.Errorf("clock: %w", err)
 	}
+	tc := time.Now()
 	if err := addSeed(m.Seed); err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
+	ts := time.Now()
 	if err := reseeded(forks); err != nil {
 		return err
 	}
@@ -530,9 +532,10 @@ func applyRestore(home string, raw json.RawMessage, m proto.Restore, forks int, 
 	if err := os.WriteFile(filepath.Join(home, restoreRecord), rec, 0o600); err != nil {
 		return err
 	}
-	log.Printf("restore: clock set %v ahead, the host's seed added and the kernel's reseed seen in %v; the sandbox's CA in "+
-		"the NSS store in %v", m.Time.Sub(t0).Round(time.Millisecond), t1.Sub(t0).Round(time.Microsecond),
-		time.Since(t1).Round(time.Microsecond))
+	us := func(a, b time.Time) time.Duration { return b.Sub(a).Round(time.Microsecond) }
+	log.Printf("restore: clock set %v ahead in %v, the host's seed added in %v, the kernel's reseed seen in %v; the "+
+		"sandbox's CA in the NSS store in %v", m.Time.Sub(t0).Round(time.Millisecond), us(t0, tc), us(tc, ts), us(ts, t1),
+		us(t1, time.Now()))
 	dropCtl()
 	select {
 	case restored <- struct{}{}:

@@ -48,18 +48,20 @@ How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test th
   its vsock port 1026.
 - With `deskboxd --snapshot` (Firecracker only, off by default) every microVM is a clone of one snapshot of a template
   that no session used. Each clone gets its own uid, cgroup, sockets, credential and CA, which its guest swaps into
-  chromium's store after the restore. Its kernel reseeds its random number generator as it resumes, with the new VM
+  chromium's store after the restore. Its kernel reseeds its random number generator as it resumes, at the new VM
   generation ID Firecracker gives each restore (VMGenID), and the guest refuses the restore unless the kernel's log
-  shows that reseed. The guest also adds 32 bytes from deskboxd to the kernel's pool, and sets its wall clock to
-  deskboxd's: for that one call a guest that may be snapshotted keeps CAP_SYS_TIME, in PID 1's permitted and effective
-  sets only, so no child can have it, and gives it up as it sets the clock, before the clone says hello. The rest of
-  the template's state is every clone's: what its processes made before the snapshot, chromium's among them, such as
-  their memory layouts, stack canaries, the random state they keep of their own and the identifiers in chromium's
-  profile; and the kernel's monotonic clock and uptime, which go on from the snapshot's. deskboxd retakes the snapshot
-  every 15 minutes and restores no clone from one 30 minutes old, which bounds how long the clones of one snapshot
-  share them. The snapshot's files hold the template's whole memory: they are on the VM's disk, root's and readable by
-  the kvm group the VMMs run with, and deleted when deskboxd stops (or, after a deskboxd that was killed, when the
-  next one starts). Each clone's VMM keeps an API socket, in its sandbox's 0700 sock dir.
+  shows that reseed: what any process draws from the kernel after the restore is the clone's own, and so are the
+  memory layouts and stack canaries of the processes it starts. The guest also adds 32 bytes from deskboxd to the
+  kernel's pool, and sets its wall clock to deskboxd's: for that one call a guest that may be snapshotted keeps
+  CAP_SYS_TIME, in PID 1's permitted and effective sets only, so no child can have it, and gives it up as it sets the
+  clock, before the clone says hello. The rest of the template's state is every clone's: what its processes made
+  before the snapshot, chromium's among them, such as their memory layouts, stack canaries, the random state they keep
+  of their own and the identifiers in chromium's profile; and the kernel's monotonic clock and uptime, which go on
+  from the snapshot's. deskboxd retakes the snapshot every 15 minutes and restores no clone from one 30 minutes old,
+  so only clones restored within 30 minutes of one another share a template's state. The snapshot's files hold the
+  template's whole memory: they are on the VM's disk, root's and readable by the kvm group the VMMs run with, and
+  deleted when deskboxd stops (or, after a deskboxd that was killed, when the next one starts). Each clone's VMM keeps
+  an API socket, in its sandbox's 0700 sock dir.
 - runc and crun share the VM's kernel with the sandbox; gVisor is the stronger boundary. Chromium runs with
   `--no-sandbox` because the sandbox's seccomp filter denies the user namespaces chromium's own sandbox needs.
 - The guest is untrusted, and deskboxd parses its messages; size caps and strict framing limit that surface. Go fuzz
