@@ -22,14 +22,16 @@ A sandbox should not be able to:
 - run anything as host root, or reach another sandbox's sockets
 
 How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test these claims are `deskbox verify` and
-`hack/host-uids.sh`, with results in [results/](results/README.md).
+`hack/host-uids.sh`, with results in [results/](results/README.md). Nothing tests the last claim, another sandbox's
+sockets, from inside a sandbox yet (#48).
 
 ## Known limits
 
 - The TCP API on 127.0.0.1:18170 has no authentication: anyone who can reach it can drive every sandbox.
   `deskboxd --socket` serves the API on a Unix socket that admits only the uids and the group given with
   `--allow-uid` and `--allow-gid`, as the kernel reports them (SO_PEERCRED, SO_PEERGROUPS); `--listen=` turns the TCP
-  API off. Every allowed caller can drive every session.
+  API off. Every allowed caller can drive every session. deskboxd doesn't check the Host or Origin header on the TCP
+  API yet, so a web page in a browser on the same machine may be able to call it. That is not tested (#52).
 - For credential hosts the proxy terminates the sandbox's TLS. Each sandbox's browser trusts a CA of that sandbox's
   own for every name, so deskboxd's proxy can read and change that sandbox's HTTPS to its credential hosts. The CA's
   key lives only in deskboxd's memory and goes away with the sandbox. TLS to any other host is an opaque tunnel.
@@ -63,7 +65,14 @@ How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test th
   readable by the kvm group the VMMs run with, and deleted when deskboxd stops (or, after a deskboxd that was killed,
   when the next one starts). Each clone's VMM keeps an API socket, in its sandbox's 0700 sock dir.
 - runc and crun share the VM's kernel with the sandbox; gVisor is the stronger boundary. Chromium runs with
-  `--no-sandbox` because the sandbox's seccomp filter denies the user namespaces chromium's own sandbox needs.
+  `--no-sandbox` because the sandbox's seccomp filter denies the user namespaces chromium's own sandbox needs. At
+  Yama ptrace scope 0, a process in a runc or crun sandbox seized its PID 1
+  ([results/ptrace-scope.txt](results/ptrace-scope.txt)). `vm/provision.sh` sets scope 1, but deskboxd doesn't check
+  it yet (#53).
+- `vm/provision.sh` downloads gVisor's latest release and checks it only against a hash from the same server (#39).
+- The dev VM mounts your clone of the repo writable at `/deskbox`. Code that escapes a sandbox to the VM's root could
+  change files there that your Mac runs later, such as `hack/e2e.sh`. In milestone 8 the installed Mac VM has no host
+  mount, and the dev VM mounts the clone read-only.
 - The guest is untrusted, and deskboxd parses its messages; size caps and strict framing limit that surface. Go fuzz
   targets cover that framing, the allow rules and the proxy's request and response handling, but each runs only
   30 seconds per pull request and once a week (`.github/workflows/fuzz.yml`).

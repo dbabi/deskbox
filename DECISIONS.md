@@ -357,7 +357,7 @@ screenshot holds the sandbox's one action slot for tens of ms. It writes `record
 channel is unchanged: no ffmpeg in the rootfs, and no new message type on a boundary deskboxd treats as untrusted. The
 price: a screenshot waits behind any action in flight, so the rate holds only between actions. Stats report the achieved
 rate and the longest gap, and the demo fails when a gap passes 4 intervals. If that is not good enough, the alternative
-is capture in the guest, independent of actions (open, the owner's call).
+is capture in the guest, independent of actions (out of scope for v1: decision 30).
 
 The GIF comes from `image/gif`. Frames are halved and mapped onto a fixed palette (a 6x6x6 cube plus a 40-step gray
 ramp), so mapping is arithmetic and UI grays stay smooth. After the first, each frame holds only the rectangle that
@@ -890,3 +890,110 @@ restore code, at 9-25, where noted:
 - The booted microVMs' regression on the integrated code passes demo 17/17, verify 27/27 and the 23 probes, every
   create and reset over DevTools; a warm reset reached the page request in 437 ms p50 and a cold create in 3.81 s, at
   a load of 19-26 (`regression/`; the build agent's run had 300 ms and 2.93 s at 9-13).
+
+## 30. v1: milestones with gates, designed in `docs/design/`
+
+The design for v1 is `docs/design/ARCHITECTURE.md`, and the order of work is `docs/design/PLAN.md` (#35). v1 is a
+signed release that other people install on a Mac or a Linux host and drive from their own code. The work is 11
+milestones on GitHub. Milestones 1-5 are done. From milestone 6 on, each milestone's gate must pass before the next one
+starts. A gate lists pass conditions that a test or a run can check, and where the evidence goes. PLAN.md holds each
+gate, and the milestone's description on GitHub is the same text. Milestones have no due dates. ARCHITECTURE.md §14
+lists what v1 leaves out, each with its reason. That closes decision 22's open point: capture in the guest,
+independent of actions, is out of scope for v1.
+
+Why:
+
+- **Gates, not dates.** Milestones 1-5 were built in parallel, before any gate was written. A gate written first says
+  what done means, and a run checks it. The owner's steps, the x86 PC, the nights of fuzzing, the outside review and
+  the testers set the calendar. Dates set before those are known would only slip.
+- **One home for each kind of fact.** PLAN.md holds the gates and what needs the owner. ARCHITECTURE.md holds each
+  decision's reason and evidence. This file still logs each decision as it is made.
+
+To change it: change a gate in PLAN.md and its milestone's description together. Set due dates once the PC is ready.
+
+## 31. v1 platforms: Linux on amd64 and arm64, and Apple silicon Macs through Lima
+
+v1 supports Linux hosts on amd64 and arm64 with Debian 13 or Ubuntu 26.04, and Apple silicon Macs with an M3 or later
+on macOS 15 or later, through a Lima VM (ARCHITECTURE.md §10.2). An M1 or M2 Mac is not claimed unless a tester passes
+the quickstart on one. v1 leaves out Windows, Intel Macs, SELinux distributions and arm64 bare metal. CI runs on
+GitHub's `ubuntu-26.04` and `ubuntu-26.04-arm` runners. The owner's x86 PC with KVM runs the bare-metal gate
+(milestone 7). It is never a self-hosted runner for this public repo.
+
+Why:
+
+- **Only what a machine tests.** A platform is claimed when a machine runs its quickstart and its checks. No such
+  machine exists for the platforms left out.
+- **M3 or later.** Firecracker on a Mac needs nested virtualization in the Lima VM (decision 1), and that needs an M3
+  or later on macOS 15 or later. An M1 or M2 runs the containers only.
+- **No self-hosted runner.** A fork's pull request could run code on the PC.
+
+To change it: give the platform a test machine and a quickstart run.
+
+## 32. The default runtime and `--snapshot`: two rules, written before the bare-metal run
+
+deskboxd defaults to runc until milestone 7's verdict. Then each platform's default is the first of firecracker, runsc
+and runc that passes the default-runtime rule in that platform's N=20 run (ARCHITECTURE.md §3.4): demo, verify, the
+probes and the attacks pass; warm reset to first page request p95 is under 1 s; and cold create to first page request
+p50 is under 3 s. `--snapshot` stays opt-in, and v1 claims it only if the snapshot rule passes on the x86 PC (§7.5).
+Otherwise the flag stays, marked experimental. Every runtime stays available by flag. `results/x86/verdict.txt`
+applies both rules (milestone 7).
+
+Why:
+
+- **runc is the weakest boundary.** runc and crun share the host's kernel with the sandbox (on a Mac, the Lima VM's).
+  A stranger who installs deskbox gets the default, so the default is the strongest runtime that is fast enough on
+  their platform.
+- **Rules before numbers.** Two Lima runs of booted microVMs disagree on both bars (§3.4), and nothing has run on bare
+  metal yet. A rule written before the run can't be bent to fit its result.
+
+To change it: the owner may change a rule until #16's run starts, not after. #63 copies both rules into this file
+before that run.
+
+## 33. A default install serves the API only on its Unix socket
+
+From milestone 8, a default install serves the API on `/run/deskbox/api.sock` to members of the `deskbox` group, and
+opens no TCP port (ARCHITECTURE.md §8.2). TCP is on only with `deskboxd --listen 127.0.0.1:<port>`, and stays
+loopback only. From milestone 6, the TCP API answers 403 to a foreign Host header, to any request with an Origin
+header and to a body without `Content-Type: application/json` (#52). Remote callers use `ssh -L` to the socket. Every
+member of the group can drive every session, and v1 says so.
+
+Why:
+
+- **The kernel names the caller.** On the socket, the kernel reports each caller's uid and groups (decision 18). The
+  TCP API has no authentication: anyone with a shell on the host can drive every sandbox, and a web page in a browser
+  on the same host may be able to call it (not tested yet; #52).
+- **No new authentication to build.** ssh already authenticates remote callers. A remote TCP API, mTLS and
+  per-session owners are out of scope for v1 (ARCHITECTURE.md §14).
+
+To change it: start deskboxd with `--listen`.
+
+## 34. Releases: one SemVer, signed with minisign on the owner's machine, on GitHub Releases
+
+One SemVer from the git tag covers the binaries, the image and the kernel. The first tags are v1.0.0-rc.1, then an rc
+from the release commit if the review's fixes change the code, then v1.0.0. Within v1 the `/v1` API only grows: CI
+fails on a removed path, field, enum value or error code (milestone 9). CI builds the release, attests its provenance
+and drafts it. The owner's machine rebuilds it, compares the bytes and signs with a minisign key that never leaves
+that machine. Only the public key is in the repo (ARCHITECTURE.md §10.4). Releases ship on GitHub Releases, through
+`go install` and through `pip install git+https://...`. None of these needs an account.
+
+Why:
+
+- **One version per report.** A bug report names one version, and the image and the kernel can't drift from the
+  binaries.
+- **The key stays off CI.** A compromised workflow could use a key held in CI. The rebuild checks CI's bytes against
+  the tagged commit's.
+- **No channel that needs an account.** An apt repository, a Homebrew tap, PyPI and the like each need an account,
+  which only the owner can open.
+
+To change it: sign in CI with a key held there, and accept that a compromised workflow could use it. Pushing tags,
+making the key and opening a channel are the owner's (PLAN.md, Needs you).
+
+## 35. Evidence: every number names its file, and new files carry their commit, date and load
+
+Every speed, density, safety or ease number in the docs names its file under `results/`, and matches it. Where no file
+exists, the docs say "not measured" or "designed, not built". From milestone 6 on, each new text file under
+`results/` keeps the command and its output, with the commit, the date and the machine's load in its header
+(ARCHITECTURE.md §2.6). Docs lint checks the paths and the links (#38).
+
+Why: timings here move with the Mac's load, which other workflows' VMs set (`results/e2e.txt`). A number without its
+commit and load can't be compared with another one.

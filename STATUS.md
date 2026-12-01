@@ -194,6 +194,9 @@ booted Firecracker passes demo 17/17, verify 27/27 and the 23 probes (`results/f
 
 ## Next
 
+The plan for v1 is `docs/design/PLAN.md`: milestones 6-11, each with a gate that must pass before the next one
+starts, and one issue per piece of work (`DECISIONS.md` 30). The list below is what each merged change left open.
+
 0. Navigate without the keyboard: done (#1, `DECISIONS.md` 25). In #1's run a warm reset reached the page request in
    17 ms on runc at p50 on deskboxd's clock, against 205 typed in #14's run. Left: gVisor, where it took 115 ms (456
    typed) and navigate 195, since the browser answers `Page.navigate` 69 ms after the stand-in has the request (114,
@@ -232,11 +235,12 @@ booted Firecracker passes demo 17/17, verify 27/27 and the 23 probes (`results/f
    against the VM's system roots, a path no test exercises (tests send no third-party traffic). An intercepted tunnel
    costs the byte budget nothing until its first request, so its handshakes with the proxy are bounded only by the
    slot cap. A credential host that echoes request headers, such as a debug endpoint, shows the sandbox its credential.
-3. Run `deskbox agent` with a real key (owner's step, #10). The loop is built (`DECISIONS.md` 19); the run's
-   `agent.json` and screenshots go in `results/agent/`, with the steps in #21.
+3. Run `deskbox agent` with a real key (owner's step): on the stand-in task in milestone 6 (#54), then on 10 fixture
+   tasks in milestone 7 (#10). The loop is built (`DECISIONS.md` 19); the run's `agent.json` and screenshots go in
+   `results/agent/`, with the steps in #21.
 4. Video capture: done (#11), as `deskbox demo --record` (`DECISIONS.md` 22). Follow-ups: capture in the guest at a
-   fixed rate, independent of the action slot, is open (the owner's call); mp4 once sessions get long (`deskbox
-   agent` doesn't record yet). Found while building it: deskboxd passes the guest's error text through unbounded (up
+   fixed rate, independent of the action slot, and mp4 are out of scope for v1 (`DECISIONS.md` 30; `deskbox agent`
+   doesn't record yet). Found while building it: deskboxd passes the guest's error text through unbounded (up
    to 32 MiB per 400 answer; cap it in `sandbox.do`), and `demo`'s `dark` decodes the guest's PNG with no size check.
    In #11's run under gVisor, the demo's fixed 300 ms wait after F5 took `03-reloaded.png` before the reload painted
    (in #2's run it had painted). The gap check fails the demo when one action takes over 1 s: Firecracker's first pass
@@ -256,8 +260,9 @@ booted Firecracker passes demo 17/17, verify 27/27 and the 23 probes (`results/f
    can still spend its budget as a burst of handshakes to an allowed host (a token bucket is the upgrade). Idle
    keep-alive connections to `egress.sock` don't count against the in-flight cap; they are bounded only by the
    sandbox's pids and open-file limits.
-8. Refuse hosts over 253 bytes at the proxy and lower its `MaxHeaderBytes` from net/http's 1 MiB default. The egress
-   log already cuts such hosts, but each request still holds up to 1 MiB of deskboxd's memory while in flight.
+8. Lower the proxy's `MaxHeaderBytes` from net/http's 1 MiB default (#49). The proxy already refuses hosts over 253
+   bytes, since no allow rule matches them, and the egress log cuts them; but each request still holds up to 1 MiB of
+   deskboxd's memory while in flight.
 9. The API socket's follow-ups. The driver and `internal/client` speak TCP only; a `unix:` base URL would let them use
    the socket. `vm/deskboxd.sh` waits on the TCP `/healthz`, so a socket-only start (`--listen=`) through it reports
    a failure. Every allowed caller can drive every session: if callers ever distrust each other, record the creating
