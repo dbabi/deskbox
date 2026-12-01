@@ -1,28 +1,28 @@
-Restore to hello with #6's code: hack/hello-time.sh 10 against deskboxd --runtime firecracker --snapshot --pool 0
-(e2e.txt has the command line, the commit and the load). #5's runs of the same, on its code: hello-snapshot.txt and
-hello-ab.txt in results/firecracker/snapshot/.
+Restore to hello on #6's final code: hack/hello-time.sh 10 against deskboxd --runtime firecracker --snapshot --pool 0
+(e2e.txt has the command line, the commit and the Mac's load). #5's runs of the same, on its code:
+results/firecracker/snapshot/hello-snapshot.txt and hello-ab.txt.
 
-run 1: s-e8708de6cf627d9d
-run 2: s-041fd1cbd718b6a7
-run 3: s-b30d65bda241dbd6
-run 4: s-1f76a489de4abcb4
-run 5: s-3a6dca589e5cac83
-run 6: s-47bf6f8a7d158937
-run 7: s-e5c6a6bf29090ff2
-run 8: s-375d88c0c14d0805
-run 9: s-c5f3ed87761c523a
-run 10: s-f56d85b5d109f25b
+run 1: s-07f285823db92117
+run 2: s-8816cd7b31470fb2
+run 3: s-9f2daad62022fa09
+run 4: s-f5ddeecb4ac1c848
+run 5: s-2dcde76be4d77b4d
+run 6: s-48062906f47c9e17
+run 7: s-b7645a5b5eb5b3c8
+run 8: s-a6b5834b3107e97e
+run 9: s-345b143fc7f6cec5
+run 10: s-12f0c41212e9b127
 run  start_to_hello_ms  runtime_start_ms  guest_hello_ms  prepare_ms  sandbox
-  1             3692.1            3412.5           279.6         0.5  dbx-ab827fb93c1e
-  2             2288.1            2063.5           224.6         1.7  dbx-2abc79feb044
-  3             1897.0            1772.4           124.5         0.8  dbx-9110854db80f
-  4             2716.4            2585.7           130.7         0.6  dbx-c88eca34ba9c
-  5             2355.8            2223.2           132.6         0.6  dbx-2103e2525e4b
-  6             2744.4            2604.8           139.5         1.6  dbx-f66459ea58e2
-  7             2171.6            2085.0            86.6         0.5  dbx-f5a154003f18
-  8             2448.6            2214.5           234.1         0.5  dbx-353f6f97775d
-  9             3634.2            3283.8           350.4         1.3  dbx-8d255555c0de
- 10             2629.4            2532.8            96.7         0.7  dbx-183691fcd0b3
-start to hello  n=10 p50 2629.4 ms p95 3692.1 ms min 1897.0 max 3692.1
-runtime_start   n=10 p50 2532.8 ms p95 3412.5 ms min 1772.4 max 3412.5
-guest_hello     n=10 p50 139.5 ms p95 350.4 ms min 86.6 max 350.4
+  1             1918.8            1829.6            89.3         0.4  dbx-13a4d8503363
+  2             1881.9            1793.0            88.8         0.5  dbx-b062bc3d38c1
+  3             1635.9            1545.4            90.5         0.5  dbx-0fa7a1c0443b
+  4             2007.9            1924.3            83.6         0.4  dbx-869736c62eac
+  5             1833.3            1743.1            90.2         0.4  dbx-d1c55d956ab5
+  6             1956.3            1873.7            82.7         0.4  dbx-4229dfefcbca
+  7             1737.2            1643.0            94.3         0.4  dbx-9ce68049ef47
+  8             2599.2            2468.2           131.0         0.4  dbx-16090c5927a1
+  9             2505.7            2420.9            84.8         1.1  dbx-59bbcb659ac6
+ 10             1621.3            1520.5           100.8         0.5  dbx-690ed011226c
+start to hello  n=10 p50 1918.8 ms p95 2599.2 ms min 1621.3 max 2599.2
+runtime_start   n=10 p50 1829.6 ms p95 2468.2 ms min 1520.5 max 2468.2
+guest_hello     n=10 p50 90.2 ms p95 131.0 ms min 82.7 max 131.0

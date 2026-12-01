@@ -1,0 +1,59 @@
+The guest's own timing of each restore step on #6's final code, from the line it logs for each restore: how far it set
+the clock ahead, then how long the clock set took (with the drop of CAP_SYS_TIME on every thread), the seed's write to
+/dev/urandom, the wait for the kernel's reseed at the new VM generation ID (the first read of the kernel's log, and
+10 ms between reads), and then the CA swap. 10 restores on deskboxd --runtime firecracker --snapshot --pool 0, right
+after hack/hello-time.sh (e2e.txt has the command line, the commit and the Mac's load). The script:
+
+  #!/usr/bin/env bash
+  # hygiene-time.sh <n>: n times, create a session with no URL on --snapshot --pool 0, so a restore of its own, and print
+  # its guest's own log line for the restore: how far it set the clock ahead, how long the clock set (with the drop of
+  # CAP_SYS_TIME), the seed and the wait for the kernel's reseed took, and then the CA swap; then delete it. Then p50 and
+  # p95 of each.
+  set -uo pipefail
+  n=$1 api=127.0.0.1:18170
+  lines=$(mktemp /tmp/deskbox-hygiene.XXXXXX)
+  trap 'rm -f "$lines"' EXIT
+  for i in $(seq "$n"); do
+    id=$(curl -fsS -X POST "$api/v1/sessions" -d '{"allow":["app.deskbox.test"]}' |
+      python3 -I -c 'import json,sys; print(json.load(sys.stdin)["session"]["id"])')
+    sb=$(curl -fsS "$api/v1/sessions/$id/trace" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["generations"][0]["sandbox"])')
+    l=$(limactl shell deskbox -- sudo grep -h 'restore: clock set' "/run/deskbox/s/$sb/guest.log")
+    echo "run $i: $sb $l" | tee -a "$lines"
+    curl -fsS -o /dev/null -X DELETE "$api/v1/sessions/$id"
+  done
+  python3 -I - "$lines" <<'PY'
+  import re, sys
+  def secs(s):
+      m = re.fullmatch(r'(-?)(?:(\d+)m)?([\d.]+)(ns|µs|ms|s)', s)
+      v = float(m.group(3)) * {'s': 1, 'ms': 1e-3, 'µs': 1e-6, 'ns': 1e-9}[m.group(4)] + 60 * int(m.group(2) or 0)
+      return -v if m.group(1) else v
+  rows = []
+  for l in open(sys.argv[1]):
+      m = re.search(r'clock set (\S+) ahead in (\S+), the host.s seed added in (\S+), the kernel.s reseed seen in (\S+); '
+                    r'the sandbox.s CA in the NSS store in (\S+)', l)
+      if m:
+          rows.append([secs(g) for g in m.groups()])
+  names = ["clock set ahead", "clock set", "seed added", "reseed seen", "CA swap"]
+  for k, name in enumerate(names):
+      v = sorted(r[k] for r in rows)
+      q = lambda p: v[min(len(v) - 1, int(p * len(v)))]
+      print("%-16s n=%d p50 %.6f s p95 %.6f s min %.6f max %.6f" % (name, len(v), q(0.5), q(0.95), v[0], v[-1]))
+  PY
+
+Its output:
+
+run 1: dbx-0db0e7ea4fe3 deskbox-guest: 05:03:42.669966 restore: clock set 22.099s ahead in 71.982ms, the host's seed added in 4.72ms, the kernel's reseed seen in 6.747ms; the sandbox's CA in the NSS store in 1.565222s
+run 2: dbx-208b81de2185 deskbox-guest: 05:03:44.619208 restore: clock set 24.281s ahead in 66.086ms, the host's seed added in 2.689ms, the kernel's reseed seen in 6.161ms; the sandbox's CA in the NSS store in 1.335914s
+run 3: dbx-b3b729b01f75 deskbox-guest: 05:03:46.946357 restore: clock set 26.207s ahead in 79.494ms, the host's seed added in 3.765ms, the kernel's reseed seen in 9.462ms; the sandbox's CA in the NSS store in 1.710361s
+run 4: dbx-2d291c6bd3e1 deskbox-guest: 05:03:49.233887 restore: clock set 28.571s ahead in 76.062ms, the host's seed added in 9.055ms, the kernel's reseed seen in 13.759ms; the sandbox's CA in the NSS store in 1.619048s
+run 5: dbx-d66d867dcc8c deskbox-guest: 05:03:51.287772 restore: clock set 30.898s ahead in 77.544ms, the host's seed added in 6.979ms, the kernel's reseed seen in 11.929ms; the sandbox's CA in the NSS store in 1.364684s
+run 6: dbx-950546c20435 deskbox-guest: 05:03:53.159900 restore: clock set 32.874s ahead in 55.419ms, the host's seed added in 5.648ms, the kernel's reseed seen in 6.456ms; the sandbox's CA in the NSS store in 1.297472s
+run 7: dbx-e473418cda4a deskbox-guest: 05:03:55.324050 restore: clock set 34.771s ahead in 67.736ms, the host's seed added in 5.495ms, the kernel's reseed seen in 7.098ms; the sandbox's CA in the NSS store in 1.566977s
+run 8: dbx-df2fec0d7e46 deskbox-guest: 05:03:57.143912 restore: clock set 36.899s ahead in 63.174ms, the host's seed added in 5.471ms, the kernel's reseed seen in 7.483ms; the sandbox's CA in the NSS store in 1.26662s
+run 9: dbx-578013f1f879 deskbox-guest: 05:04:00.737303 restore: clock set 38.508s ahead in 388.247ms, the host's seed added in 11.8ms, the kernel's reseed seen in 165.152ms; the sandbox's CA in the NSS store in 2.528648s
+run 10: dbx-cc0f568eea58 deskbox-guest: 05:04:03.478351 restore: clock set 42.552s ahead in 79.764ms, the host's seed added in 14.467ms, the kernel's reseed seen in 30.42ms; the sandbox's CA in the NSS store in 1.804728s
+clock set ahead  n=10 p50 32.874000 s p95 42.552000 s min 22.099000 max 42.552000
+clock set        n=10 p50 0.076062 s p95 0.388247 s min 0.055419 max 0.388247
+seed added       n=10 p50 0.005648 s p95 0.014467 s min 0.002689 max 0.014467
+reseed seen      n=10 p50 0.009462 s p95 0.165152 s min 0.006161 max 0.165152
+CA swap          n=10 p50 1.566977 s p95 2.528648 s min 1.266620 max 2.528648

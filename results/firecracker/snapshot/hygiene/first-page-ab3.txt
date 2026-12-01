@@ -1,0 +1,138 @@
+A clone's restore and first page on three builds, alternated: main's code (cc2e82d), #6's final code (a622cbe), and a
+control, #6's code with the guest's clock_settime left out (bin/linux-noclock/: git archive of a622cbe with that one
+call removed from setClock, which still gives CAP_SYS_TIME up; built as hack/e2e.sh builds, with #6's deskboxd). The
+control has everything #6 adds to a restore but the clock's jump. ab3.sh 2 3 60 ran main, #6, control, twice: each
+block on its own deskboxd --runtime firecracker --snapshot --pool 0 with a fresh snapshot, 60 s after the snapshot
+(so #6's clones set their clocks at least 60 s ahead, and the others' stay at least 60 s behind), then 3 runs of
+first-page.py (first-page-ab.txt has it) and each restore's own time from deskboxd's log ("restored: ... in": the
+guest's restore steps, the CA swap among them, as deskboxd waits for them).
+
+In round 1 main's second create failed with HTTP 500, 0.5 s after deskboxd logged its restore, and that copy of
+first-page.py, without its try around the create, stopped the block there; its error text was not kept. The try was
+added before round 2's #6 block.
+
+ab3.sh:
+
+  #!/usr/bin/env bash
+  # ab3.sh <rounds> <n> <age s>: a clone's restore and first page on three builds, alternated in blocks: main's deskboxd and
+  # guest; #6's; and #6's with the guest's clock_settime left out (bin/linux-noclock/, the control: everything of #6's
+  # but the clock's jump). Each block: deskboxd --runtime firecracker --snapshot --pool 0 with a fresh snapshot, a wait
+  # until the snapshot is <age> s old, so that #6's clones set their clocks at least that far ahead, then n creates
+  # that open the stand-in page (first-page.py), and the restores' own times from deskboxd's log. bin/linux/ is #6's
+  # again at the end.
+  set -uo pipefail
+  cd /Volumes/workplace/deskbox || exit 1
+  rounds=$1 n=$2 age=$3
+  since='tac /var/log/deskboxd.log | sed "/deskboxd: api/q"'
+  for r in $(seq "$rounds"); do
+    for b in main six noclock; do
+      until read -r _ l1 l5 _ < <(sysctl -n vm.loadavg) && python3 -I -c 'import sys; sys.exit(not (float(sys.argv[1]) < 30 and float(sys.argv[2]) < 35))' "$l1" "$l5"; do sleep 30; done
+      cp "bin/linux-$b/deskboxd" "bin/linux-$b/deskbox-guest" bin/linux/
+      limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 >/dev/null || exit 1
+      for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done
+      until limactl shell deskbox -- sudo sh -c "$since | grep -q 'snapshotted in'"; do sleep 2; done
+      sleep "$age"
+      echo "--- round $r, $b: $(date -u +%FT%TZ) load: $(sysctl -n vm.loadavg)"
+      python3 -I -B /tmp/deskbox-issue6-run/first-page.py "$b" "$n" 60
+      limactl shell deskbox -- sudo sh -c "$since | tac | grep -o 'restored: .*'" | sed "s/^/$b /"
+    done
+  done
+  cp bin/linux-six/deskboxd bin/linux-six/deskbox-guest bin/linux/
+  limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+
+Its output:
+
+$ /tmp/deskbox-issue6-run/ab3.sh 2 3 60   # 2026-12-01T05:54:12Z, on a622cbe; Mac load: { 11.95 17.78 22.22 }
+--- round 1, main: 2026-12-01T05:55:18Z load: { 15.12 17.54 21.80 }
+main run 1: s-830e7bcb8aaef7cf create 3649 ms devtools=true page=5.3 s
+Traceback (most recent call last):
+  File "/tmp/deskbox-issue6-run/first-page.py", line 22, in <module>
+    cr = call("POST", "/v1/sessions", spec)
+  File "/tmp/deskbox-issue6-run/first-page.py", line 14, in call
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/urllib/request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/urllib/request.py", line 493, in open
+    response = meth(req, response)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/urllib/request.py", line 602, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/urllib/request.py", line 531, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/urllib/request.py", line 464, in _call_chain
+    result = func(*args)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/urllib/request.py", line 611, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 500: Internal Server Error
+main restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 1.511s
+main restored: API up in 1ms, snapshot loaded in 5ms, the guest's CA swapped in 1.523s
+--- round 1, six: 2026-12-01T05:56:31Z load: { 13.82 16.74 21.14 }
+six run 1: s-80c9231d630c46f4 create 3545 ms devtools=true page=8.0 s
+six run 2: s-4082e106cf73249c create 4557 ms devtools=true page=13.3 s
+six run 3: s-ea0743de21656c71 create 5098 ms devtools=true page=10.6 s
+six restored: API up in 1ms, snapshot loaded in 6ms, the guest's clock, seed and CA in 1.388s
+six restored: API up in 1ms, snapshot loaded in 5ms, the guest's clock, seed and CA in 2.312s
+six restored: API up in 1ms, snapshot loaded in 6ms, the guest's clock, seed and CA in 2.672s
+--- round 1, noclock: 2026-12-01T05:58:12Z load: { 15.94 16.72 20.65 }
+noclock run 1: s-4c6149c74cf29643 create 4659 ms devtools=true page=9.8 s
+noclock run 2: s-8961bfa91a97470e create 4405 ms devtools=true page=8.5 s
+noclock run 3: s-16b1bddcaa654b3e create 8374 ms devtools=true page=12.5 s
+noclock restored: API up in 1ms, snapshot loaded in 6ms, the guest's clock, seed and CA in 2.473s
+noclock restored: API up in 1ms, snapshot loaded in 11ms, the guest's clock, seed and CA in 2.258s
+noclock restored: API up in 1ms, snapshot loaded in 10ms, the guest's clock, seed and CA in 5.716s
+--- round 2, main: 2026-12-01T05:59:51Z load: { 12.45 15.59 19.79 }
+main run 1: s-86c696a3454f86df create 4087 ms devtools=true page=6.4 s
+main run 2: s-c8cedbcbd3607db0 create 4180 ms devtools=true page=7.1 s
+main run 3: s-a9fa18dbc179c915 create 4016 ms devtools=true page=6.3 s
+main restored: API up in 1ms, snapshot loaded in 9ms, the guest's CA swapped in 1.922s
+main restored: API up in 1ms, snapshot loaded in 3ms, the guest's CA swapped in 1.912s
+main restored: API up in 1ms, snapshot loaded in 2ms, the guest's CA swapped in 1.884s
+--- round 2, six: 2026-12-01T06:01:19Z load: { 11.61 14.95 19.17 }
+six run 1: s-f1610f3999728f9e create 3624 ms devtools=true page=6.5 s
+six run 2: s-fe6cc84b8d78c563 create 3909 ms devtools=true page=6.4 s
+six run 3: s-c5dc86aeed1478d8 create 4175 ms devtools=true page=8.3 s
+six restored: API up in 1ms, snapshot loaded in 7ms, the guest's clock, seed and CA in 1.501s
+six restored: API up in 1ms, snapshot loaded in 2ms, the guest's clock, seed and CA in 1.653s
+six restored: API up in 1ms, snapshot loaded in 4ms, the guest's clock, seed and CA in 1.954s
+--- round 2, noclock: 2026-12-01T06:02:46Z load: { 9.67 13.63 18.25 }
+noclock run 1: s-29899b3e786aeb49 create 4026 ms devtools=true page=6.9 s
+noclock run 2: s-0a2803e7db9b47b0 create 4143 ms devtools=true page=7.6 s
+noclock run 3: s-b2c0cc2cbba8b852 create 4036 ms devtools=true page=6.9 s
+noclock restored: API up in 1ms, snapshot loaded in 10ms, the guest's clock, seed and CA in 1.846s
+noclock restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 2.014s
+noclock restored: API up in 1ms, snapshot loaded in 7ms, the guest's clock, seed and CA in 1.889s
+exit=0
+
+Per build, over the runs whose page came (ab-summary.py, below):
+main     runs 4, creates failed 0, navigates over DevTools 4, pages in 4; create p50 4.1 s, min 3.6, max 4.2; page p50 6.3 s, min 5.3, max 7.1
+six      runs 6, creates failed 0, navigates over DevTools 6, pages in 6; create p50 4.0 s, min 3.5, max 5.1; page p50 8.2 s, min 6.4, max 13.3
+noclock  runs 6, creates failed 0, navigates over DevTools 6, pages in 6; create p50 4.3 s, min 4.0, max 8.4; page p50 8.1 s, min 6.9, max 12.5
+
+ab-summary.py:
+
+  """ab-summary.py <file>: per build, from first-page.py's lines: runs, failed creates, navigates over DevTools, pages in,
+  and p50, min and max of create and of page, over the runs whose page came."""
+  import re, sys
+  rows = {}
+  for l in open(sys.argv[1]):
+      m = re.match(r"(\w+) run \d+: (?:s-\w+ create (\d+) ms devtools=(\w+) page=(?:([\d.]+) s|none.*)|create failed.*)", l)
+      if not m:
+          continue
+      r = rows.setdefault(m.group(1), {"runs": 0, "failed": 0, "devtools": 0, "create": [], "page": []})
+      r["runs"] += 1
+      if m.group(2) is None:
+          r["failed"] += 1
+          continue
+      r["devtools"] += m.group(3) == "true"
+      if m.group(4):
+          r["create"].append(float(m.group(2)) / 1000)
+          r["page"].append(float(m.group(4)))
+  def q(v):
+      v = sorted(v)
+      return "p50 %.1f s, min %.1f, max %.1f" % (v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) / 2, v[0], v[-1]) if v else "none"
+  for b, r in rows.items():
+      print("%-8s runs %d, creates failed %d, navigates over DevTools %d, pages in %d; create %s; page %s" % (
+          b, r["runs"], r["failed"], r["devtools"], len(r["page"]), q(r["create"]), q(r["page"])))

@@ -1,0 +1,109 @@
+A clone's first page on main's code (cc2e82d, the same code as b93bb1e) and on #6's final code (a622cbe), alternated in
+blocks of 5: ab.sh 2 5 ran main, #6, main, #6, each block on its own deskboxd --runtime firecracker --snapshot --pool 0
+with a fresh snapshot, once the Mac's load was under 30 (1 min) and 35 (5 min). Each run is first-page.py: a create
+that opens the stand-in page, as bench does, the time until the stand-in has its first request for / (60 s at
+most), and whether the navigate went over DevTools or typed the URL. main's build is bin/linux-main/ (git archive
+origin/main, built as hack/e2e.sh builds); #6's is bin/linux-six/.
+
+The Mac's load was 104 as it started (other workflows), and 17-25 through the blocks. #6's runs came out slower here,
+so first-page-ab3.txt runs the same with a control, #6's code without its clock set, at a lower load: there the three
+builds are alike. The two typed navigates of #6's runs lost their pages as in typed-url-lost.txt; main's one typed
+navigate here got its page after 55.9 s.
+
+ab.sh:
+
+  #!/usr/bin/env bash
+  # ab.sh <rounds> <n>: a clone's first page on main's code and on #6's, alternated: each round runs n creates on main's
+  # deskboxd and guest, then n on #6's, each on deskboxd --runtime firecracker --snapshot --pool 0 with a fresh
+  # snapshot. bin/linux-main/ holds main's build, bin/linux-six/ #6's; bin/linux/ is #6's again at the end.
+  set -uo pipefail
+  cd /Volumes/workplace/deskbox || exit 1
+  rounds=$1 n=$2
+  for r in $(seq "$rounds"); do
+    for b in main six; do
+      until read -r _ l1 l5 _ < <(sysctl -n vm.loadavg) && python3 -I -c 'import sys; sys.exit(not (float(sys.argv[1]) < 30 and float(sys.argv[2]) < 35))' "$l1" "$l5"; do sleep 30; done
+      cp "bin/linux-$b/deskboxd" "bin/linux-$b/deskbox-guest" bin/linux/
+      limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 >/dev/null || exit 1
+      for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done
+      until limactl shell deskbox -- sudo sh -c 'tail -n 3 /var/log/deskboxd.log | grep -q "snapshotted in"'; do sleep 2; done
+      echo "--- round $r, $b: $(date -u +%FT%TZ) load: $(sysctl -n vm.loadavg)"
+      python3 -I -B /tmp/deskbox-issue6-run/first-page.py "$b" "$n" 60
+    done
+  done
+  cp bin/linux-six/deskboxd bin/linux-six/deskbox-guest bin/linux/
+  limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop
+
+first-page.py. This run's copy had no try around the create, which first-page-ab3.txt's has: it changes only what
+happens when a create fails, and none failed here.
+
+  """first-page.py <label> <n> <wait s>: n times, create a session that opens the stand-in page, as bench does, against a
+  deskboxd with --pool 0 (so each create restores a clone of its own); time from the create's call until the stand-in has
+  its first request for /, giving up after wait s; note whether the navigate went over DevTools or typed the URL; delete
+  the session. One line per run."""
+  import json, sys, time, urllib.error, urllib.request
+
+  API = "http://127.0.0.1:18170"
+  label, n, wait = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+
+
+  def call(method, path, body=None, timeout=180):
+      data = json.dumps(body).encode() if body is not None else None
+      req = urllib.request.Request(API + path, data=data, method=method, headers={"Content-Type": "application/json"})
+      with urllib.request.urlopen(req, timeout=timeout) as r:
+          raw = r.read()
+          return json.loads(raw) if raw else None
+
+
+  spec = {"allow": ["app.deskbox.test"], "credentials": [{"host": "app.deskbox.test"}], "url": "http://app.deskbox.test/"}
+  for i in range(1, n + 1):
+      t0 = time.time()
+      try:
+          cr = call("POST", "/v1/sessions", spec)
+      except urllib.error.HTTPError as e:
+          print("%s run %d: create failed after %.1f s: %d %s" % (label, i, time.time() - t0, e.code,
+                e.read().decode(errors="replace").strip()[:300]), flush=True)
+          continue
+      sid, timing = cr["session"]["id"], cr["timing"]
+      page = None
+      while time.time() - t0 < wait:
+          if call("GET", "/v1/sessions/%s/standin" % sid)["first_visits"] > 0:
+              page = time.time() - t0
+              break
+          time.sleep(0.2)
+      print("%s run %d: %s create %.0f ms devtools=%s page=%s" % (label, i, sid, timing["total_ms"],
+            str(bool(timing.get("devtools", False))).lower(), "%.1f s" % page if page is not None else "none in %.0f s" % wait),
+            flush=True)
+      call("DELETE", "/v1/sessions/" + sid)
+
+Its output:
+
+$ /tmp/deskbox-issue6-run/ab.sh 2 5   # 2026-12-01T05:29:19Z, on a622cbe; Mac load: { 104.65 46.17 29.25 }
+--- round 1, main: 2026-12-01T05:34:01Z load: { 20.53 33.38 28.66 }
+main run 1: s-a03f3f2f5b6d7548 create 14961 ms devtools=true page=19.7 s
+main run 2: s-ba443814924769aa create 4269 ms devtools=true page=13.3 s
+main run 3: s-bcfee1daebf68cf4 create 4193 ms devtools=true page=10.2 s
+main run 4: s-86c6822b46623caf create 4730 ms devtools=true page=13.2 s
+main run 5: s-c6198793854d863e create 13916 ms devtools=false page=55.9 s
+--- round 1, six: 2026-12-01T05:36:07Z load: { 22.75 30.00 27.96 }
+six run 1: s-67d30d8a79b4af4a create 17516 ms devtools=true page=28.0 s
+six run 2: s-898ade6b98704110 create 15657 ms devtools=true page=25.5 s
+six run 3: s-ac70064124e8b9dc create 16961 ms devtools=true page=26.0 s
+six run 4: s-520daa330966a42b create 16357 ms devtools=true page=27.3 s
+six run 5: s-276940fd52ba2ab0 create 21580 ms devtools=false page=none in 60 s
+--- round 2, main: 2026-12-01T05:39:06Z load: { 24.40 27.29 27.18 }
+main run 1: s-345f3dc1fe45a2c5 create 12097 ms devtools=true page=20.2 s
+main run 2: s-f9ae5196b1fe9c9c create 14008 ms devtools=true page=28.1 s
+main run 3: s-3aec5c2a2ef869f2 create 15316 ms devtools=true page=20.3 s
+main run 4: s-2f3391f0f77debf3 create 13547 ms devtools=true page=19.7 s
+main run 5: s-324526a39f034307 create 7873 ms devtools=true page=15.7 s
+--- round 2, six: 2026-12-01T05:40:59Z load: { 16.65 24.26 26.04 }
+six run 1: s-9d54bdead78b3a1b create 15515 ms devtools=true page=22.8 s
+six run 2: s-f3a52b3b0662d46c create 17116 ms devtools=true page=23.9 s
+six run 3: s-33a7aec67fe65c55 create 14879 ms devtools=true page=30.3 s
+six run 4: s-80b179cc85f4d24f create 22812 ms devtools=false page=none in 60 s
+six run 5: s-69ec8be8e8dc65a8 create 18526 ms devtools=true page=31.8 s
+exit=0
+
+Per build (ab-summary.py, in first-page-ab3.txt), over the runs whose page came:
+main     runs 10, creates failed 0, navigates over DevTools 9, pages in 10; create p50 12.8 s, min 4.2, max 15.3; page p50 19.7 s, min 10.2, max 55.9
+six      runs 10, creates failed 0, navigates over DevTools 8, pages in 8; create p50 16.7 s, min 14.9, max 18.5; page p50 26.6 s, min 22.8, max 31.8
