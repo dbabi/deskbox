@@ -411,14 +411,18 @@ var (
 // VM resumes, in which the kernel's vmgenid driver mixes the ID in and reseeds.
 const vmFork = "crng reseeded due to virtual machine fork"
 
-// vmForks counts those reseeds in the kernel's log.
+// vmForks counts those reseeds in the kernel's log. The guest is the session user by now, so a kernel that keeps its
+// log from users fails this at the template's boot, before any snapshot.
 func vmForks() (int, error) {
 	b, err := kernelLog()
-	return bytes.Count(b, []byte(vmFork)), err
+	if err != nil {
+		return 0, fmt.Errorf("the kernel's log, read as the session user (kernel.dmesg_restrict must be 0): %w", err)
+	}
+	return bytes.Count(b, []byte(vmFork)), nil
 }
 
 // readKernelLog reads the kernel's log buffer as dmesg does, which any user may: the guest kernel leaves
-// kernel.dmesg_restrict at 0.
+// kernel.dmesg_restrict at 0 (Firecracker's config has no SECURITY_DMESG_RESTRICT).
 func readKernelLog() ([]byte, error) {
 	n, err := unix.Klogctl(unix.SYSLOG_ACTION_SIZE_BUFFER, nil)
 	if err != nil {
@@ -441,7 +445,7 @@ func reseeded(before int) error {
 	for end := time.Now().Add(reseedWait); ; time.Sleep(10 * time.Millisecond) {
 		n, err := vmForks()
 		if err != nil {
-			return fmt.Errorf("kernel log: %w", err)
+			return err
 		}
 		if n > before {
 			return nil

@@ -455,13 +455,13 @@ func TestServeRestoreHostOnly(t *testing.T) {
 }
 
 // fakeKernel stands in for what a restore changes in the guest's kernel: the clock it was set to, the seeds it took,
-// and its log, which reseeded makes it hold from the given read on (0: never). Each of clockErr and seedErr fails its
-// call.
+// and its log, which reseeded makes it hold from the given read on (0: never). Each of clockErr, seedErr and logErr
+// fails its call.
 type fakeKernel struct {
-	clock             []time.Time
-	seeds             [][]byte
-	reads, reseededAt int
-	clockErr, seedErr error
+	clock                     []time.Time
+	seeds                     [][]byte
+	reads, reseededAt         int
+	clockErr, seedErr, logErr error
 }
 
 func (k *fakeKernel) install(t *testing.T) {
@@ -471,6 +471,9 @@ func (k *fakeKernel) install(t *testing.T) {
 	addSeed = func(b []byte) error { k.seeds = append(k.seeds, bytes.Clone(b)); return k.seedErr }
 	kernelLog = func() ([]byte, error) {
 		k.reads++
+		if k.logErr != nil {
+			return nil, k.logErr
+		}
 		log := "[    0.000000] random: crng init done\n"
 		if k.reseededAt > 0 && k.reads >= k.reseededAt {
 			log += "[    4.003909] random: " + vmFork + "\n"
@@ -496,6 +499,17 @@ func TestReseeded(t *testing.T) {
 	t0 := time.Now()
 	if err := reseeded(0); err == nil || time.Since(t0) < reseedWait || time.Since(t0) > reseedWait+time.Second {
 		t.Errorf("no reseed: %v after %v", err, time.Since(t0))
+	}
+	// A kernel that keeps its log from the session user (dmesg_restrict) fails at once, and says why: at boot, the
+	// count every restore is judged by, and at a restore.
+	k = &fakeKernel{reseededAt: 1, logErr: syscall.EPERM}
+	k.install(t)
+	if _, err := vmForks(); !errors.Is(err, syscall.EPERM) || !strings.Contains(err.Error(), "dmesg_restrict") {
+		t.Errorf("a log the session user can't read, at boot: %v", err)
+	}
+	t0 = time.Now()
+	if err := reseeded(0); !errors.Is(err, syscall.EPERM) || time.Since(t0) > reseedWait/2 {
+		t.Errorf("a log the session user can't read, at a restore: %v after %v", err, time.Since(t0))
 	}
 }
 

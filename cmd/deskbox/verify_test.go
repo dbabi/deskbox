@@ -196,52 +196,107 @@ func TestParseClone(t *testing.T) {
 	}
 }
 
-// Two clones of one snapshot pass only with randomness of their own, from kernels that each reseeded at the restore,
-// and each the host's clock, which the session user could not set.
+// testClone is a clone as cloneScript showed it in the deskbox VM, its clock set a minute after its snapshot and read
+// 6 minutes later, then changed by edit.
+func testClone(edit func(*cloneState)) cloneState {
+	x := parseClone(cloneOut)
+	x.Deskboxd = x.Clock.Truncate(time.Second)
+	x.Set, x.Resumed = x.Clock.Add(-time.Minute), x.Clock.Add(-7*time.Minute)
+	if edit != nil {
+		edit(&x)
+	}
+	return x
+}
+
+// otherRandom gives a clone randomness of its own.
+func otherRandom(x *cloneState) {
+	x.UUID, x.BootID = "91ea6459-8d0a-4e7d-9273-f92a9a6312d7", "e47fa3f7-eb37-4f3c-b490-c70042ffda8b"
+	x.Random = strings.Repeat("1c", 32)
+}
+
+// ofSecond and alsoOfSecond make two clones, each with randomness of its own, of a snapshot other than cloneOut's.
+func ofSecond(x *cloneState) { otherRandom(x); x.Template = "77d0c1d2e3a4b5c6" }
+
+func alsoOfSecond(x *cloneState) {
+	x.Template, x.UUID, x.BootID = "77d0c1d2e3a4b5c6", "0b9e2f4c-3d6a-4a8e-9c1b-5f7d2e8a6b40", "6a1c9e3b-7f2d-4b5e-8a0c-2d4f6b8e1a3c"
+	x.Random = strings.Repeat("2d", 32)
+}
+
+// passes is how cloneChecks judges clones, check by check.
+func passes(clones ...cloneState) []bool {
+	r := &report{}
+	cloneChecks(r, clones)
+	var got []bool
+	for _, c := range r.Checks {
+		got = append(got, c.Pass)
+	}
+	return got
+}
+
+// Clones pass only if two of them come from one snapshot, each draws randomness of its own from a kernel that
+// reseeded at its restore, and each has the host's clock, which the session user could not set.
 func TestCloneChecks(t *testing.T) {
-	clone := func(edit func(*cloneState)) cloneState {
-		x := parseClone(cloneOut)
-		x.Deskboxd = x.Clock.Truncate(time.Second)
-		x.Set, x.Resumed = x.Clock.Add(-time.Minute), x.Clock.Add(-7*time.Minute)
-		if edit != nil {
-			edit(&x)
-		}
-		return x
-	}
-	other := func(x *cloneState) {
-		x.UUID, x.BootID = "91ea6459-8d0a-4e7d-9273-f92a9a6312d7", "e47fa3f7-eb37-4f3c-b490-c70042ffda8b"
-		x.Random = strings.Repeat("1c", 32)
-	}
-	pass := func(a, b cloneState) []bool {
-		r := &report{}
-		cloneChecks(r, a, b)
-		var got []bool
-		for _, c := range r.Checks {
-			got = append(got, c.Pass)
-		}
-		return got
-	}
-	if got := pass(clone(nil), clone(other)); !slices.Equal(got, []bool{true, true}) {
+	if got := passes(testClone(nil), testClone(otherRandom)); !slices.Equal(got, []bool{true, true}) {
 		t.Fatalf("two clones of their own: %v", got)
 	}
 	for name, c := range map[string]struct {
 		edit func(*cloneState)
 		want []bool
 	}{
-		"the same uuid":       {func(x *cloneState) { other(x); x.UUID = "c5459adc-2232-4cb8-9034-c3647b835dc7" }, []bool{false, true}},
-		"the same boot id":    {func(x *cloneState) { other(x); x.BootID = "3b23f6ae-a126-4249-89aa-7381af87e2fd" }, []bool{false, true}},
-		"the same bytes":      {func(x *cloneState) { other(x); x.Random = parseClone(cloneOut).Random }, []bool{false, true}},
-		"no reseed":           {func(x *cloneState) { other(x); x.VMForks = 0 }, []bool{false, true}},
-		"another snapshot":    {func(x *cloneState) { other(x); x.Template = "0000000000000000" }, []bool{false, true}},
+		"the same uuid":    {func(x *cloneState) { otherRandom(x); x.UUID = "c5459adc-2232-4cb8-9034-c3647b835dc7" }, []bool{false, true}},
+		"the same boot id": {func(x *cloneState) { otherRandom(x); x.BootID = "3b23f6ae-a126-4249-89aa-7381af87e2fd" }, []bool{false, true}},
+		"the same bytes":   {func(x *cloneState) { otherRandom(x); x.Random = parseClone(cloneOut).Random }, []bool{false, true}},
+		"no reseed":        {func(x *cloneState) { otherRandom(x); x.VMForks = 0 }, []bool{false, true}},
+		// Clones of two snapshots alone: nothing shows that one snapshot's clones draw randomness of their own.
+		"another snapshot":    {func(x *cloneState) { otherRandom(x); x.Template = "0000000000000000" }, []bool{false, true}},
 		"nothing read":        {func(x *cloneState) { *x = cloneState{} }, []bool{false, false}},
-		"the snapshot's time": {func(x *cloneState) { other(x); x.Clock = x.Clock.Add(-6 * time.Minute) }, []bool{true, false}},
-		"never set":           {func(x *cloneState) { other(x); x.Set = time.Time{} }, []bool{true, false}},
-		"no deskboxd clock":   {func(x *cloneState) { other(x); x.Deskboxd = time.Time{} }, []bool{true, false}},
-		"the user set it":     {func(x *cloneState) { other(x); x.SetClock = "rc=0 " }, []bool{true, false}},
+		"the snapshot's time": {func(x *cloneState) { otherRandom(x); x.Clock = x.Clock.Add(-6 * time.Minute) }, []bool{true, false}},
+		"never set":           {func(x *cloneState) { otherRandom(x); x.Set = time.Time{} }, []bool{true, false}},
+		"no deskboxd clock":   {func(x *cloneState) { otherRandom(x); x.Deskboxd = time.Time{} }, []bool{true, false}},
+		"the user set it":     {func(x *cloneState) { otherRandom(x); x.SetClock = "rc=0 " }, []bool{true, false}},
 	} {
-		if got := pass(clone(nil), clone(c.edit)); !slices.Equal(got, c.want) {
+		if got := passes(testClone(nil), testClone(c.edit)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
+	}
+	// A third clone, from the second one's snapshot: those two must differ, and so must every other pair.
+	for name, c := range map[string]struct {
+		edit func(*cloneState)
+		want []bool
+	}{
+		"of the second's snapshot":       {alsoOfSecond, []bool{true, true}},
+		"with the second's bytes":        {func(x *cloneState) { alsoOfSecond(x); x.Random = strings.Repeat("1c", 32) }, []bool{false, true}},
+		"with the first's uuid":          {func(x *cloneState) { alsoOfSecond(x); x.UUID = "c5459adc-2232-4cb8-9034-c3647b835dc7" }, []bool{false, true}},
+		"of a third snapshot":            {func(x *cloneState) { alsoOfSecond(x); x.Template = "1111111111111111" }, []bool{false, true}},
+		"of the second's, clock not set": {func(x *cloneState) { alsoOfSecond(x); x.Set = time.Time{} }, []bool{true, false}},
+	} {
+		if got := passes(testClone(nil), testClone(ofSecond), testClone(c.edit)); !slices.Equal(got, c.want) {
+			t.Errorf("a third clone %s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// verify takes one more clone when its first two come from two snapshots, as the pool's and the next session's do once
+// the snapshot was retaken while the pool's waited, and only then; a clone it can't have fails verify.
+func TestEnoughClones(t *testing.T) {
+	s1, s2, extra := testClone(nil), testClone(ofSecond), testClone(alsoOfSecond)
+	calls := 0
+	more := func(x cloneState, err error) func() (cloneState, error) {
+		return func() (cloneState, error) { calls++; return x, err }
+	}
+	got, err := enoughClones([]cloneState{s1, testClone(otherRandom)}, more(extra, nil))
+	if err != nil || len(got) != 2 || calls != 0 {
+		t.Errorf("clones of one snapshot: %d clones, %d more, %v", len(got), calls, err)
+	}
+	if got := passes(s1, s2); !slices.Equal(got, []bool{false, true}) {
+		t.Fatalf("clones of two snapshots, without one more: %v", got)
+	}
+	got, err = enoughClones([]cloneState{s1, s2}, more(extra, nil))
+	if err != nil || len(got) != 3 || calls != 1 || !slices.Equal(passes(got...), []bool{true, true}) {
+		t.Errorf("clones of two snapshots: %d clones, %d more, %v; checks %v", len(got), calls, err, passes(got...))
+	}
+	if _, err := enoughClones([]cloneState{s1, s2}, more(cloneState{}, errors.New("session: too many sessions"))); err == nil {
+		t.Error("a clone verify could not have passed")
 	}
 }
 

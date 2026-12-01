@@ -129,10 +129,12 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 	if err != nil {
 		return err
 	}
+	shIn := func(id string) func(string) client.ExecResult {
+		return func(s string) client.ExecResult { return runIn(id, "sh", "-c", s) }
+	}
+	var clones []cloneState
 	if clone {
-		// A second clone of the same snapshot, whose PID 1 has the same arguments: what must be its own, it has.
-		second := func(s string) client.ExecResult { return runIn(opaque.Session.ID, "sh", "-c", s) }
-		cloneChecks(r, first, readClone(ctx, c, second))
+		clones = []cloneState{first, readClone(ctx, c, shIn(opaque.Session.ID))}
 	}
 	own := runIn(opaque.Session.ID, "sh", "-c", "certutil -L -d "+nssdb+" -n "+nssNick+" -a >/tmp/deskbox-ca.pem && "+
 		"curl -sS -m 5 -o /dev/null -w '%{http_code}' -x "+proxy+" --cacert /tmp/deskbox-ca.pem https://other.deskbox.test/")
@@ -140,6 +142,21 @@ func verify(ctx context.Context, c *client.Client, out, direct string, probes bo
 		"https://other.deskbox.test/")
 	oev, _ := c.Egress(ctx, opaque.Session.ID)
 	c.Delete(ctx, opaque.Session.ID)
+	if clone {
+		// Two clones of one snapshot, whose PID 1s have the same arguments: what must be each one's own, they have.
+		clones, err = enoughClones(clones, func() (cloneState, error) {
+			more, err := c.Create(ctx, session.Spec{})
+			if err != nil {
+				return cloneState{}, err
+			}
+			defer c.Delete(ctx, more.Session.ID)
+			return readClone(ctx, c, shIn(more.Session.ID)), nil
+		})
+		if err != nil {
+			return err
+		}
+		cloneChecks(r, clones)
+	}
 	tunnels, intercepted := 0, 0
 	for _, e := range oev {
 		if e.Method == "CONNECT" && e.Host == "other.deskbox.test" && e.Allowed {
@@ -375,23 +392,54 @@ func readClone(ctx context.Context, c *client.Client, sh func(string) client.Exe
 // clockSkew is how far a clone's clock may read from deskboxd's: the exec's way back, and a Date's lost fraction.
 const clockSkew = 5 * time.Second
 
-// cloneChecks adds what two clones of one snapshot, a and b, must show: randomness of their own, from kernels that
-// each reseeded at their restore, and each the host's clock, which the session user can't set.
-func cloneChecks(r *report, a, b cloneState) {
-	random := func(x cloneState) bool {
-		return len(x.UUID) == 36 && len(x.BootID) == 36 && len(x.Random) == 64 && x.VMForks == 1
+// oneSnapshot is whether two of clones come from one snapshot: their PID 1s have the same arguments, which hold their
+// template's own CA.
+func oneSnapshot(clones []cloneState) bool {
+	for i, a := range clones {
+		for _, b := range clones[i+1:] {
+			if a.Template != "" && a.Template == b.Template {
+				return true
+			}
+		}
 	}
-	r.add("two clones of one snapshot draw their own randomness: each kernel reseeded at its restore (VMGenID), and "+
-		"their random UUIDs, boot IDs and urandom bytes differ",
-		random(a) && random(b) && a.Template != "" && a.Template == b.Template && a.UUID != b.UUID &&
-			a.BootID != b.BootID && a.Random != b.Random, []cloneState{a, b})
-	clock := func(x cloneState) bool {
-		return !x.Set.IsZero() && !x.Resumed.IsZero() && !x.Clock.IsZero() && !x.Deskboxd.IsZero() &&
+	return false
+}
+
+// enoughClones is clones, and one more from more unless two of them come from one snapshot already. A pool sandbox
+// waits for its claim however long, while deskboxd retakes the snapshot every 15 minutes: the first session's clone
+// can be from the snapshot before, and the next session's from the new one, as is one more.
+func enoughClones(clones []cloneState, more func() (cloneState, error)) ([]cloneState, error) {
+	if oneSnapshot(clones) {
+		return clones, nil
+	}
+	x, err := more()
+	if err != nil {
+		return nil, err
+	}
+	return append(clones, x), nil
+}
+
+// cloneChecks adds what clones must show: two of them from one snapshot, and randomness from the kernel of each one's
+// own, from kernels that each reseeded at its restore; and each the host's clock, which the session user can't set.
+// What their processes made before the snapshot stays the template's, chromium's among it (SECURITY.md).
+func cloneChecks(r *report, clones []cloneState) {
+	random := oneSnapshot(clones)
+	for i, a := range clones {
+		random = random && len(a.UUID) == 36 && len(a.BootID) == 36 && len(a.Random) == 64 && a.VMForks == 1
+		for _, b := range clones[i+1:] {
+			random = random && a.UUID != b.UUID && a.BootID != b.BootID && a.Random != b.Random
+		}
+	}
+	r.add("two clones of one snapshot draw their own randomness from the kernel: each kernel reseeded at its restore "+
+		"(VMGenID), and their random UUIDs, boot IDs and urandom bytes differ", random, clones)
+	clock := len(clones) > 0
+	for _, x := range clones {
+		clock = clock && !x.Set.IsZero() && !x.Resumed.IsZero() && !x.Clock.IsZero() && !x.Deskboxd.IsZero() &&
 			x.Clock.Sub(x.Deskboxd).Abs() <= clockSkew && strings.HasPrefix(x.SetClock, "rc=1 ") &&
 			strings.Contains(x.SetClock, "not permitted")
 	}
 	r.add(fmt.Sprintf("each clone's clock is deskboxd's, set at its restore, not its snapshot's: within %v of "+
-		"deskboxd's, and the session user can't set it", clockSkew), clock(a) && clock(b), []cloneState{a, b})
+		"deskboxd's, and the session user can't set it", clockSkew), clock, clones)
 }
 
 // caCert is the CA certificate in b64, base64 DER, and what b64 held.
