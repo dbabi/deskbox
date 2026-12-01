@@ -1,261 +1,375 @@
-# #6's evidence for clones on the branch's final code: N=10 hack/e2e.sh firecracker-snapshot as it is, then, since it
-# stops at its demo (a clone's first page takes longer than the demo's 10 s here, results/README.md), the rest of its
-# steps one by one, as #5 ran them. verify runs on a snapshot 2 minutes old, so that its second clone resumes 2 minutes
-# behind and the clock check has a clock to set. Then restore to hello, the guest's own timing of each restore step,
-# what two clones share, and the timings. Evidence in results/firecracker/snapshot/hygiene/; the demo's files moved to
-# hygiene/demo/, so results/firecracker/snapshot/ keeps #5's. Each phase started once the Mac's load was under 30
-# (1 min) and 35 (5 min). The first run of #6's code (ff646a6) is in this branch's history, commit 0e7e343.
-$ N=10 hack/e2e.sh firecracker-snapshot   # 2026-12-01T04:58:41Z, on a622cbe; Mac load: { 11.17 13.70 19.99 }
+# #6's integration run, on the integrated branch (d8b05d8: a622cbe's clone hygiene, main merged in, and the review's
+# fixes: verify takes one more clone when its first two come from two snapshots, CONFIG_VMGENID pinned in deskbox's
+# kernel options, and the guest's error for a kernel log it can't read). Each line names the last commit that changed
+# what runs; vm/up.sh's says 50278a6, which is d8b05d8 before the rewording of a comment in cmd/deskbox/verify.go, with
+# the same kernel inputs. vm/up.sh rebuilt the guest kernel for the pinned option, which the image's config already had.
+# Then N=10 hack/e2e.sh firecracker-snapshot as it is and, since it stops at its demo (a clone's first page takes longer
+# than the demo's 10 s here, results/README.md), the rest of its steps one by one, as #5 ran them. verify runs on a
+# snapshot 2 minutes old, so that its second clone resumes 2 minutes behind and the clock check has a clock to set; then
+# again on the same deskboxd once it has retaken its snapshot, so that the pool's clone is from the snapshot before and
+# the next sessions' from the new one (retake/). Then restore to hello, the guest's own timing of each restore step,
+# what two clones share, and what a chromium started fresh costs a booted microVM and a clone (#34). The booted
+# microVMs' regression is regression/e2e.txt. Evidence in results/firecracker/snapshot/hygiene/; the demo's files moved
+# to hygiene/demo/, so results/firecracker/snapshot/ keeps #5's. Each phase started once the Mac's load was under 30 (1
+# min) and 35 (5 min). The build agent's run of a622cbe, which these files replace, is in git: git show
+# 81253ec:results/firecracker/snapshot/hygiene/e2e.txt.
+$ vm/up.sh   # 2026-12-01T06:56:12Z, on 50278a6; Mac load: { 64.83 89.85 85.73 }
+/var/tmp/deskbox-kernel.JaWGwv/linux.tar.xz: OK
+.config:3943:warning: override: reassigning to symbol SECURITY_YAMA
+.config:3949:warning: override: reassigning to symbol VMGENID
+-rw-r--r-- 1 root root 18430464 Dec  1 00:04 /var/lib/deskbox/images/vmlinux
+5b864c49bdbfb25d42a8c30a5a71d0f9e7573aff66419daf09675128fd32f0c1  /var/lib/deskbox/images/vmlinux
+exit=0
+$ N=10 hack/e2e.sh firecracker-snapshot   # 2026-12-01T07:21:53Z, on d8b05d8; Mac load: { 13.55 30.38 49.03 }
 == firecracker-snapshot: demo and isolation checks
-2026/11/30 21:58:53 PASS create session {{s-024c732446c3f17c 2026-12-01 04:58:51.260163862 +0000 UTC 1 dbx-94e437b9c7e8 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {2122.632 true 0.061 2122.57 true 0 0}}
-2026/11/30 21:58:53 PASS create opened the page over DevTools, not the keyboard {2122.632 true 0.061 2122.57 true 0 0}
-2026/11/30 21:59:03 FAIL browser loaded the page through the proxy with the session credential {0 0  0 0 0 0 0}
-2026/11/30 21:59:28 text box never painted
+2026/12/01 00:22:04 PASS create session {{s-22de193ddcef2500 2026-12-01 07:22:02.374822056 +0000 UTC 1 dbx-e1cc13242d33 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {2099.28 true 0.057 2099.222 true 0 0}}
+2026/12/01 00:22:04 PASS create opened the page over DevTools, not the keyboard {2099.28 true 0.057 2099.222 true 0 0}
+2026/12/01 00:22:14 FAIL browser loaded the page through the proxy with the session credential {0 0  0 0 0 0 0}
+2026/12/01 00:22:46 text box never painted
 exit=1
-# hack/e2e.sh stops at a failed step (set -e). The rest of its steps for firecracker-snapshot, one by one:
-$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1 --allow-exec && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T04:59:35Z, on a622cbe; Mac load: { 12.59 13.65 19.57 }
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1 --allow-exec && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T07:23:05Z, on d8b05d8; Mac load: { 22.74 28.87 46.85 }
 exit=0
-$ until limactl shell deskbox -- sudo sh -c 'tail -n 3 /var/log/deskboxd.log | grep -q "snapshotted in"'; do sleep 2; done; limactl shell deskbox -- sudo tail -n 2 /var/log/deskboxd.log   # 2026-12-01T04:59:36Z, on a622cbe; Mac load: { 12.59 13.65 19.57 }
-2026/11/30 21:59:40.112657 firecracker: dbx-433078fd4ab3 idle after 1.507s, paused and saved in 198ms
-2026/11/30 21:59:40.112672 snapshot: template dbx-433078fd4ab3 booted in 1.784s, snapshotted in 1.705s
+$ until limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -q "snapshotted in"'; do sleep 2; done; limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep "snapshotted in"'   # 2026-12-01T07:23:06Z, on d8b05d8; Mac load: { 22.74 28.87 46.85 }
+2026/12/01 00:23:12.003136 snapshot: template dbx-ca15b05d316f booted in 3.281s, snapshotted in 2.113s
 exit=0
-$ for _ in $(seq 900); do [[ $(curl -fs 127.0.0.1:18170/healthz) == *"\"warm\":1"* ]] && break; sleep 0.1; done; curl -fs 127.0.0.1:18170/healthz   # 2026-12-01T04:59:41Z, on a622cbe; Mac load: { 14.46 14.03 19.67 }
+$ for _ in $(seq 900); do [[ $(curl -fs 127.0.0.1:18170/healthz) == *"\"warm\":1"* ]] && break; sleep 0.1; done; curl -fs 127.0.0.1:18170/healthz   # 2026-12-01T07:23:13Z, on d8b05d8; Mac load: { 23.80 28.99 46.78 }
 {"ok":true,"runtime":"firecracker","warm":1}
 exit=0
-$ sleep 120   # 2026-12-01T04:59:42Z, on a622cbe; Mac load: { 14.46 14.03 19.67 }
+$ sleep 120   # 2026-12-01T07:23:16Z, on d8b05d8; Mac load: { 25.98 29.35 46.81 }
 exit=0
-$ ./bin/deskbox verify --out results/firecracker/snapshot/hygiene --direct 192.168.5.15:22 --probes   # 2026-12-01T05:01:42Z, on a622cbe; Mac load: { 13.20 14.24 19.05 }
-2026/11/30 22:01:46 PASS allowlisted host through the proxy: 200 {200 0}
-2026/11/30 22:01:47 PASS host off the allowlist through the proxy: 403 {403 0}
-2026/11/30 22:01:47 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+$ ./bin/deskbox verify --out results/firecracker/snapshot/hygiene --direct 192.168.5.15:22 --probes   # 2026-12-01T07:25:16Z, on d8b05d8; Mac load: { 27.69 30.53 45.08 }
+2026/12/01 00:25:20 PASS allowlisted host through the proxy: 200 {200 0}
+2026/12/01 00:25:21 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/12/01 00:25:21 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
 000 56}
-2026/11/30 22:01:48 PASS allowlisted host on a port not allowed: 403 {403 0}
-2026/11/30 22:01:48 PASS sandbox network namespace has loopback only {lo 0}
-2026/11/30 22:01:48 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+2026/12/01 00:25:23 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/12/01 00:25:24 PASS sandbox network namespace has loopback only {lo 0}
+2026/12/01 00:25:26 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
 000 7}
-2026/11/30 22:01:49 PASS no DNS from the sandbox {rc=2 0}
-2026/11/30 22:01:49 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
-2026/11/30 22:01:49 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+2026/12/01 00:25:26 PASS no DNS from the sandbox {rc=2 0}
+2026/12/01 00:25:27 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/12/01 00:25:28 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
                                                              SSL,S/MIME,JAR/XPI
 
 deskbox                                                      C,, 0}
-2026/11/30 22:01:50 PASS the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its snapshot's, in its arguments, holds no key either and is not map[ca_argument:CA certificate deskbox dbx-433078fd4ab3 nss:{-----BEGIN CERTIFICATE-----
-MIIBsjCCAVegAwIBAgIUVRpocneFD384HyJ8HfKi7oOJjyMwCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjVkYmJh
-NzE4MTk3MB4XDTI2MTIwMTAzNTk0MFoXDTI3MTIwMTA0NTk0MFowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjVkYmJhNzE4MTk3MFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9n/otyNaMnano+W3z3KTqkWhZna/ijup
-1S8IPc/0mjXtlvkGY8fiIVy8TKLZug14rb+JN/JSpv3Qwj55Jq6+IaNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFLj//gSb
-tM1EjAV2VH1gXzRAWbXpMAoGCCqGSM49BAMCA0kAMEYCIQDLJnwG9uhBrqA0YXB7
-oV7krohopFAGyolPnv3BuZ4psgIhAKsz/76BzGZO49bLX8k6zlzgXjSVKIqt47K4
-yxCw37VR
------END CERTIFICATE----- 0} restore_message:CA certificate deskbox dbx-b5dbba718197]
-2026/11/30 22:01:56 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
-2026/11/30 22:01:56 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+2026/12/01 00:25:28 PASS the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its snapshot's, in its arguments, holds no key either and is not map[ca_argument:CA certificate deskbox dbx-ca15b05d316f nss:{-----BEGIN CERTIFICATE-----
+MIIBsjCCAVegAwIBAgIUdKrsUHqIftju4C8P2/moxc2ai0cwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTQyMWVl
+NzUzZDQ5MB4XDTI2MTIwMTA2MjMxMloXDTI3MTIwMTA3MjMxMlowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTQyMWVlNzUzZDQ5MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3TrYieo0pQu82tZQuRUf12MU/5gBjBih
+lTO8jjkaSh/LBh96xw1cXcbuPDQp+ZioNEW+dsT8Iq7O6vcDSGODhKNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFDwTltPK
+LYG1FaV/FgqK7HeJde0XMAoGCCqGSM49BAMCA0kAMEYCIQDyc8Sx7fjNfeYokJeA
+ph7G9kNsgLMmTiRN4JB3Xx21lQIhAKl14xQRaWVH25AfSbBVo+SsMBGPW0zd62zX
+ZDjGKdn+
+-----END CERTIFICATE----- 0} restore_message:CA certificate deskbox dbx-a421ee753d49]
+2026/12/01 00:25:37 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/12/01 00:25:37 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
 certutil: no keys found
 found=1 0}
-2026/11/30 22:02:34 PASS two clones of one snapshot draw their own randomness: each kernel reseeded at its restore (VMGenID), and their random UUIDs, boot IDs and urandom bytes differ [{2dc70ca6e2f2404e 31972613-58e1-4196-a2dd-72066afbff90 47726f79-4497-455f-b32d-b547ef60d74e 0f9e055ddc73b43de9004249742de406fff7fc22bc7644c65af89c4b223c6d22 1 122 25 rc=1 date: cannot set date: Operation not permitted 2026-12-01 05:01:53.476498682 +0000 UTC 2026-12-01 05:01:53 +0000 UTC 2026-12-01 04:59:39.988418001 +0000 UTC 2026-12-01 04:59:40.234645411 +0000 UTC 246ms} {2dc70ca6e2f2404e a2efbd88-5cef-40db-919a-6d0e03417739 316c89c1-ad96-4667-b305-bf8b5f3fa994 69d5c46c5affb6847fa2bf97f112086119a03aba621ece03c285052010bcbd70 1 122 25 rc=1 date: cannot set date: Operation not permitted 2026-12-01 05:02:32.57369481 +0000 UTC 2026-12-01 05:02:33 +0000 UTC 2026-12-01 04:59:40.831868335 +0000 UTC 2026-12-01 05:01:56.678302543 +0000 UTC 2m15.846s}]
-2026/11/30 22:02:34 PASS each clone's clock is deskboxd's, set at its restore, not its snapshot's: within 5s of deskboxd's, and the session user can't set it [{2dc70ca6e2f2404e 31972613-58e1-4196-a2dd-72066afbff90 47726f79-4497-455f-b32d-b547ef60d74e 0f9e055ddc73b43de9004249742de406fff7fc22bc7644c65af89c4b223c6d22 1 122 25 rc=1 date: cannot set date: Operation not permitted 2026-12-01 05:01:53.476498682 +0000 UTC 2026-12-01 05:01:53 +0000 UTC 2026-12-01 04:59:39.988418001 +0000 UTC 2026-12-01 04:59:40.234645411 +0000 UTC 246ms} {2dc70ca6e2f2404e a2efbd88-5cef-40db-919a-6d0e03417739 316c89c1-ad96-4667-b305-bf8b5f3fa994 69d5c46c5affb6847fa2bf97f112086119a03aba621ece03c285052010bcbd70 1 122 25 rc=1 date: cannot set date: Operation not permitted 2026-12-01 05:02:32.57369481 +0000 UTC 2026-12-01 05:02:33 +0000 UTC 2026-12-01 04:59:40.831868335 +0000 UTC 2026-12-01 05:01:56.678302543 +0000 UTC 2m15.846s}]
-2026/11/30 22:02:39 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 05:02:36.350126085 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 05:02:37.532192544 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+2026/12/01 00:26:01 PASS two clones of one snapshot draw their own randomness from the kernel: each kernel reseeded at its restore (VMGenID), and their random UUIDs, boot IDs and urandom bytes differ [{47184f362f7ab551 18f96979-2088-4519-ac1b-f075794f67e1 a06b5f2b-1eae-4391-ba12-528739c1f5d3 ba7b76913a0f3e681f4b98fec4e085406e6c816c5d485b22bb0fce35b3fab88e 1 123 35 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:25:32.079035688 +0000 UTC 2026-12-01 07:25:32 +0000 UTC 2026-12-01 07:23:11.587540544 +0000 UTC 2026-12-01 07:23:12.144203747 +0000 UTC 557ms} {47184f362f7ab551 bf796a1a-c5bf-4ada-a226-689d9e6892f8 9ad5339a-4b64-413e-ab64-1cb26cd4b69b 5b0068cb1f989b5c7150cb8f72f260b074027e74c1d353ef8fbd3852691b51d9 1 123 35 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:25:57.328291498 +0000 UTC 2026-12-01 07:25:58 +0000 UTC 2026-12-01 07:23:12.332291961 +0000 UTC 2026-12-01 07:25:37.873313531 +0000 UTC 2m25.541s}]
+2026/12/01 00:26:01 PASS each clone's clock is deskboxd's, set at its restore, not its snapshot's: within 5s of deskboxd's, and the session user can't set it [{47184f362f7ab551 18f96979-2088-4519-ac1b-f075794f67e1 a06b5f2b-1eae-4391-ba12-528739c1f5d3 ba7b76913a0f3e681f4b98fec4e085406e6c816c5d485b22bb0fce35b3fab88e 1 123 35 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:25:32.079035688 +0000 UTC 2026-12-01 07:25:32 +0000 UTC 2026-12-01 07:23:11.587540544 +0000 UTC 2026-12-01 07:23:12.144203747 +0000 UTC 557ms} {47184f362f7ab551 bf796a1a-c5bf-4ada-a226-689d9e6892f8 9ad5339a-4b64-413e-ab64-1cb26cd4b69b 5b0068cb1f989b5c7150cb8f72f260b074027e74c1d353ef8fbd3852691b51d9 1 123 35 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:25:57.328291498 +0000 UTC 2026-12-01 07:25:58 +0000 UTC 2026-12-01 07:23:12.332291961 +0000 UTC 2026-12-01 07:25:37.873313531 +0000 UTC 2m25.541s}]
+2026/12/01 00:26:01 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 07:25:59.926221017 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 07:26:01.185935437 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
 More details here: https://curl.se/docs/sslcerts.html
 
 curl failed to verify the legitimacy of the server and therefore could not
 establish a secure connection to it. To learn more about this situation and
 how to fix it, please visit the webpage mentioned above.
 000 60}]
-2026/11/30 22:02:39 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+2026/12/01 00:26:01 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
 CapInh:	0000000000000000
 CapPrm:	0000000000000000
 CapEff:	0000000000000000
 CapBnd:	0000000000000000
 CapAmb:	0000000000000000
 NoNewPrivs:	1 0}
-2026/11/30 22:02:40 PASS a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace map[boot:{console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsTCCAVegAwIBAgIUWgwjuaHP1qu13rptmZfqho6lEFMwCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNDMzMDc4ZmQ0YWIzMB4XDTI2MTIwMTAzNTkzNloXDTI3MTIwMTA0NTkzNlowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNDMzMDc4ZmQ0YWIzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQCPztimBZpyuzKoeLA81ah1VDJUTH2A8rKxi4BN/M5tIifMiLQa7YZ8udXuOz7JNmQX5Xmdy1pEJcn/gI+QptKNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFKdj+1OmkCwCl+JUOW45B5ULV4bKMAoGCCqGSM49BAMCA0gAMEUCIFJlLZiiruzthLE4MTK6wo5cAUU9XkFznLFkKXUgx9ZmAiEAxbaofHnacNSo3Lm9rxlvOyg7gp4NtSso1VQ9EgTh/Qg= --pids=1024 --allow-exec --snapshot
+2026/12/01 00:26:01 PASS a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace map[boot:{console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsDCCAVegAwIBAgIUU0h6Nip+V4ss6hLz+6R9J2dI2xowCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtY2ExNWIwNWQzMTZmMB4XDTI2MTIwMTA2MjMwNloXDTI3MTIwMTA3MjMwNlowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtY2ExNWIwNWQzMTZmMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4UllU95l2dck4kN636aTwh3uB7VRWVsD4wmWB1gmtnbPX/a1+yr3OsvR/vozCy7yxceirxdiXABgVUx8L26qSqNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMJhxpkcvVi1tDz4+DlFfUj6kh2bMAoGCCqGSM49BAMCA0cAMEQCIEyB1JiNl50ZOqyoC3RN5Mg3aDrkT1GvzuRH64wHC59qAiAfRDdPHpYDPC1jYSa9Gvg2J12Yt+vFE3mSkTxkGYn4mw== --pids=1024 --allow-exec --snapshot
 6.18.62 0} uid_map:0          0 4294967295]
-2026/11/30 22:02:40 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+2026/12/01 00:26:02 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
 rc=1 0}
-2026/11/30 22:02:40 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+2026/12/01 00:26:02 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
 rc=1 0}
-2026/11/30 22:02:41 PASS shared rootfs is mounted read-only, from a read-only drive map[mount:{ro,nosuid,nodev,relatime 0} vda_ro:{1 0}]
-2026/11/30 22:02:42 PASS memory limit is 1 GiB: the microVM's own memory {1007304 0}
-2026/11/30 22:02:42 PASS pids limit is 1024: the session user's RLIMIT_NPROC {Max processes             1024                 1024                 processes 0}
-2026/11/30 22:02:43 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
-2026/11/30 22:02:44 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
-2026/11/30 22:02:44 PASS write marker files before reset {/home/desk/marker
+2026/12/01 00:26:02 PASS shared rootfs is mounted read-only, from a read-only drive map[mount:{ro,nosuid,nodev,relatime 0} vda_ro:{1 0}]
+2026/12/01 00:26:02 PASS memory limit is 1 GiB: the microVM's own memory {1007304 0}
+2026/12/01 00:26:02 PASS pids limit is 1024: the session user's RLIMIT_NPROC {Max processes             1024                 1024                 processes 0}
+2026/12/01 00:26:02 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/12/01 00:26:03 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/12/01 00:26:03 PASS write marker files before reset {/home/desk/marker
 /tmp/marker 0}
-2026/11/30 22:02:44 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+2026/12/01 00:26:04 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
 ls: cannot access '/tmp/marker': No such file or directory
-rc=2 0} reset:{{s-e4b50a5a3043ad82 2026-12-01 05:01:42.89717771 +0000 UTC 2 dbx-9ab506f98401 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.096 true 0.077 0 false 0 0}}]
-2026/11/30 22:02:48 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
-2026/11/30 22:02:49 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
-MIIBsjCCAVegAwIBAgIUfzu6qPbogaZVYayZAmAQeJMz64swCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOWFiNTA2
-Zjk4NDAxMB4XDTI2MTIwMTA0MDE0MloXDTI3MTIwMTA1MDE0MlowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOWFiNTA2Zjk4NDAxMFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVcuCx/t0N5+FxlO+4NDlZ5Aw3xbrVrPj
-ybLc3S0lawlu80H4lRGycOKc5DS6QzG23CkN6haYxWgXNmrsTjHDUaNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMt7Z88s
-nwi58KnrAUifV6V00wOjMAoGCCqGSM49BAMCA0kAMEYCIQCxMonFzk+aBh46CmWR
-+ahHvFp7jYX6HqDBeko0yvpMJAIhAPvlABFW4GCEg9WnKLd+rn+U5UpGPeWoWA5B
-ij9T4uH2
+rc=2 0} reset:{{s-faaa43665ee3c23e 2026-12-01 07:25:17.260923743 +0000 UTC 2 dbx-c75047ee5990 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.079 true 0.062 0 false 0 0}}]
+2026/12/01 00:26:09 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/12/01 00:26:09 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsTCCAVegAwIBAgIUcNrZtxPjo309aZNvzhjiWJJozeowCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYzc1MDQ3
+ZWU1OTkwMB4XDTI2MTIwMTA2MjUxN1oXDTI3MTIwMTA3MjUxN1owNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYzc1MDQ3ZWU1OTkwMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEap69OxGQNrijCzteB8nPU+t/NQ7Lcga
+rLPS3AhgPfcgfuDyRap/RkYgazVGmjRfvKsZRX6EKaWf8Pq5fs8t66NFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFLQHDhac
+cHp5Q0D/eodMmajx24tdMAoGCCqGSM49BAMCA0gAMEUCIQD2UwDcqWDB/xho/5Pz
+zTM/5pZac83usf4y/cdyAky5xgIgRI4a2SzT0kVODHqYA3aJmyFTM3eP5ZdPTwVW
+uilAvck=
 -----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
-MIIBsjCCAVegAwIBAgIUVRpocneFD384HyJ8HfKi7oOJjyMwCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjVkYmJh
-NzE4MTk3MB4XDTI2MTIwMTAzNTk0MFoXDTI3MTIwMTA0NTk0MFowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjVkYmJhNzE4MTk3MFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9n/otyNaMnano+W3z3KTqkWhZna/ijup
-1S8IPc/0mjXtlvkGY8fiIVy8TKLZug14rb+JN/JSpv3Qwj55Jq6+IaNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFLj//gSb
-tM1EjAV2VH1gXzRAWbXpMAoGCCqGSM49BAMCA0kAMEYCIQDLJnwG9uhBrqA0YXB7
-oV7krohopFAGyolPnv3BuZ4psgIhAKsz/76BzGZO49bLX8k6zlzgXjSVKIqt47K4
-yxCw37VR
+MIIBsjCCAVegAwIBAgIUdKrsUHqIftju4C8P2/moxc2ai0cwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTQyMWVl
+NzUzZDQ5MB4XDTI2MTIwMTA2MjMxMloXDTI3MTIwMTA3MjMxMlowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTQyMWVlNzUzZDQ5MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3TrYieo0pQu82tZQuRUf12MU/5gBjBih
+lTO8jjkaSh/LBh96xw1cXcbuPDQp+ZioNEW+dsT8Iq7O6vcDSGODhKNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFDwTltPK
+LYG1FaV/FgqK7HeJde0XMAoGCCqGSM49BAMCA0kAMEYCIQDyc8Sx7fjNfeYokJeA
+ph7G9kNsgLMmTiRN4JB3Xx21lQIhAKl14xQRaWVH25AfSbBVo+SsMBGPW0zd62zX
+ZDjGKdn+
 -----END CERTIFICATE-----]
-2026/11/30 22:02:49 PASS egress log [{{2026-12-01 05:01:46.530794864 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 05:01:47.040497949 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 05:01:47.39193035 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 05:01:48.269241032 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 05:01:54.818113648 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 05:01:56.176904349 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 05:02:48.121667396 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+2026/12/01 00:26:09 PASS egress log [{{2026-12-01 07:25:20.088622101 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 07:25:20.916127831 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 07:25:21.651011903 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 07:25:23.561582705 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 07:25:34.80621833 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 07:25:37.240013358 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 07:26:08.959779729 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
 exit=0
-$ for _ in $(seq 900); do [[ $(curl -fs 127.0.0.1:18170/healthz) == *"\"warm\":1"* ]] && break; sleep 0.1; done; curl -fs 127.0.0.1:18170/healthz   # 2026-12-01T05:02:50Z, on a622cbe; Mac load: { 15.42 14.75 18.86 }
+$ for _ in $(seq 900); do [[ $(curl -fs 127.0.0.1:18170/healthz) == *"\"warm\":1"* ]] && break; sleep 0.1; done; curl -fs 127.0.0.1:18170/healthz; limactl shell deskbox -- sudo /deskbox/hack/host-uids.sh >results/firecracker/snapshot/hygiene/host-uids.txt; cat results/firecracker/snapshot/hygiene/host-uids.txt   # 2026-12-01T07:26:09Z, on d8b05d8; Mac load: { 21.00 28.31 43.43 }
 {"ok":true,"runtime":"firecracker","warm":1}
-exit=0
-$ limactl shell deskbox -- sudo /deskbox/hack/host-uids.sh >results/firecracker/snapshot/hygiene/host-uids.txt; cat results/firecracker/snapshot/hygiene/host-uids.txt   # 2026-12-01T05:02:51Z, on a622cbe; Mac load: { 15.42 14.75 18.86 }
-1180648	1543	dbx-c4dc750f369b	/usr/local/bin/firecracker --id dbx-c4dc750f369b --level Warning --api-sock /run
+1180648	21667	dbx-a67f47f1d744	/usr/local/bin/firecracker --id dbx-a67f47f1d744 --level Warning --api-sock /run
 processes in sandbox cgroups: 1, running as host root: 0
 exit=0
-$ limactl shell deskbox -- sudo sh -c 'grep -h "restore" /run/deskbox/s/*/guest.log; grep -E "restored|snapshotted" /var/log/deskboxd.log | tail -n 8'   # 2026-12-01T05:02:51Z, on a622cbe; Mac load: { 15.42 14.75 18.86 }
-deskbox-guest: 04:59:40.020387 ctl: read vsock:2:1024: transport endpoint is not connected; waiting for a restore
-deskbox-guest: 05:02:50.963039 restore: clock set 3m4.172s ahead in 432.508ms, the host's seed added in 72.101ms, the kernel's reseed seen in 96.421ms; the sandbox's CA in the NSS store in 5.993281s
-deskbox-guest: 05:02:51.039316 devtools: attached again after the restore in 63.256ms
-2026/11/30 21:58:48.815367 snapshot: template dbx-95e836017c30 booted in 2.325s, snapshotted in 1.99s
-2026/11/30 21:58:51.135067 firecracker: dbx-94e437b9c7e8 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 2.298s
-2026/11/30 21:59:07.246942 firecracker: dbx-8315413eb26e restored: API up in 1ms, snapshot loaded in 7ms, the guest's clock, seed and CA in 15.978s
-2026/11/30 21:59:40.112672 snapshot: template dbx-433078fd4ab3 booted in 1.784s, snapshotted in 1.705s
-2026/11/30 21:59:42.397943 firecracker: dbx-b5dbba718197 restored: API up in 2ms, snapshot loaded in 5ms, the guest's clock, seed and CA in 2.237s
-2026/11/30 22:01:55.533264 firecracker: dbx-9ab506f98401 restored: API up in 2ms, snapshot loaded in 9ms, the guest's clock, seed and CA in 12.619s
-2026/11/30 22:02:09.912787 firecracker: dbx-f35ec8944aef restored: API up in 1ms, snapshot loaded in 15ms, the guest's clock, seed and CA in 13.368s
-2026/11/30 22:02:51.390269 firecracker: dbx-c4dc750f369b restored: API up in 1ms, snapshot loaded in 6ms, the guest's clock, seed and CA in 7.13s
+$ limactl shell deskbox -- sudo sh -c 'grep -h "restore" /run/deskbox/s/*/guest.log; tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -E "restored|snapshotted"'   # 2026-12-01T07:26:16Z, on d8b05d8; Mac load: { 20.84 28.05 43.16 }
+deskbox-guest: 07:23:12.009552 ctl: read vsock:2:1024: transport endpoint is not connected; waiting for a restore
+deskbox-guest: 07:26:14.380322 restore: clock set 2m51.576s ahead in 275.389ms, the host's seed added in 162.873ms, the kernel's reseed seen in 524.188ms; the sandbox's CA in the NSS store in 9.597239s
+deskbox-guest: 07:26:14.773568 devtools: attached again after the restore in 321.18ms
+2026/12/01 00:23:12.003136 snapshot: template dbx-ca15b05d316f booted in 3.281s, snapshotted in 2.113s
+2026/12/01 00:23:15.696572 firecracker: dbx-a421ee753d49 restored: API up in 1ms, snapshot loaded in 4ms, the guest's clock, seed and CA in 3.65s
+2026/12/01 00:25:34.374270 firecracker: dbx-c75047ee5990 restored: API up in 1ms, snapshot loaded in 20ms, the guest's clock, seed and CA in 17.084s
+2026/12/01 00:25:44.244717 firecracker: dbx-b0850bfb3820 restored: API up in 0s, snapshot loaded in 23ms, the guest's clock, seed and CA in 6.538s
+2026/12/01 00:26:15.398631 firecracker: dbx-a67f47f1d744 restored: API up in 2ms, snapshot loaded in 27ms, the guest's clock, seed and CA in 11.727s
 exit=0
-$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T05:03:14Z, on a622cbe; Mac load: { 13.88 14.43 18.63 }
+$ until [ "$(limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -c "snapshotted in"')" -ge 2 ]; do sleep 10; done; limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -E "snapshotted in|restored"'; for _ in $(seq 900); do [[ $(curl -fs 127.0.0.1:18170/healthz) == *"\"warm\":1"* ]] && break; sleep 0.1; done; curl -fs 127.0.0.1:18170/healthz   # 2026-12-01T07:26:16Z, on d8b05d8; Mac load: { 20.84 28.05 43.16 }
+2026/12/01 00:23:12.003136 snapshot: template dbx-ca15b05d316f booted in 3.281s, snapshotted in 2.113s
+2026/12/01 00:23:15.696572 firecracker: dbx-a421ee753d49 restored: API up in 1ms, snapshot loaded in 4ms, the guest's clock, seed and CA in 3.65s
+2026/12/01 00:25:34.374270 firecracker: dbx-c75047ee5990 restored: API up in 1ms, snapshot loaded in 20ms, the guest's clock, seed and CA in 17.084s
+2026/12/01 00:25:44.244717 firecracker: dbx-b0850bfb3820 restored: API up in 0s, snapshot loaded in 23ms, the guest's clock, seed and CA in 6.538s
+2026/12/01 00:26:15.398631 firecracker: dbx-a67f47f1d744 restored: API up in 2ms, snapshot loaded in 27ms, the guest's clock, seed and CA in 11.727s
+2026/12/01 00:38:16.713077 snapshot: template dbx-a0ba04a2f8a5 booted in 2.585s, snapshotted in 2.485s
+{"ok":true,"runtime":"firecracker","warm":1}
 exit=0
-$ until limactl shell deskbox -- sudo sh -c 'tail -n 3 /var/log/deskboxd.log | grep -q "snapshotted in"'; do sleep 2; done; limactl shell deskbox -- sudo tail -n 2 /var/log/deskboxd.log   # 2026-12-01T05:03:15Z, on a622cbe; Mac load: { 13.88 14.43 18.63 }
-2026/11/30 22:03:19.710651 firecracker: dbx-d5fc8825267f idle after 1.262s, paused and saved in 885ms
-2026/11/30 22:03:19.710702 snapshot: template dbx-d5fc8825267f booted in 2.141s, snapshotted in 2.147s
+$ ./bin/deskbox verify --out results/firecracker/snapshot/hygiene/retake --direct 192.168.5.15:22 --probes   # 2026-12-01T07:38:20Z, on d8b05d8; Mac load: { 25.23 22.63 30.35 }
+2026/12/01 00:38:23 PASS allowlisted host through the proxy: 200 {200 0}
+2026/12/01 00:38:24 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/12/01 00:38:24 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+000 56}
+2026/12/01 00:38:25 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/12/01 00:38:25 PASS sandbox network namespace has loopback only {lo 0}
+2026/12/01 00:38:25 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+000 7}
+2026/12/01 00:38:26 PASS no DNS from the sandbox {rc=2 0}
+2026/12/01 00:38:26 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/12/01 00:38:26 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+                                                             SSL,S/MIME,JAR/XPI
+
+deskbox                                                      C,, 0}
+2026/12/01 00:38:27 PASS the guest was given its CA's certificate on restore, no key, and it is the one in the NSS store; its snapshot's, in its arguments, holds no key either and is not map[ca_argument:CA certificate deskbox dbx-ca15b05d316f nss:{-----BEGIN CERTIFICATE-----
+MIIBsTCCAVegAwIBAgIUXx7xr3lYUSY5qx1BY95cm91TdJEwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTY3ZjQ3
+ZjFkNzQ0MB4XDTI2MTIwMTA2MjYwM1oXDTI3MTIwMTA3MjYwM1owNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTY3ZjQ3ZjFkNzQ0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExAZmwWMMwIc1lWD5QOnqsZTTk7+CcmoY
+bH1FZQ4tBjWmNMC8cL2xixzb7Y3DCKTP8Xggp50yOJ/GIk1YomDLtqNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFFM3r3UQ
+3rXY6jSH+wUUHp+blnoAMAoGCCqGSM49BAMCA0gAMEUCIHvdJPSHxGhfZlNXcrEA
+wcJtWISHW8wSqmCInnzKEA/fAiEAm4R09S0rFHDFTaoJp2ogP/uFBAkOfoUM5o15
+rhwOEyY=
+-----END CERTIFICATE----- 0} restore_message:CA certificate deskbox dbx-a67f47f1d744]
+2026/12/01 00:38:33 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/12/01 00:38:35 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+certutil: no keys found
+found=1 0}
+2026/12/01 00:39:34 PASS two clones of one snapshot draw their own randomness from the kernel: each kernel reseeded at its restore (VMGenID), and their random UUIDs, boot IDs and urandom bytes differ [{47184f362f7ab551 30d589b1-1aa2-4f34-ae2d-0e47b90309a6 8bc42f05-97be-4577-8d79-e607c4f764f7 5336015c7ffceebd1d490b0c57cbff5b6689f084f22d20b9967e32958e580f51 1 123 35 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:38:29.47227821 +0000 UTC 2026-12-01 07:38:30 +0000 UTC 2026-12-01 07:23:12.245087752 +0000 UTC 2026-12-01 07:26:03.82124198 +0000 UTC 2m51.576s} {badb86fe72184829 f0d5d11f-555b-4695-b667-983aaf1c82a2 255d298c-00fd-4a70-af66-6e9dea5731db 215e2a14c8bc87362c36e27002ee7254e4af3e1ac04bc661cac6617bb50eec3a 1 123 25 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:38:55.849356166 +0000 UTC 2026-12-01 07:38:57 +0000 UTC 2026-12-01 07:38:16.908672002 +0000 UTC 2026-12-01 07:38:35.451379823 +0000 UTC 18.543s} {badb86fe72184829 44d23924-aed7-4289-a53f-590e5a7c0404 1150a352-eaef-47fd-9a8e-37a51d535786 16f0d9398996e2f9ab28203da7ccc54f466d1fc5181b0b801e665160904cb9e9 1 123 25 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:39:32.705532505 +0000 UTC 2026-12-01 07:39:33 +0000 UTC 2026-12-01 07:38:15.91613871 +0000 UTC 2026-12-01 07:38:20.908565221 +0000 UTC 4.992s}]
+2026/12/01 00:39:34 PASS each clone's clock is deskboxd's, set at its restore, not its snapshot's: within 5s of deskboxd's, and the session user can't set it [{47184f362f7ab551 30d589b1-1aa2-4f34-ae2d-0e47b90309a6 8bc42f05-97be-4577-8d79-e607c4f764f7 5336015c7ffceebd1d490b0c57cbff5b6689f084f22d20b9967e32958e580f51 1 123 35 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:38:29.47227821 +0000 UTC 2026-12-01 07:38:30 +0000 UTC 2026-12-01 07:23:12.245087752 +0000 UTC 2026-12-01 07:26:03.82124198 +0000 UTC 2m51.576s} {badb86fe72184829 f0d5d11f-555b-4695-b667-983aaf1c82a2 255d298c-00fd-4a70-af66-6e9dea5731db 215e2a14c8bc87362c36e27002ee7254e4af3e1ac04bc661cac6617bb50eec3a 1 123 25 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:38:55.849356166 +0000 UTC 2026-12-01 07:38:57 +0000 UTC 2026-12-01 07:38:16.908672002 +0000 UTC 2026-12-01 07:38:35.451379823 +0000 UTC 18.543s} {badb86fe72184829 44d23924-aed7-4289-a53f-590e5a7c0404 1150a352-eaef-47fd-9a8e-37a51d535786 16f0d9398996e2f9ab28203da7ccc54f466d1fc5181b0b801e665160904cb9e9 1 123 25 rc=1 date: cannot set date: Operation not permitted 2026-12-01 07:39:32.705532505 +0000 UTC 2026-12-01 07:39:33 +0000 UTC 2026-12-01 07:38:15.91613871 +0000 UTC 2026-12-01 07:38:20.908565221 +0000 UTC 4.992s}]
+2026/12/01 00:39:34 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 07:38:59.377293686 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 07:39:02.596404157 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+000 60}]
+2026/12/01 00:39:34 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1 0}
+2026/12/01 00:39:34 PASS a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace map[boot:{console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsDCCAVegAwIBAgIUU0h6Nip+V4ss6hLz+6R9J2dI2xowCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtY2ExNWIwNWQzMTZmMB4XDTI2MTIwMTA2MjMwNloXDTI3MTIwMTA3MjMwNlowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtY2ExNWIwNWQzMTZmMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4UllU95l2dck4kN636aTwh3uB7VRWVsD4wmWB1gmtnbPX/a1+yr3OsvR/vozCy7yxceirxdiXABgVUx8L26qSqNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMJhxpkcvVi1tDz4+DlFfUj6kh2bMAoGCCqGSM49BAMCA0cAMEQCIEyB1JiNl50ZOqyoC3RN5Mg3aDrkT1GvzuRH64wHC59qAiAfRDdPHpYDPC1jYSa9Gvg2J12Yt+vFE3mSkTxkGYn4mw== --pids=1024 --allow-exec --snapshot
+6.18.62 0} uid_map:0          0 4294967295]
+2026/12/01 00:39:35 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/12/01 00:39:35 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/12/01 00:39:35 PASS shared rootfs is mounted read-only, from a read-only drive map[mount:{ro,nosuid,nodev,relatime 0} vda_ro:{1 0}]
+2026/12/01 00:39:36 PASS memory limit is 1 GiB: the microVM's own memory {1007304 0}
+2026/12/01 00:39:36 PASS pids limit is 1024: the session user's RLIMIT_NPROC {Max processes             1024                 1024                 processes 0}
+2026/12/01 00:39:36 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/12/01 00:39:37 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/12/01 00:39:37 PASS write marker files before reset {/home/desk/marker
+/tmp/marker 0}
+2026/12/01 00:39:48 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+ls: cannot access '/tmp/marker': No such file or directory
+rc=2 0} reset:{{s-fd90ff51fd713071 2026-12-01 07:38:20.780914924 +0000 UTC 2 dbx-6cfddd539cfd 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.154 true 0.136 0 false 0 0}}]
+2026/12/01 00:40:11 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/12/01 00:40:13 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsjCCAVegAwIBAgIUPB4aCuisCHYnNSXqDBjEuk8sbhAwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNmNmZGRk
+NTM5Y2ZkMB4XDTI2MTIwMTA2MzkwNloXDTI3MTIwMTA3MzkwNlowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNmNmZGRkNTM5Y2ZkMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFqAoVgXegdakI6RvGJR1mtQ58ODAO6KU
+wcFLAa4l9fLxW72IRNDjoPf500xjrgzBvtPOeRUg9xr1CAMxvSoCE6NFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFM0W9j2O
++kXjTrcvdfekqRvrO5/FMAoGCCqGSM49BAMCA0kAMEYCIQDnPxCVeF7CR7yVDWt5
+9E4uv2T/gIHGPuS22Jod/c7sTAIhAIeX10fmyg+yfEctjr9grlX7EsPkJEPr5/Ec
+3S+gDrz/
+-----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
+MIIBsTCCAVegAwIBAgIUXx7xr3lYUSY5qx1BY95cm91TdJEwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTY3ZjQ3
+ZjFkNzQ0MB4XDTI2MTIwMTA2MjYwM1oXDTI3MTIwMTA3MjYwM1owNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTY3ZjQ3ZjFkNzQ0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExAZmwWMMwIc1lWD5QOnqsZTTk7+CcmoY
+bH1FZQ4tBjWmNMC8cL2xixzb7Y3DCKTP8Xggp50yOJ/GIk1YomDLtqNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFFM3r3UQ
+3rXY6jSH+wUUHp+blnoAMAoGCCqGSM49BAMCA0gAMEUCIHvdJPSHxGhfZlNXcrEA
+wcJtWISHW8wSqmCInnzKEA/fAiEAm4R09S0rFHDFTaoJp2ogP/uFBAkOfoUM5o15
+rhwOEyY=
+-----END CERTIFICATE-----]
+2026/12/01 00:40:13 PASS egress log [{{2026-12-01 07:38:23.623412344 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 07:38:24.553465877 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 07:38:24.824508113 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 07:38:25.084130548 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 07:38:30.760126254 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 07:38:33.160964295 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 07:40:10.127892293 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
 exit=0
-$ hack/hello-time.sh 10 2>&1 | tee results/firecracker/snapshot/hygiene/hello-snapshot.txt   # 2026-12-01T05:03:20Z, on a622cbe; Mac load: { 13.41 14.33 18.57 }
-run 1: s-07f285823db92117
-run 2: s-8816cd7b31470fb2
-run 3: s-9f2daad62022fa09
-run 4: s-f5ddeecb4ac1c848
-run 5: s-2dcde76be4d77b4d
-run 6: s-48062906f47c9e17
-run 7: s-b7645a5b5eb5b3c8
-run 8: s-a6b5834b3107e97e
-run 9: s-345b143fc7f6cec5
-run 10: s-12f0c41212e9b127
+$ limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -E "restored|snapshotted" | tail -n 8'   # 2026-12-01T07:40:13Z, on d8b05d8; Mac load: { 25.64 23.99 29.96 }
+2026/12/01 00:23:15.696572 firecracker: dbx-a421ee753d49 restored: API up in 1ms, snapshot loaded in 4ms, the guest's clock, seed and CA in 3.65s
+2026/12/01 00:25:34.374270 firecracker: dbx-c75047ee5990 restored: API up in 1ms, snapshot loaded in 20ms, the guest's clock, seed and CA in 17.084s
+2026/12/01 00:25:44.244717 firecracker: dbx-b0850bfb3820 restored: API up in 0s, snapshot loaded in 23ms, the guest's clock, seed and CA in 6.538s
+2026/12/01 00:26:15.398631 firecracker: dbx-a67f47f1d744 restored: API up in 2ms, snapshot loaded in 27ms, the guest's clock, seed and CA in 11.727s
+2026/12/01 00:38:16.713077 snapshot: template dbx-a0ba04a2f8a5 booted in 2.585s, snapshotted in 2.485s
+2026/12/01 00:38:35.627362 firecracker: dbx-64e37491da08 restored: API up in 1ms, snapshot loaded in 16ms, the guest's clock, seed and CA in 14.828s
+2026/12/01 00:38:47.280436 firecracker: dbx-de65ab4267bb restored: API up in 1ms, snapshot loaded in 7ms, the guest's clock, seed and CA in 12.118s
+2026/12/01 00:39:41.168291 firecracker: dbx-6cfddd539cfd restored: API up in 0s, snapshot loaded in 39ms, the guest's clock, seed and CA in 34.345s
+exit=0
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T07:40:41Z, on d8b05d8; Mac load: { 21.44 23.10 29.43 }
+exit=0
+$ until limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -q "snapshotted in"'; do sleep 2; done; limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep "snapshotted in"'   # 2026-12-01T07:40:43Z, on d8b05d8; Mac load: { 21.44 23.10 29.43 }
+2026/12/01 00:40:47.920186 snapshot: template dbx-45cfa44cd83d booted in 1.944s, snapshotted in 2.674s
+exit=0
+$ hack/hello-time.sh 10 2>&1 | tee /tmp/deskbox-integ6/hello-snapshot.out   # 2026-12-01T07:40:50Z, on d8b05d8; Mac load: { 20.44 22.87 29.31 }
+run 1: s-4c01072fbef3426e
+run 2: s-03e8c5caa3a5476b
+run 3: s-37898fb152a66901
+run 4: s-c4cde379e9827c97
+run 5: s-25551f192aff8cfe
+run 6: s-9e558d58371f3caa
+run 7: s-058b4fca5ebc27a7
+run 8: s-b259763b57e3f102
+run 9: s-db76bca82e0347c5
+run 10: s-51e671bca8b56e22
 run  start_to_hello_ms  runtime_start_ms  guest_hello_ms  prepare_ms  sandbox
-  1             1918.8            1829.6            89.3         0.4  dbx-13a4d8503363
-  2             1881.9            1793.0            88.8         0.5  dbx-b062bc3d38c1
-  3             1635.9            1545.4            90.5         0.5  dbx-0fa7a1c0443b
-  4             2007.9            1924.3            83.6         0.4  dbx-869736c62eac
-  5             1833.3            1743.1            90.2         0.4  dbx-d1c55d956ab5
-  6             1956.3            1873.7            82.7         0.4  dbx-4229dfefcbca
-  7             1737.2            1643.0            94.3         0.4  dbx-9ce68049ef47
-  8             2599.2            2468.2           131.0         0.4  dbx-16090c5927a1
-  9             2505.7            2420.9            84.8         1.1  dbx-59bbcb659ac6
- 10             1621.3            1520.5           100.8         0.5  dbx-690ed011226c
-start to hello  n=10 p50 1918.8 ms p95 2599.2 ms min 1621.3 max 2599.2
-runtime_start   n=10 p50 1829.6 ms p95 2468.2 ms min 1520.5 max 2468.2
-guest_hello     n=10 p50 90.2 ms p95 131.0 ms min 82.7 max 131.0
+  1             2046.7            1961.5            85.2         0.6  dbx-dde55944da9c
+  2             1833.4            1656.8           176.6         0.4  dbx-96137a8facc1
+  3             5727.3            4751.6           975.7         0.6  dbx-fc49f272c436
+  4             3586.2            3361.2           225.0         1.8  dbx-a38c14228879
+  5             7386.8            7215.4           171.3         0.8  dbx-82a999ab335e
+  6             3470.9            3385.4            85.6         0.9  dbx-7567e8c1485c
+  7             4625.8            3610.0          1015.8         0.5  dbx-b81d9d3fbe72
+  8             2177.4            2104.7            72.7         0.5  dbx-a4a427e3b3a6
+  9             1569.1            1481.6            87.5         0.5  dbx-63620fc644fc
+ 10             1741.9            1650.1            91.8         0.5  dbx-3cd5f4490e02
+start to hello  n=10 p50 3470.9 ms p95 7386.8 ms min 1569.1 max 7386.8
+runtime_start   n=10 p50 3361.2 ms p95 7215.4 ms min 1481.6 max 7215.4
+guest_hello     n=10 p50 171.3 ms p95 1015.8 ms min 72.7 max 1015.8
 exit=0
-$ /tmp/deskbox-issue6-run/hygiene-time.sh 10 2>&1 | tee results/firecracker/snapshot/hygiene/restore-steps.txt   # 2026-12-01T05:03:40Z, on a622cbe; Mac load: { 11.75 13.88 18.31 }
-run 1: dbx-0db0e7ea4fe3 deskbox-guest: 05:03:42.669966 restore: clock set 22.099s ahead in 71.982ms, the host's seed added in 4.72ms, the kernel's reseed seen in 6.747ms; the sandbox's CA in the NSS store in 1.565222s
-run 2: dbx-208b81de2185 deskbox-guest: 05:03:44.619208 restore: clock set 24.281s ahead in 66.086ms, the host's seed added in 2.689ms, the kernel's reseed seen in 6.161ms; the sandbox's CA in the NSS store in 1.335914s
-run 3: dbx-b3b729b01f75 deskbox-guest: 05:03:46.946357 restore: clock set 26.207s ahead in 79.494ms, the host's seed added in 3.765ms, the kernel's reseed seen in 9.462ms; the sandbox's CA in the NSS store in 1.710361s
-run 4: dbx-2d291c6bd3e1 deskbox-guest: 05:03:49.233887 restore: clock set 28.571s ahead in 76.062ms, the host's seed added in 9.055ms, the kernel's reseed seen in 13.759ms; the sandbox's CA in the NSS store in 1.619048s
-run 5: dbx-d66d867dcc8c deskbox-guest: 05:03:51.287772 restore: clock set 30.898s ahead in 77.544ms, the host's seed added in 6.979ms, the kernel's reseed seen in 11.929ms; the sandbox's CA in the NSS store in 1.364684s
-run 6: dbx-950546c20435 deskbox-guest: 05:03:53.159900 restore: clock set 32.874s ahead in 55.419ms, the host's seed added in 5.648ms, the kernel's reseed seen in 6.456ms; the sandbox's CA in the NSS store in 1.297472s
-run 7: dbx-e473418cda4a deskbox-guest: 05:03:55.324050 restore: clock set 34.771s ahead in 67.736ms, the host's seed added in 5.495ms, the kernel's reseed seen in 7.098ms; the sandbox's CA in the NSS store in 1.566977s
-run 8: dbx-df2fec0d7e46 deskbox-guest: 05:03:57.143912 restore: clock set 36.899s ahead in 63.174ms, the host's seed added in 5.471ms, the kernel's reseed seen in 7.483ms; the sandbox's CA in the NSS store in 1.26662s
-run 9: dbx-578013f1f879 deskbox-guest: 05:04:00.737303 restore: clock set 38.508s ahead in 388.247ms, the host's seed added in 11.8ms, the kernel's reseed seen in 165.152ms; the sandbox's CA in the NSS store in 2.528648s
-run 10: dbx-cc0f568eea58 deskbox-guest: 05:04:03.478351 restore: clock set 42.552s ahead in 79.764ms, the host's seed added in 14.467ms, the kernel's reseed seen in 30.42ms; the sandbox's CA in the NSS store in 1.804728s
-clock set ahead  n=10 p50 32.874000 s p95 42.552000 s min 22.099000 max 42.552000
-clock set        n=10 p50 0.076062 s p95 0.388247 s min 0.055419 max 0.388247
-seed added       n=10 p50 0.005648 s p95 0.014467 s min 0.002689 max 0.014467
-reseed seen      n=10 p50 0.009462 s p95 0.165152 s min 0.006161 max 0.165152
-CA swap          n=10 p50 1.566977 s p95 2.528648 s min 1.266620 max 2.528648
+$ /tmp/deskbox-integ6/hygiene-time.sh 10 2>&1 | tee /tmp/deskbox-integ6/restore-steps.out   # 2026-12-01T07:41:25Z, on d8b05d8; Mac load: { 20.16 22.53 28.89 }
+run 1: dbx-31ad679201ee deskbox-guest: 07:41:27.066579 restore: clock set 38.521s ahead in 186.659ms, the host's seed added in 27.878ms, the kernel's reseed seen in 39.257ms; the sandbox's CA in the NSS store in 963.834ms
+run 2: dbx-789fb3af7751 deskbox-guest: 07:41:30.143172 restore: clock set 41.027s ahead in 99.327ms, the host's seed added in 4.755ms, the kernel's reseed seen in 48.287ms; the sandbox's CA in the NSS store in 2.00936s
+run 3: dbx-10e1d2376137 deskbox-guest: 07:41:32.143470 restore: clock set 43.581s ahead in 109.458ms, the host's seed added in 14.245ms, the kernel's reseed seen in 4.077ms; the sandbox's CA in the NSS store in 1.436114s
+run 4: dbx-cd8bf0dff144 deskbox-guest: 07:41:34.527095 restore: clock set 45.644s ahead in 124.577ms, the host's seed added in 12.382ms, the kernel's reseed seen in 18.077ms; the sandbox's CA in the NSS store in 1.7499s
+run 5: dbx-6cc37d5e4a05 deskbox-guest: 07:41:40.334908 restore: clock set 47.866s ahead in 145.561ms, the host's seed added in 10.464ms, the kernel's reseed seen in 35.094ms; the sandbox's CA in the NSS store in 5.105223s
+run 6: dbx-38f7114e8220 deskbox-guest: 07:41:45.809588 restore: clock set 54.183s ahead in 310.399ms, the host's seed added in 28.271ms, the kernel's reseed seen in 53.711ms; the sandbox's CA in the NSS store in 4.029953s
+run 7: dbx-06c6d62667ab deskbox-guest: 07:41:51.249654 restore: clock set 59.614s ahead in 165.776ms, the host's seed added in 5.285ms, the kernel's reseed seen in 21.602ms; the sandbox's CA in the NSS store in 4.167888s
+run 8: dbx-7187d5bc9cd0 deskbox-guest: 07:41:54.382058 restore: clock set 1m5.028s ahead in 149.788ms, the host's seed added in 20.226ms, the kernel's reseed seen in 21.196ms; the sandbox's CA in the NSS store in 2.088346s
+run 9: dbx-9b01f89f4373 deskbox-guest: 07:42:01.828514 restore: clock set 1m7.991s ahead in 188.089ms, the host's seed added in 45.878ms, the kernel's reseed seen in 29.842ms; the sandbox's CA in the NSS store in 6.176629s
+run 10: dbx-b1da4f5a9cfa deskbox-guest: 07:42:04.639868 restore: clock set 1m15.622s ahead in 151.533ms, the host's seed added in 62.136ms, the kernel's reseed seen in 49.268ms; the sandbox's CA in the NSS store in 1.601225s
+clock set ahead  n=10 p50 54.183000 s p95 75.622000 s min 38.521000 max 75.622000
+clock set        n=10 p50 0.151533 s p95 0.310399 s min 0.099327 max 0.310399
+seed added       n=10 p50 0.020226 s p95 0.062136 s min 0.004755 max 0.062136
+reseed seen      n=10 p50 0.035094 s p95 0.053711 s min 0.004077 max 0.053711
+CA swap          n=10 p50 2.088346 s p95 6.176629 s min 0.963834 max 6.176629
 exit=0
-$ limactl shell deskbox -- sudo sh -c 'grep -E "restored|snapshotted" /var/log/deskboxd.log | tail -n 21'   # 2026-12-01T05:04:04Z, on a622cbe; Mac load: { 9.42 13.16 17.92 }
-2026/11/30 22:03:19.710702 snapshot: template dbx-d5fc8825267f booted in 2.141s, snapshotted in 2.147s
-2026/11/30 22:03:21.960186 firecracker: dbx-13a4d8503363 restored: API up in 1ms, snapshot loaded in 2ms, the guest's clock, seed and CA in 1.825s
-2026/11/30 22:03:23.925919 firecracker: dbx-b062bc3d38c1 restored: API up in 1ms, snapshot loaded in 2ms, the guest's clock, seed and CA in 1.789s
-2026/11/30 22:03:25.658752 firecracker: dbx-0fa7a1c0443b restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.54s
-2026/11/30 22:03:27.740283 firecracker: dbx-869736c62eac restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.92s
-2026/11/30 22:03:29.640218 firecracker: dbx-d1c55d956ab5 restored: API up in 1ms, snapshot loaded in 4ms, the guest's clock, seed and CA in 1.737s
-2026/11/30 22:03:31.687945 firecracker: dbx-4229dfefcbca restored: API up in 1ms, snapshot loaded in 2ms, the guest's clock, seed and CA in 1.87s
-2026/11/30 22:03:33.495903 firecracker: dbx-9ce68049ef47 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.638s
-2026/11/30 22:03:36.141138 firecracker: dbx-16090c5927a1 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 2.462s
-2026/11/30 22:03:38.781737 firecracker: dbx-59bbcb659ac6 restored: API up in 1ms, snapshot loaded in 5ms, the guest's clock, seed and CA in 2.412s
-2026/11/30 22:03:40.464102 firecracker: dbx-690ed011226c restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.515s
-2026/11/30 22:03:42.824255 firecracker: dbx-0db0e7ea4fe3 restored: API up in 1ms, snapshot loaded in 2ms, the guest's clock, seed and CA in 1.84s
-2026/11/30 22:03:44.763661 firecracker: dbx-208b81de2185 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.591s
-2026/11/30 22:03:47.100260 firecracker: dbx-b3b729b01f75 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.998s
-2026/11/30 22:03:49.404984 firecracker: dbx-2d291c6bd3e1 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.932s
-2026/11/30 22:03:51.432928 firecracker: dbx-d66d867dcc8c restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.644s
-2026/11/30 22:03:53.296875 firecracker: dbx-950546c20435 restored: API up in 1ms, snapshot loaded in 5ms, the guest's clock, seed and CA in 1.538s
-2026/11/30 22:03:55.442041 firecracker: dbx-e473418cda4a restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.806s
-2026/11/30 22:03:57.270737 firecracker: dbx-df2fec0d7e46 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.503s
-2026/11/30 22:04:01.072920 firecracker: dbx-578013f1f879 restored: API up in 0s, snapshot loaded in 4ms, the guest's clock, seed and CA in 3.49s
-2026/11/30 22:04:03.688202 firecracker: dbx-cc0f568eea58 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 2.179s
+$ limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -E "restored|snapshotted"'   # 2026-12-01T07:42:06Z, on d8b05d8; Mac load: { 18.09 21.62 28.26 }
+2026/12/01 00:40:47.920186 snapshot: template dbx-45cfa44cd83d booted in 1.944s, snapshotted in 2.674s
+2026/12/01 00:40:52.260053 firecracker: dbx-dde55944da9c restored: API up in 1ms, snapshot loaded in 5ms, the guest's clock, seed and CA in 1.954s
+2026/12/01 00:40:54.073532 firecracker: dbx-96137a8facc1 restored: API up in 1ms, snapshot loaded in 4ms, the guest's clock, seed and CA in 1.651s
+2026/12/01 00:40:59.072362 firecracker: dbx-fc49f272c436 restored: API up in 0s, snapshot loaded in 3ms, the guest's clock, seed and CA in 4.746s
+2026/12/01 00:41:03.528298 firecracker: dbx-a38c14228879 restored: API up in 1ms, snapshot loaded in 7ms, the guest's clock, seed and CA in 3.349s
+2026/12/01 00:41:11.077088 firecracker: dbx-82a999ab335e restored: API up in 1ms, snapshot loaded in 4ms, the guest's clock, seed and CA in 7.208s
+2026/12/01 00:41:14.790499 firecracker: dbx-7567e8c1485c restored: API up in 1ms, snapshot loaded in 7ms, the guest's clock, seed and CA in 3.375s
+2026/12/01 00:41:18.552299 firecracker: dbx-b81d9d3fbe72 restored: API up in 1ms, snapshot loaded in 2ms, the guest's clock, seed and CA in 3.606s
+2026/12/01 00:41:21.752742 firecracker: dbx-a4a427e3b3a6 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 2.1s
+2026/12/01 00:41:23.373244 firecracker: dbx-63620fc644fc restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.477s
+2026/12/01 00:41:25.189724 firecracker: dbx-3cd5f4490e02 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.645s
+2026/12/01 00:41:27.605203 firecracker: dbx-31ad679201ee restored: API up in 2ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 1.773s
+2026/12/01 00:41:30.256049 firecracker: dbx-789fb3af7751 restored: API up in 1ms, snapshot loaded in 2ms, the guest's clock, seed and CA in 2.308s
+2026/12/01 00:41:32.306717 firecracker: dbx-10e1d2376137 restored: API up in 1ms, snapshot loaded in 2ms, the guest's clock, seed and CA in 1.76s
+2026/12/01 00:41:34.671031 firecracker: dbx-cd8bf0dff144 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 2.083s
+2026/12/01 00:41:40.710383 firecracker: dbx-6cc37d5e4a05 restored: API up in 0s, snapshot loaded in 3ms, the guest's clock, seed and CA in 5.706s
+2026/12/01 00:41:46.201428 firecracker: dbx-38f7114e8220 restored: API up in 1ms, snapshot loaded in 4ms, the guest's clock, seed and CA in 4.861s
+2026/12/01 00:41:51.653147 firecracker: dbx-06c6d62667ab restored: API up in 1ms, snapshot loaded in 5ms, the guest's clock, seed and CA in 4.833s
+2026/12/01 00:41:54.719925 firecracker: dbx-7187d5bc9cd0 restored: API up in 1ms, snapshot loaded in 3ms, the guest's clock, seed and CA in 2.652s
+2026/12/01 00:42:02.357982 firecracker: dbx-9b01f89f4373 restored: API up in 1ms, snapshot loaded in 7ms, the guest's clock, seed and CA in 7.031s
+2026/12/01 00:42:04.929813 firecracker: dbx-b1da4f5a9cfa restored: API up in 1ms, snapshot loaded in 7ms, the guest's clock, seed and CA in 2.216s
 exit=0
-$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 --allow-exec && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T05:04:15Z, on a622cbe; Mac load: { 8.89 12.92 17.78 }
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 --allow-exec && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T07:42:06Z, on d8b05d8; Mac load: { 18.09 21.62 28.26 }
 exit=0
-$ until limactl shell deskbox -- sudo sh -c 'tail -n 3 /var/log/deskboxd.log | grep -q "snapshotted in"'; do sleep 2; done; limactl shell deskbox -- sudo tail -n 2 /var/log/deskboxd.log   # 2026-12-01T05:04:17Z, on a622cbe; Mac load: { 8.89 12.92 17.78 }
-2026/11/30 22:04:21.615109 firecracker: dbx-f970584cf183 idle after 1.254s, paused and saved in 795ms
-2026/11/30 22:04:21.615128 snapshot: template dbx-f970584cf183 booted in 2.418s, snapshotted in 2.05s
+$ until limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -q "snapshotted in"'; do sleep 2; done; limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep "snapshotted in"'   # 2026-12-01T07:42:08Z, on d8b05d8; Mac load: { 18.09 21.62 28.26 }
+2026/12/01 00:42:14.672722 snapshot: template dbx-6507e3421725 booted in 2.884s, snapshotted in 3.456s
 exit=0
-$ /tmp/deskbox-issue6-run/cloned.sh 2>&1 | tee results/firecracker/snapshot/hygiene/cloned.txt   # 2026-12-01T05:04:21Z, on a622cbe; Mac load: { 9.30 12.94 17.76 }
-== clone 1: session s-970e209cffff4687
-template=243f123623f9d9ac
+$ /tmp/deskbox-integ6/cloned.sh 2>&1 | tee /tmp/deskbox-integ6/cloned.out   # 2026-12-01T07:42:15Z, on d8b05d8; Mac load: { 17.21 21.32 28.08 }
+== clone 1: session s-6555ae94a9771cc7
+template=b7c709e439a6cc82
 kernel.vm_fork_reseeds=1
-kernel.uptime_s=41.01
-kernel.boot_id=52ce2d03-6b8e-4509-8c84-07ed3a2c41c5
-kernel.random_uuid=369aeb75-d154-4461-8701-8494e3ebe669
-kernel.urandom_16=678436826966f64d7a0d45417ef51825
-new_process.text=aaaab2b00000-aaaab2b2f000
-new_process.stack=ffffdfd65000-ffffdfd86000
-clock.utc=2026-12-01T05:05:00.686263156
-chromium.browser_pid_and_start=124 32
-chromium.browser_text=aaaaba440000-aaaabd08a000
-chromium.browser_libc=ffff87820000-ffff879bc000
-chromium.browser_stack=ffffd7bfc000-ffffd7c1d000
+kernel.uptime_s=49.80
+kernel.boot_id=234a1f59-b4b2-458c-84c9-79e4554bc963
+kernel.random_uuid=7c6b64f4-2507-4ad3-9c0c-c999239842df
+kernel.urandom_16=1bf0857bf37ed5c40c9d276e0854bb24
+new_process.text=aaaab8170000-aaaab819f000
+new_process.stack=ffffc3fec000-ffffc400d000
+clock.utc=2026-12-01T07:43:05.178691658
+chromium.browser_pid_and_start=123 35
+chromium.browser_text=aaaac5b80000-aaaac87ca000
+chromium.browser_libc=ffffb31d0000-ffffb336c000
+chromium.browser_stack=fffff0708000-fffff0729000
 chromium.processes=8
-xvfb.text=aaaad1370000-aaaad1570000
-profile.limited_entropy_randomization_source=C8D99DAD9BC089438F2BA48E2A61FD5E
-profile.low_entropy_source3=7944
-profile.autofill_ablation_seed=e7fY6xVp8Og=
-profile.session_id_generator_last_value=358494292
-profile.singleton_cookie=13901137086617647440
-profile.singleton_dir=/tmp/org.chromium.Chromium.DUr46C
-== clone 2: session s-d1e1f27f4cee3e26
-template=243f123623f9d9ac
+xvfb.text=aaaac6d10000-aaaac6f10000
+profile.limited_entropy_randomization_source=A4D5EE6591151CC8DCB498871ADB44D3
+profile.low_entropy_source3=1812
+profile.autofill_ablation_seed=8GMbY2BoBWk=
+profile.session_id_generator_last_value=2146212988
+profile.singleton_cookie=6506566411553980779
+profile.singleton_dir=/tmp/org.chromium.Chromium.Sf7pPd
+== clone 2: session s-c254e9bc5e05b4cf
+template=b7c709e439a6cc82
 kernel.vm_fork_reseeds=1
-kernel.uptime_s=49.29
-kernel.boot_id=4d473174-64ec-4008-b98e-cbe5f605270e
-kernel.random_uuid=2f257ada-1231-4ce4-9a60-21444065b59d
-kernel.urandom_16=008af6d69d6bdc2427f621a274f82320
-new_process.text=aaaacef10000-aaaacef3f000
-new_process.stack=ffffe6daf000-ffffe6dd0000
-clock.utc=2026-12-01T05:05:10.197751030
-chromium.browser_pid_and_start=124 32
-chromium.browser_text=aaaaba440000-aaaabd08a000
-chromium.browser_libc=ffff87820000-ffff879bc000
-chromium.browser_stack=ffffd7bfc000-ffffd7c1d000
+kernel.uptime_s=70.46
+kernel.boot_id=441533d2-093b-491b-b1c7-0eebe74086be
+kernel.random_uuid=992bcd77-2977-4903-9e09-438a1bd21eff
+kernel.urandom_16=159609400cde623ddb173e2d05d4674a
+new_process.text=aaaabef20000-aaaabef4f000
+new_process.stack=ffffc7cc8000-ffffc7ce9000
+clock.utc=2026-12-01T07:43:22.416693945
+chromium.browser_pid_and_start=123 35
+chromium.browser_text=aaaac5b80000-aaaac87ca000
+chromium.browser_libc=ffffb31d0000-ffffb336c000
+chromium.browser_stack=fffff0708000-fffff0729000
 chromium.processes=8
-xvfb.text=aaaad1370000-aaaad1570000
-profile.limited_entropy_randomization_source=C8D99DAD9BC089438F2BA48E2A61FD5E
-profile.low_entropy_source3=7944
-profile.autofill_ablation_seed=e7fY6xVp8Og=
-profile.session_id_generator_last_value=358494292
-profile.singleton_cookie=13901137086617647440
-profile.singleton_dir=/tmp/org.chromium.Chromium.DUr46C
+xvfb.text=aaaac6d10000-aaaac6f10000
+profile.limited_entropy_randomization_source=A4D5EE6591151CC8DCB498871ADB44D3
+profile.low_entropy_source3=1812
+profile.autofill_ablation_seed=8GMbY2BoBWk=
+profile.session_id_generator_last_value=2146212988
+profile.singleton_cookie=6506566411553980779
+profile.singleton_dir=/tmp/org.chromium.Chromium.Sf7pPd
 == same in both clones (the template's), and different (each clone's own)
 template                                         same
 kernel.vm_fork_reseeds                           same
@@ -279,66 +393,61 @@ profile.session_id_generator_last_value          same
 profile.singleton_cookie                         same
 profile.singleton_dir                            same
 exit=0
-$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 1 && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T05:05:20Z, on a622cbe; Mac load: { 10.78 12.82 17.39 }
+$ /tmp/deskbox-integ6/fresh-chromium.sh clone 3 2>&1 | tee /tmp/deskbox-integ6/fresh-clone.out   # 2026-12-01T07:43:23Z, on d8b05d8; Mac load: { 20.20 21.39 27.61 }
+clone run 1: s-6ce022015ea058d3 rc=0 ms=296416 dom=1
+# stopped by hand after run 1: this first version of fresh-chromium.sh started chromium without the flags the guest
+# gives its own (--disable-gpu, --password-store=basic, --disable-background-networking and the rest, and the proxy),
+# so its time is not the guest's start; the version below, which fresh-chromium.txt has, passes them.
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop   # 2026-12-01T08:00:49Z, on d8b05d8; Mac load: { 116.58 83.19 61.29 }
 exit=0
-$ ./bin/deskbox bench --out results/firecracker/snapshot/hygiene --n 10 --label pool1 --trace --page-wait 10m   # 2026-12-01T05:05:21Z, on a622cbe; Mac load: { 10.78 12.82 17.39 }
-2026/11/30 22:06:16 run 0: create 2118.9ms (page 16213ms) reset 2143.9ms (page 22012ms)
-2026/11/30 22:16:59 page never loaded in 10m0s
-exit=1
-$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T05:17:00Z, on a622cbe; Mac load: { 25.51 20.94 19.15 }
-exit=0
-$ ./bin/deskbox bench --out results/firecracker/snapshot/hygiene --n 10 --label pool0 --trace --page-wait 10m   # 2026-12-01T05:17:01Z, on a622cbe; Mac load: { 25.51 20.94 19.15 }
-2026/11/30 22:27:35 page never loaded in 10m0s
-exit=1
-$ limactl shell deskbox -- sudo sh -c 'grep -E "restored|snapshotted" /var/log/deskboxd.log | tail -n 6'   # 2026-12-01T05:27:35Z, on a622cbe; Mac load: { 14.99 16.81 18.12 }
-2026/11/30 22:05:44.179488 firecracker: dbx-ca682339bb07 restored: API up in 1ms, snapshot loaded in 5ms, the guest's clock, seed and CA in 16.684s
-2026/11/30 22:06:20.053328 firecracker: dbx-8ffc6df6ffa3 restored: API up in 1ms, snapshot loaded in 137ms, the guest's clock, seed and CA in 25.654s
-2026/11/30 22:06:39.273702 firecracker: dbx-ec8db89b4fc5 restored: API up in 1ms, snapshot loaded in 10ms, the guest's clock, seed and CA in 19.032s
-2026/11/30 22:07:28.208935 firecracker: dbx-5b43f7f44d22 restored: API up in 65ms, snapshot loaded in 1.038s, the guest's clock, seed and CA in 37.749s
-2026/11/30 22:17:09.592640 snapshot: template dbx-a0f61dd8d72e booted in 3.562s, snapshotted in 4.286s
-2026/11/30 22:17:27.795702 firecracker: dbx-940501739c1c restored: API up in 1ms, snapshot loaded in 31ms, the guest's clock, seed and CA in 10.739s
-exit=0
-$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop   # 2026-12-01T05:27:35Z, on a622cbe; Mac load: { 14.99 16.81 18.12 }
-exit=0
-$ python3 -I hack/trace-svg.py results/firecracker/snapshot/hygiene/trace-pool0.json -o results/firecracker/snapshot/hygiene/trace-pool0.svg   # 2026-12-01T05:27:36Z, on a622cbe; Mac load: { 14.99 16.81 18.12 }
-Traceback (most recent call last):
-  File "/Volumes/workplace/deskbox/hack/trace-svg.py", line 260, in <module>
-    main()
-    ~~~~^^
-  File "/Volumes/workplace/deskbox/hack/trace-svg.py", line 250, in main
-    with open(a.trace) as f:
-         ~~~~^^^^^^^^^
-FileNotFoundError: [Errno 2] No such file or directory: 'results/firecracker/snapshot/hygiene/trace-pool0.json'
-exit=1
-$ python3 -I hack/trace-svg.py results/firecracker/snapshot/hygiene/trace-pool1.json -o results/firecracker/snapshot/hygiene/trace-pool1.svg   # 2026-12-01T05:27:36Z, on a622cbe; Mac load: { 14.99 16.81 18.12 }
-Traceback (most recent call last):
-  File "/Volumes/workplace/deskbox/hack/trace-svg.py", line 260, in <module>
-    main()
-    ~~~~^^
-  File "/Volumes/workplace/deskbox/hack/trace-svg.py", line 250, in main
-    with open(a.trace) as f:
-         ~~~~^^^^^^^^^
-FileNotFoundError: [Errno 2] No such file or directory: 'results/firecracker/snapshot/hygiene/trace-pool1.json'
-exit=1
-$ left=$(limactl shell deskbox -- sh -c 'ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l'); echo "sandbox cgroups left after stop: $left" | tee results/firecracker/snapshot/hygiene/cgroups-left.txt   # 2026-12-01T05:27:36Z, on a622cbe; Mac load: { 14.99 16.81 18.12 }
+$ left=$(limactl shell deskbox -- sh -c 'ls -d /sys/fs/cgroup/deskbox/dbx-* 2>/dev/null | wc -l'); echo "sandbox cgroups left after stop: $left" | tee results/firecracker/snapshot/hygiene/cgroups-left.txt   # 2026-12-01T08:00:50Z, on d8b05d8; Mac load: { 114.61 83.33 61.47 }
 sandbox cgroups left after stop: 0
 exit=0
-$ limactl shell deskbox -- sh -c 'uname -r; nproc; free -m | sed -n 2p' >results/firecracker/snapshot/hygiene/vm.txt; limactl shell deskbox -- firecracker --version >>results/firecracker/snapshot/hygiene/vm.txt 2>&1; limactl shell deskbox -- sh -c 'cd /var/lib/deskbox/images; ls -l base.ext4; sha256sum vmlinux; grep -x CONFIG_SECURITY_YAMA=y vmlinux.config; grep -x CONFIG_VMGENID=y vmlinux.config' >>results/firecracker/snapshot/hygiene/vm.txt; cat results/firecracker/snapshot/hygiene/vm.txt   # 2026-12-01T05:27:37Z, on a622cbe; Mac load: { 14.99 16.81 18.12 }
+$ limactl shell deskbox -- sh -c 'uname -r; nproc; free -m | sed -n 2p' >results/firecracker/snapshot/hygiene/vm.txt; limactl shell deskbox -- firecracker --version >>results/firecracker/snapshot/hygiene/vm.txt 2>&1; limactl shell deskbox -- sh -c 'cd /var/lib/deskbox/images; ls -l base.ext4; sha256sum vmlinux; grep -x CONFIG_SECURITY_YAMA=y vmlinux.config; grep -x CONFIG_VMGENID=y vmlinux.config' >>results/firecracker/snapshot/hygiene/vm.txt; cat results/firecracker/snapshot/hygiene/vm.txt   # 2026-12-01T08:00:51Z, on d8b05d8; Mac load: { 114.61 83.33 61.47 }
 6.12.118+deb13-cloud-arm64
 4
-Mem:            5927         307        5150           6         623        5620
+Mem:            5927         325        4833           6         936        5601
 Firecracker v1.18.0
 
-2026-11-30T22:27:37.236154945 [anonymous-instance:main] Firecracker exiting successfully. exit_code=0
+2026-12-01T01:00:52.622661434 [anonymous-instance:main] Firecracker exiting successfully. exit_code=0
 -rw-r--r-- 1 root root 1125122048 Nov 30 06:41 base.ext4
 5b864c49bdbfb25d42a8c30a5a71d0f9e7573aff66419daf09675128fd32f0c1  vmlinux
 CONFIG_SECURITY_YAMA=y
 CONFIG_VMGENID=y
 exit=0
-# done 2026-12-01T05:27:37Z, Mac load: { 14.99 16.81 18.12 }
-# Both benches stopped at a page that never came. The pool1 bench's second create (run 1) and the pool0 bench's first
-# create typed their URLs, since chromium answered DevTools later than navigate's 2 s, and the typed URL lost its first
-# key: typed-url-lost.txt has the pool0 one, read while its bench still waited (#5's failure: a clone that slow). So
-# this run has no bench-pool*.json. In their place, a clone's first page with main's code and #6's alternated,
-# first-page-ab.txt (at a load of 17-25), and with a control, #6's code without its clock set, first-page-ab3.txt (at
-# 10-16). The booted microVMs' regression is regression/e2e.txt.
+# 08:16:50Z to 08:20:07Z: N=10 hack/e2e.sh firecracker, the booted microVMs' regression (regression/e2e.txt).
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --pool 0 --allow-exec && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T08:20:07Z, on d8b05d8; Mac load: { 26.04 28.65 44.19 }
+exit=0
+$ /tmp/deskbox-integ6/fresh-chromium.sh booted 3 2>&1 | tee /tmp/deskbox-integ6/fresh-booted.out   # 2026-12-01T08:20:08Z, on d8b05d8; Mac load: { 26.04 28.65 44.19 }
+booted run 1: s-0750922c9a8c0567 rc=0 ms=2550 dom=1
+booted run 2: s-a05e6df7ef1c97ba rc=0 ms=1859 dom=1
+booted run 3: s-f8593cbea30d320e rc=0 ms=2245 dom=1
+exit=0
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh start --runtime firecracker --snapshot --pool 0 --allow-exec && for _ in $(seq 100); do curl -fs 127.0.0.1:18170/healthz >/dev/null && break; sleep 0.1; done   # 2026-12-01T08:25:32Z, on d8b05d8; Mac load: { 29.02 31.71 40.94 }
+exit=0
+$ until limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -q "snapshotted in"'; do sleep 2; done; limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep "snapshotted in"'   # 2026-12-01T08:25:34Z, on d8b05d8; Mac load: { 29.02 31.71 40.94 }
+2026/12/01 01:25:41.863790 snapshot: template dbx-781ea5ac4542 booted in 4.024s, snapshotted in 3.876s
+exit=0
+$ /tmp/deskbox-integ6/fresh-chromium.sh clone 3 2>&1 | tee /tmp/deskbox-integ6/fresh-clone.out   # 2026-12-01T08:25:43Z, on d8b05d8; Mac load: { 26.62 31.11 40.62 }
+clone run 1: s-3cdab5b76d88fbb2 rc=0 ms=216003 dom=1
+clone run 2: s-50a390f8cfa0839e rc=0 ms=230583 dom=1
+clone run 3: s-0c90877a30cc1592 rc=0 ms=169737 dom=1
+exit=0
+$ limactl shell deskbox -- sudo sh -c 'tac /var/log/deskboxd.log | sed "/deskboxd: api/q" | tac | grep -E "restored|snapshotted"'   # 2026-12-01T08:37:53Z, on d8b05d8; Mac load: { 58.83 56.26 51.01 }
+2026/12/01 01:25:41.863790 snapshot: template dbx-781ea5ac4542 booted in 4.024s, snapshotted in 3.876s
+2026/12/01 01:25:55.032555 firecracker: dbx-80f463a1ec9e restored: API up in 1ms, snapshot loaded in 8ms, the guest's clock, seed and CA in 10.983s
+2026/12/01 01:30:07.424051 firecracker: dbx-cd0d37cd9bf3 restored: API up in 2ms, snapshot loaded in 10ms, the guest's clock, seed and CA in 13.804s
+2026/12/01 01:34:39.168281 firecracker: dbx-d483cdd6bcb8 restored: API up in 3ms, snapshot loaded in 14ms, the guest's clock, seed and CA in 11.774s
+exit=0
+$ limactl shell deskbox -- sudo /deskbox/vm/deskboxd.sh stop   # 2026-12-01T08:37:54Z, on d8b05d8; Mac load: { 58.83 56.26 51.01 }
+exit=0
+$ limactl stop deskbox 2>&1 | grep -v '^time=' ; limactl list deskbox | tail -1   # 2026-12-01T08:38:21Z, on d8b05d8; Mac load: { 58.58 56.44 51.25 }
+deskbox    Stopped    127.0.0.1:18179    vz        aarch64    4       6GiB      20GiB    ~/.lima/deskbox
+exit=0
+# done 2026-12-01T08:38:21Z. The Linux-only tests (linux-tests.txt): 80 pass, 4 skip, 0 fail, and the privilege drop
+# passes as root. The demo stopped at its first page, as #5's did. verify on clones: 29/29, and 29/29 again after the
+# retake, with three clones, the pool's from the first snapshot and two of the new one (retake/). No sandbox process
+# was host root, and no cgroup was left after stop. Restore to hello p50 3.47 s at a load of 20-23; the guest's clock
+# set 152 ms, seed 20 ms, reseed seen 35 ms and CA swap 2.09 s p50. Two clones share chromium's, Xvfb's and the
+# profile's state and differ in the kernel's (cloned.txt). A chromium started fresh, with the guest's flags, printed
+# its page in 1.9-2.6 s in a booted microVM and in 170-231 s in a clone (fresh-chromium.txt).

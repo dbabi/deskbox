@@ -39,6 +39,15 @@ each started once the Mac's load average was under 30 (1 min) and 35 (5 min) and
 (Firecracker snapshots, below). The regression of the other runtimes on the same code, `N=10 hack/e2e.sh runc crun
 runsc firecracker`, is in [`firecracker/snapshot/regression/`](firecracker/snapshot/regression/e2e.txt).
 
+Clone hygiene's results (`firecracker/snapshot/hygiene/`, #6) come from #6's integrated code (d8b05d8) on 2026-12-01:
+`N=10 hack/e2e.sh firecracker-snapshot`, its later steps one by one, verify again after a retake, the restore
+timings, two clones side by side and a fresh chromium's start, each started once the Mac's load average was under 30
+(1 min) and 35 (5 min) ([`firecracker/snapshot/hygiene/e2e.txt`](firecracker/snapshot/hygiene/e2e.txt)), and the
+booted microVMs' regression on the same code
+([`firecracker/snapshot/hygiene/regression/`](firecracker/snapshot/hygiene/regression/e2e.txt)). The A/Bs of a
+clone's first page, `before.txt`, `after.txt` and `kernel-rng.txt` there are from the build agent's run of a622cbe,
+the same restore code (Clone hygiene, below).
+
 ## Checks
 
 | runtime | demo (`demo/demo.json`) | isolation (`verify.json`) | escape probes (`probes.json`) | host uids (`host-uids.txt`) | cgroups left (`cgroups-left.txt`) |
@@ -48,10 +57,12 @@ runsc firecracker`, is in [`firecracker/snapshot/regression/`](firecracker/snaps
 | runsc (gVisor, systrap) | 17/17 | 26/26 | 23/23 refused as expected | no sandbox process is host root | 0 |
 | firecracker (microVM) | 17/17 | 27/27 | 23/23 refused as expected | no sandbox process is host root | 0 |
 | firecracker, snapshot (clones, `firecracker/snapshot/`) | stopped at the first page: "text box never painted" | 27/27 | 23/23 refused as expected | no sandbox process is host root | 0 |
+| firecracker, snapshot, #6 (clones, `firecracker/snapshot/hygiene/`) | stopped at the first page: "text box never painted" | 29/29, and 29/29 after a retake | 23/23 refused as expected | no sandbox process is host root | 0 |
 
 Since #4, verify has two more checks: Yama ptrace scope 1, on every runtime, and for a microVM the pids limit as the
-session user's RLIMIT_NPROC (`DECISIONS.md` 27), so it has 26 for a container and 27 for a microVM. In every bench
-file every create and reset navigated over DevTools, and with a pool every one was warm (`devtools_counts` and
+session user's RLIMIT_NPROC (`DECISIONS.md` 27), so it has 26 for a container and 27 for a microVM; since #6, 29 for a
+clone, which must draw its own randomness from the kernel and have deskboxd's clock (Clone hygiene, below). In every
+bench file every create and reset navigated over DevTools, and with a pool every one was warm (`devtools_counts` and
 `warm_counts`: 20 and 20 each).
 
 Firecracker's kept run is its third. In the first, every check of the demo passed but "recording held its rate": the
@@ -60,8 +71,8 @@ reset took 1.5 s, 355 ms of it the claim and 1120 ms the navigate, and the recor
 passed every check and ended at a load of 55, in a burst that took five warm creates and resets to 1.3-2.5 s and five
 cold ones to 21-28 s, so it was run again. The regression runs on #4's code
 ([`firecracker/regression/`](firecracker/regression/regression.txt), demo without `--record`: 15/15) and on #5's
-([`firecracker/snapshot/regression/`](firecracker/snapshot/regression/e2e.txt)) passed the same checks. The snapshot
-row is from #5's run and is read in Firecracker snapshots, below.
+([`firecracker/snapshot/regression/`](firecracker/snapshot/regression/e2e.txt)) passed the same checks. The first
+snapshot row is from #5's run and is read in Firecracker snapshots, below; the second is #6's, read in Clone hygiene.
 
 `demo` is the scripted driver: open the stand-in page, look until the text box is painted, type with no click (the
 page, not the address bar, must have the keyboard), click, select all, type, confirm the page received the text, reload
@@ -125,8 +136,9 @@ part spent getting a ready sandbox (taking one from the pool, or booting one). "
 with `Page.navigate` over the browser's DevTools pipe, until the browser answers, which it does once the page's
 response starts (`DECISIONS.md` 25); in #14's run and before, it was ctrl+L, typing the URL and Return through XTEST.
 Every create and reset in these benches went over DevTools (`devtools_counts` in each `bench-*.json`: 20 and 20). Pool
-1 waits for the pool to refill before each create and reset; pool 0 boots every sandbox on demand. The last 12 rows
-are #5's, from `firecracker/snapshot/` (Firecracker snapshots, below).
+1 waits for the pool to refill before each create and reset; pool 0 boots every sandbox on demand. The 12 rows after
+gVisor's are #5's, from `firecracker/snapshot/` (Firecracker snapshots, below), and the last one #6's, from
+`firecracker/snapshot/hygiene/` (Clone hygiene, below).
 
 | runtime | pool | measurement | n | p50 ms | p95 ms | min | max |
 |---|---|---|---|---|---|---|---|
@@ -182,6 +194,7 @@ are #5's, from `firecracker/snapshot/` (Firecracker snapshots, below).
 | firecracker, snapshot | 1 | reset: sandbox swap | 10 | 0.33 | 7.42 | 0.15 | 7.42 |
 | firecracker, snapshot | 1 | reset: navigate | 10 | 2293.37 | 2530.81 | 2098.09 | 2530.81 |
 | firecracker, snapshot | 1 | screenshot (1280x800 PNG) | 10 | 6031.45 | 8130.28 | 4420.00 | 8130.28 |
+| firecracker, snapshot, #6 | 0 | restore to the guest's hello, no page (`snapshot/hygiene/hello-snapshot.txt`, load 20-23) | 10 | 3470.90 | 7386.80 | 1569.10 | 7386.80 |
 
 Reading the numbers (with n=20, p95 is the slowest run):
 
@@ -694,7 +707,8 @@ copy-on-write and the sandbox's own vsock socket (`vsock_override`). The restore
 connections: the guest takes its sandbox's CA on its restore port (1027), swaps it for the template's in chromium's
 NSS store, attaches to chromium over DevTools again and dials deskboxd with a new hello. A new template is
 snapshotted in the background every 15 minutes while clones go on restoring from the one before, and no clone is
-restored from a snapshot 30 minutes old, since a clone's clock resumes at its snapshot's time (`DECISIONS.md` 28).
+restored from a snapshot 30 minutes old, since a clone's clock resumed at its snapshot's time (`DECISIONS.md` 28; since
+#6 each clone sets its clock to deskboxd's at its restore: Clone hygiene, below).
 
 These results are from #5's final code (76f1552) on 2026-11-30. Each run started once the Mac's load average was
 under 30 (1 min) and 35 (5 min), and each file has the load it ran at. A clone's speed here moves with the Mac's load
@@ -846,3 +860,91 @@ Regression timings on #5's code, N=10 at a load of 11-28
 | cold, #7's and #4's runs | 216.15 (240.86) | 234.98 (316.32) | 1576.65 (2403.08) | 3292.10 (5024.22) |
 
 Every create and reset in them navigated over DevTools, and none moved by more than the runs' own spread.
+
+## Clone hygiene (`firecracker/snapshot/hygiene/`, #6)
+
+With `--snapshot`, each restore now sets the clone's wall clock to deskboxd's, adds 32 bytes from deskboxd to its
+kernel's pool, and fails unless the clone's kernel logged the reseed of its random number generator at the new VM
+generation ID Firecracker gives each restore (VMGenID). A guest that may be snapshotted keeps `CAP_SYS_TIME` in PID 1
+alone for that one clock set, and gives it up before the clone's hello. verify has two more checks on clones, 29 in
+all: two clones of one snapshot draw their own randomness from the kernel, and each clone's clock is deskboxd's
+(`DECISIONS.md` 29). What the template's processes made before the snapshot, chromium's random state, layouts and
+profile identifiers among it, stays every clone's (#34).
+
+These results are from #6's integrated code (d8b05d8) on 2026-12-01, each step started once the Mac's load average was
+under 30 (1 min) and 35 (5 min); the commands, their output and the load at each are in
+[`e2e.txt`](firecracker/snapshot/hygiene/e2e.txt). The integration changed verify, the guest's error for a kernel log
+it can't read and the kernel's options, not the restore: the build agent's run of that code (a622cbe), at a load of
+9-25, is in git (`git show 81253ec:results/firecracker/snapshot/hygiene/e2e.txt`), and its
+[`before.txt`](firecracker/snapshot/hygiene/before.txt), [`after.txt`](firecracker/snapshot/hygiene/after.txt),
+[`kernel-rng.txt`](firecracker/snapshot/hygiene/kernel-rng.txt), the first-page A/Bs and
+[`typed-url-lost.txt`](firecracker/snapshot/hygiene/typed-url-lost.txt) are kept here.
+
+Checks:
+
+- Linux-only tests ([`linux-tests.txt`](firecracker/snapshot/hygiene/linux-tests.txt)): 80 pass, 4 skip (three vsock
+  loopback tests, and the privilege drop as the Lima user), 0 fail. As root the privilege drop passes, and its
+  children show that the guest can set the clock while it keeps `CAP_SYS_TIME`, a child of it never can, and the
+  guest can't once it has given the capability up.
+- `N=10 hack/e2e.sh firecracker-snapshot` stops at its demo's first page, as #5's did: the create (warm, 2.1 s, over
+  DevTools) passed, but the stand-in had no page request 10 s later
+  ([`demo/`](firecracker/snapshot/hygiene/demo/trace.jsonl)). Its other steps ran one by one after it.
+- verify on clones passes 29/29 ([`verify.json`](firecracker/snapshot/hygiene/verify.json)), all 23 escape probes
+  refused as expected ([`probes.json`](firecracker/snapshot/hygiene/probes.json)), on a snapshot 2 minutes old: the
+  first clone, the pool's, resumed 0.56 s behind deskboxd's clock and the second 2 min 26 s behind, and both read
+  within a second of deskboxd's after their restores. Each kernel logged one VMGenID reseed, and their UUIDs, boot IDs
+  and urandom bytes differed. No sandbox process is host root
+  ([`host-uids.txt`](firecracker/snapshot/hygiene/host-uids.txt)), and no cgroup was left after stop.
+- verify after a retake ([`retake/verify.json`](firecracker/snapshot/hygiene/retake/verify.json)): on the same
+  deskboxd, once it had retaken its snapshot 15 minutes on, verify passes 29/29 with three clones: the pool's, from the
+  first snapshot (restored 12 minutes before, its clock still deskboxd's), and two of the new one, which it compared.
+  Its first two came from two snapshots, which failed the randomness check before the review's fix.
+
+Restore, on `--pool 0`, N=10 each, at a load of 20-23:
+
+| | p50 | p95 | min | max |
+|---|---|---|---|---|
+| restore to the guest's hello ([`hello-snapshot.txt`](firecracker/snapshot/hygiene/hello-snapshot.txt)) | 3.47 s | 7.39 s | 1.57 s | 7.39 s |
+| the guest's clock set, with the drop of `CAP_SYS_TIME` on every thread ([`restore-steps.txt`](firecracker/snapshot/hygiene/restore-steps.txt)) | 152 ms | 310 ms | 99 ms | 310 ms |
+| deskboxd's seed written to `/dev/urandom` | 20 ms | 62 ms | 5 ms | 62 ms |
+| the kernel's reseed seen in its log | 35 ms | 54 ms | 4 ms | 54 ms |
+| the CA swap | 2.09 s | 6.18 s | 0.96 s | 6.18 s |
+
+The build agent's run of the same restore code, at a load of 9-13, had 1.92 s to the hello, and 76, 6 and 9 ms and
+1.57 s for the steps; #5's restore to hello was 2.23 s at 14-20. A clone's restore moves with the Mac's load, the CA
+swap's two certutil runs the most.
+
+Two clones of one snapshot side by side ([`cloned.txt`](firecracker/snapshot/hygiene/cloned.txt)), read by the
+session user in each:
+
+| differs: each clone's own | the same: the template's |
+|---|---|
+| the kernel's uptime, boot ID, random UUID and urandom bytes; the text and stack of a process started for the probe; the clock | chromium's browser process: its PID and start, and where its text, libc and stack are; Xvfb's text; the 8 chromium processes; chromium's `Local State` randomization sources, autofill's ablation seed and session ID counter; its singleton cookie and dir |
+
+Both kernels logged one reseed at a new VM generation ID.
+
+What a chromium started fresh costs a sandbox, the start a restart in each clone would add (#34;
+[`fresh-chromium.txt`](firecracker/snapshot/hygiene/fresh-chromium.txt)): a second chromium, headless, with the
+guest's flags and an empty profile, started 15 s after the session's create, until it has printed a data: page. N=3
+each, on `--pool 0 --allow-exec`, at a load of 26-31 at the start, rising to 59 during the clones' runs:
+
+| | runs, s | p50 |
+|---|---|---|
+| booted microVM | 2.55, 1.86, 2.25 | 2.25 s |
+| clone | 216.0, 230.6, 169.7 | 216.0 s |
+
+Why a clone's is a hundred times a booted microVM's is not measured here; it is where #34 starts.
+
+A clone's first page with and without the clock set, alternated in blocks by the build agent on a622cbe
+([`first-page-ab3.txt`](firecracker/snapshot/hygiene/first-page-ab3.txt), load 10-16): 8.2 s p50 with #6's code (6
+runs), 8.1 s with #6's code without its `clock_settime` (6 runs), 6.3 s with main's (4 runs); every navigate went
+over DevTools. An earlier alternation at a load of 17-25 had #6 at 26.6 s and main at 19.7 s
+([`first-page-ab.txt`](firecracker/snapshot/hygiene/first-page-ab.txt)); the control shows that was the load. A
+navigate that types its URL in a clone this slow can still lose the first key, as in #5
+([`typed-url-lost.txt`](firecracker/snapshot/hygiene/typed-url-lost.txt)).
+
+The booted microVMs' regression on the same code, `N=10 hack/e2e.sh firecracker` at a load of 19-26
+([`regression/e2e.txt`](firecracker/snapshot/hygiene/regression/e2e.txt)): demo 17/17, verify 27/27 with all 23 probes
+refused as expected, no sandbox process host root and no cgroup left, and every create and reset over DevTools. A warm
+reset reached the page request in 437 ms p50 (1780 p95) and a cold create in 3.81 s p50 (5.20 p95)
+(`regression/firecracker/bench-pool{1,0}.json`), against 300 ms and 2.93 s in the build agent's run at 9-13.

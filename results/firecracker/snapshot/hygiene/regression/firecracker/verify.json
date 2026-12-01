@@ -1,5 +1,5 @@
 {
-  "started": "2026-12-01T06:03:48.585506Z",
+  "started": "2026-12-01T08:17:04.961766Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
@@ -77,9 +77,9 @@
       "name": "the guest was given its CA's certificate, no key, and it is the one in the NSS store",
       "pass": true,
       "detail": {
-        "ca_argument": "CA certificate deskbox dbx-4dd75e2d2243",
+        "ca_argument": "CA certificate deskbox dbx-fc2deeefb04e",
         "nss": {
-          "output": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIUHS1MR7YDgQ/H1BmV35MgjLWA/9UwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNGRkNzVl\r\nMmQyMjQzMB4XDTI2MTIwMTA1MDM0N1oXDTI3MTIwMTA2MDM0N1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNGRkNzVlMmQyMjQzMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYUxyB09avoKkvTBELH33TM9yY4meeWIf\r\nxeH4L1+6ZAa8YIlwj4Z6kfOSeiZd2P2WTGtw4ixKs7k2KpIwPJOSeKNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMU7b2kz\r\noUKbj8J1XuWLmRUWB8IAMAoGCCqGSM49BAMCA0cAMEQCIHtYa+Mxypa8eMCNvwf6\r\nIAqqmkxfTWXllsN+zWJ+7cYpAiB3z8Hxlkk9JYVYAxU7QB/zPKWgQ/BSn4KXq+GI\r\n0olthA==\n-----END CERTIFICATE-----",
+          "output": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIUCbLps3493h2/NJxVTwCGNNLuzygwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZmMyZGVl\r\nZWZiMDRlMB4XDTI2MTIwMTA3MTcwM1oXDTI3MTIwMTA4MTcwM1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZmMyZGVlZWZiMDRlMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+6gcxESnJN9R/lUNh4gBwg3bOlxQFeH+\r\nLtAYPevQI15icLMUbW+dl0Qye8t8wwyg42zJ68ZOym2/mRJdy/vVuqNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHzTDQiL\r\ndRRRuJT/3y4Yk8sKMGvjMAoGCCqGSM49BAMCA0cAMEQCIDrW4lkAarPAztDRu9ZV\r\nX85lS0KBlLmv6glh8E8Z6cXjAiBJ3T6i8dJSaoKXXWJbL2AmFe+WY3t/7EPEk74x\r\nFo27FA==\n-----END CERTIFICATE-----",
           "exit_code": 0
         }
       }
@@ -117,7 +117,7 @@
       "detail": {
         "egress": [
           {
-            "time": "2026-12-01T06:03:53.808434418Z",
+            "time": "2026-12-01T08:17:11.517401999Z",
             "method": "CONNECT",
             "host": "update.googleapis.com",
             "port": 443,
@@ -126,7 +126,7 @@
             "generation": 1
           },
           {
-            "time": "2026-12-01T06:03:53.987766568Z",
+            "time": "2026-12-01T08:17:11.587892186Z",
             "method": "CONNECT",
             "host": "other.deskbox.test",
             "port": 443,
@@ -135,21 +135,21 @@
             "generation": 1
           },
           {
-            "time": "2026-12-01T06:03:54.095037159Z",
-            "method": "CONNECT",
-            "host": "other.deskbox.test",
-            "port": 443,
-            "allowed": true,
-            "reason": "ok",
-            "generation": 1
-          },
-          {
-            "time": "2026-12-01T06:03:54.09524734Z",
+            "time": "2026-12-01T08:17:11.796722103Z",
             "method": "POST",
             "host": "update.googleapis.com",
             "port": 80,
             "allowed": false,
             "reason": "not_allowlisted",
+            "generation": 1
+          },
+          {
+            "time": "2026-12-01T08:17:11.862002891Z",
+            "method": "CONNECT",
+            "host": "other.deskbox.test",
+            "port": 443,
+            "allowed": true,
+            "reason": "ok",
             "generation": 1
           }
         ],
@@ -176,7 +176,7 @@
       "pass": true,
       "detail": {
         "boot": {
-          "output": "console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsDCCAVegAwIBAgIUHS1MR7YDgQ/H1BmV35MgjLWA/9UwCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNGRkNzVlMmQyMjQzMB4XDTI2MTIwMTA1MDM0N1oXDTI3MTIwMTA2MDM0N1owNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNGRkNzVlMmQyMjQzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYUxyB09avoKkvTBELH33TM9yY4meeWIfxeH4L1+6ZAa8YIlwj4Z6kfOSeiZd2P2WTGtw4ixKs7k2KpIwPJOSeKNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMU7b2kzoUKbj8J1XuWLmRUWB8IAMAoGCCqGSM49BAMCA0cAMEQCIHtYa+Mxypa8eMCNvwf6IAqqmkxfTWXllsN+zWJ+7cYpAiB3z8Hxlkk9JYVYAxU7QB/zPKWgQ/BSn4KXq+GI0olthA== --pids=1024 --allow-exec\n6.18.62",
+          "output": "console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsDCCAVegAwIBAgIUCbLps3493h2/NJxVTwCGNNLuzygwCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZmMyZGVlZWZiMDRlMB4XDTI2MTIwMTA3MTcwM1oXDTI3MTIwMTA4MTcwM1owNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZmMyZGVlZWZiMDRlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+6gcxESnJN9R/lUNh4gBwg3bOlxQFeH+LtAYPevQI15icLMUbW+dl0Qye8t8wwyg42zJ68ZOym2/mRJdy/vVuqNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHzTDQiLdRRRuJT/3y4Yk8sKMGvjMAoGCCqGSM49BAMCA0cAMEQCIDrW4lkAarPAztDRu9ZVX85lS0KBlLmv6glh8E8Z6cXjAiBJ3T6i8dJSaoKXXWJbL2AmFe+WY3t/7EPEk74xFo27FA== --pids=1024 --allow-exec\n6.18.62",
           "exit_code": 0
         },
         "uid_map": "0          0 4294967295"
@@ -263,10 +263,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-d4659d68ea4ff407",
-            "created": "2026-12-01T06:03:49.843752521Z",
+            "id": "s-1177f06ff972d2d2",
+            "created": "2026-12-01T08:17:06.529742781Z",
             "generation": 2,
-            "sandbox": "dbx-189fe5a9766c",
+            "sandbox": "dbx-ffdcb13169f2",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -278,9 +278,9 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 0.055,
+            "total_ms": 0.087,
             "warm": true,
-            "claim_ms": 0.048
+            "claim_ms": 0.08
           }
         }
       }
@@ -302,8 +302,8 @@
       "name": "after reset the sandbox has a new CA",
       "pass": true,
       "detail": {
-        "after": "-----BEGIN CERTIFICATE-----\nMIIBsTCCAVegAwIBAgIUHx4pI7salAXlbjt2uibVpx8vRbMwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMTg5ZmU1\r\nYTk3NjZjMB4XDTI2MTIwMTA1MDM0OVoXDTI3MTIwMTA2MDM0OVowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMTg5ZmU1YTk3NjZjMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEErGUOw4uftRctTkHEeOb325K145bkj7l\r\n8vlmBf8cxBEerO6SeA+M/gRLj6R/n52FHEsur2Gkv1UQjc/dlxvPkqNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFEDYOCWJ\r\nw/ycvjT3b4K0c+rNwJd1MAoGCCqGSM49BAMCA0gAMEUCIQC9JQVmT70AK0Ev5qBR\r\n8dD0OrVOaDOOx67HDUm4qsqJ4AIgZrwPxHTgLPDHyTqV4zjEdUcIURrmxfCbx5Y0\r\nGV1lGWM=\n-----END CERTIFICATE-----",
-        "before": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIUHS1MR7YDgQ/H1BmV35MgjLWA/9UwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNGRkNzVl\r\nMmQyMjQzMB4XDTI2MTIwMTA1MDM0N1oXDTI3MTIwMTA2MDM0N1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNGRkNzVlMmQyMjQzMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYUxyB09avoKkvTBELH33TM9yY4meeWIf\r\nxeH4L1+6ZAa8YIlwj4Z6kfOSeiZd2P2WTGtw4ixKs7k2KpIwPJOSeKNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMU7b2kz\r\noUKbj8J1XuWLmRUWB8IAMAoGCCqGSM49BAMCA0cAMEQCIHtYa+Mxypa8eMCNvwf6\r\nIAqqmkxfTWXllsN+zWJ+7cYpAiB3z8Hxlkk9JYVYAxU7QB/zPKWgQ/BSn4KXq+GI\r\n0olthA==\n-----END CERTIFICATE-----"
+        "after": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUZzsAOhp4FQpvD8TAvAhz3zZ2Xg0wCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZmZkY2Ix\r\nMzE2OWYyMB4XDTI2MTIwMTA3MTcwNloXDTI3MTIwMTA4MTcwNlowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZmZkY2IxMzE2OWYyMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFh1Nuc5cP62vdtaRHJr/EZn96tFFhuLF\r\n8qnEwF2/lDpyWGx5fr4gaRf50IQsnJ4zRmMb5cdDrLO2O0yjoFps/6NFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFGLVUKoG\r\nCftUEpHbZ4+uJIqj5DT3MAoGCCqGSM49BAMCA0kAMEYCIQDHiZVJtOZKU3EMCnbf\r\n/XfFwckP8ts7WTwGgajL+PJS0gIhAKyPKDE5Isie5pzVATV2tlYVA2AKom0YiAq1\r\ngnom7ZVS\n-----END CERTIFICATE-----",
+        "before": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIUCbLps3493h2/NJxVTwCGNNLuzygwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZmMyZGVl\r\nZWZiMDRlMB4XDTI2MTIwMTA3MTcwM1oXDTI3MTIwMTA4MTcwM1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZmMyZGVlZWZiMDRlMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+6gcxESnJN9R/lUNh4gBwg3bOlxQFeH+\r\nLtAYPevQI15icLMUbW+dl0Qye8t8wwyg42zJ68ZOym2/mRJdy/vVuqNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHzTDQiL\r\ndRRRuJT/3y4Yk8sKMGvjMAoGCCqGSM49BAMCA0cAMEQCIDrW4lkAarPAztDRu9ZV\r\nX85lS0KBlLmv6glh8E8Z6cXjAiBJ3T6i8dJSaoKXXWJbL2AmFe+WY3t/7EPEk74x\r\nFo27FA==\n-----END CERTIFICATE-----"
       }
     },
     {
@@ -311,7 +311,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-12-01T06:03:49.884056025Z",
+          "time": "2026-12-01T08:17:06.624289625Z",
           "method": "CONNECT",
           "host": "update.googleapis.com",
           "port": 443,
@@ -320,7 +320,7 @@
           "generation": 1
         },
         {
-          "time": "2026-12-01T06:03:50.11037292Z",
+          "time": "2026-12-01T08:17:06.674446327Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -330,16 +330,7 @@
           "generation": 1
         },
         {
-          "time": "2026-12-01T06:03:50.151695657Z",
-          "method": "POST",
-          "host": "update.googleapis.com",
-          "port": 80,
-          "allowed": false,
-          "reason": "not_allowlisted",
-          "generation": 1
-        },
-        {
-          "time": "2026-12-01T06:03:50.205558845Z",
+          "time": "2026-12-01T08:17:06.753388455Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -348,7 +339,7 @@
           "generation": 1
         },
         {
-          "time": "2026-12-01T06:03:50.222846376Z",
+          "time": "2026-12-01T08:17:06.78667698Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -357,7 +348,7 @@
           "generation": 1
         },
         {
-          "time": "2026-12-01T06:03:50.261487135Z",
+          "time": "2026-12-01T08:17:06.794331534Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -366,7 +357,16 @@
           "generation": 1
         },
         {
-          "time": "2026-12-01T06:03:50.406950626Z",
+          "time": "2026-12-01T08:17:06.850878241Z",
+          "method": "POST",
+          "host": "update.googleapis.com",
+          "port": 80,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-12-01T08:17:06.955257673Z",
           "method": "CONNECT",
           "host": "app.deskbox.test",
           "port": 443,
@@ -376,7 +376,7 @@
           "generation": 1
         },
         {
-          "time": "2026-12-01T06:03:50.435736494Z",
+          "time": "2026-12-01T08:17:06.997595966Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 443,
@@ -387,7 +387,7 @@
           "generation": 1
         },
         {
-          "time": "2026-12-01T06:03:54.306997618Z",
+          "time": "2026-12-01T08:17:12.247173457Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
