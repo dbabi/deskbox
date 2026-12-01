@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-30.
+Updated 2026-12-01.
 
 ## v0: done
 
@@ -11,32 +11,34 @@ Updated 2026-11-30.
 | Reset returns the session to a clean state | `verify.json` (marker files gone, credential rotated), `demo.json` (cookie jar empty after reset) |
 | `results/` has the start and reset times | `results/<runtime>/bench-pool1.json`, `bench-pool0.json`, summary in `results/README.md` |
 
-Runtimes: runc, crun and gVisor (runsc, systrap platform) all pass the same demo (17/17, the session recording, the
-DevTools path and an HTTPS page with the session credential among them) and isolation checks (25/25, the escape probes
-among them, all 23 refused as expected, and six HTTPS checks), with no sandbox process running as host root and no
-cgroup left behind. The latest run (N=20) is after HTTPS credentials (#7), with every earlier change merged and the
-rootfs rebuilt for certutil (chromium unchanged); the egress caps were on at their defaults and never refused
-anything, and no CPU cap was set. Numbers in `results/README.md`: warm-pool reset to first page request p50 21 ms
-(runc), 17 ms (crun), 133 ms (gVisor), and gVisor's p95 252 ms; without a pool 216, 235 and 1577 ms p50. #1's run gave
-23, 22 and 198 ms warm and a gVisor p95 of 435 ms; #14's, which typed URLs, 236, 243 and 461 ms and 783 ms; #2's 234,
-235 and 350 ms and 468 ms; v0's 241, 236 and 477 ms and 7318 ms. gVisor's figures move the most with the Mac's load:
-with the same deskboxd and guest, #15's run gave 311 ms warm, and a run of #15's commit at a higher load 722 ms
-(`results/e2e-contended.txt`). This run's load was 10-18, against 12-24 in #1's and 24-34 in #14's, so its faster
-gVisor numbers are not claimed for #7. #14's A/B shows tracing costs nothing measurable, and an A/B on gVisor with the
-egress caps off and on shows no measurable cost from them either (`results/README.md` reads both).
-Density: 22 runc or crun sessions and 16 gVisor ones fit in the VM above a 20% memory floor, at 198, 202 and 272 MiB
-of VM memory each.
+Runtimes: runc, crun, gVisor (runsc, systrap platform) and Firecracker microVMs all pass the same demo (17/17: the
+session recording, the DevTools path and an HTTPS page with the session credential among them) and isolation checks
+(26/26 for a container, 27/27 for a microVM: all 23 escape probes refused as expected, Yama ptrace scope 1 and six
+HTTPS checks among them), with no sandbox process running as host root and no cgroup left behind. The latest run
+(#31, `N=20 hack/e2e.sh runc crun runsc firecracker`) is on main after #5 (b93bb1e), with every roadmap change merged
+so far: the egress caps on at their defaults (they refused nothing), no CPU cap, no snapshots. Numbers in
+`results/README.md`: warm-pool reset to first page request p50 47 ms (runc), 42 ms (crun), 194 ms (gVisor) and 317 ms
+(Firecracker), and gVisor's p95 442 ms; without a pool 375, 348, 1797 and 2680 ms p50. The Mac's load average was
+25-29 during the container runs and 14 during Firecracker's, from other workflows' VMs. With the same deskboxd and
+guest, #5's regression run (N=10, at 11-28) had 20, 24, 139 and 248 ms warm, and this run's first passes of runc and
+crun, at up to 40 and 37, had slower cold resets than the kept ones (667 and 537 ms p50, against 375 and 348): the
+timings move with the load. Earlier N=20 runs gave, warm: #7's (load 10-18) 21, 17 and 133 ms and a gVisor p95 of
+252 ms; #1's, the first over DevTools, 23, 22 and 198 ms and 435 ms; #14's, which typed URLs, 236, 243 and 461 ms
+and 783 ms; #2's 234, 235 and 350 ms and 468 ms; v0's 241, 236 and 477 ms and 7318 ms (`results/README.md` has the
+table). #14's A/B shows tracing costs nothing measurable, and an A/B on gVisor with the egress caps off and on shows
+no measurable cost from them either (`results/README.md` reads both).
+Density (#31's sweeps): 20 runc sessions and 15 gVisor ones fit in the VM above a 20% memory floor, at 210 and 273 MiB
+of VM memory each (22 and 16 at 198 and 272 MiB in #13's run); in #13's run 22 crun sessions fit, at 202 MiB.
 
 Firecracker (#4): every sandbox can be a microVM instead (`--runtime firecracker`), with the same guest, over vsock,
 on a guest kernel deskbox builds from kernel.org's source with Firecracker's CI config and Yama. It passes the same
-demo (17/17) and isolation checks (27/27, all 23 escape probes refused as expected), with every VMM running as an
-unprivileged host uid and no cgroup left behind (`N=10 hack/e2e.sh firecracker`). verify now has 26 checks for a
-container and 27 for a microVM: Yama scope 1 is new for every runtime, and the pids limit for a microVM. On #4's code
-runc, crun and gVisor pass demo 15/15 (no recording), verify 26/26 and the 23 probes
-(`results/firecracker/regression/`). At a Mac load of 9, on Firecracker's CI kernel, a cold boot was 1.8 s p50, most
-of it chromium's start, and a warm reset reached the page request in 229 ms p50, almost all of it a fresh chromium's
-first navigate; the final run, at a load of 21-33, has 3.0 s and 356 ms, and an A/B of the two kernels under one load
-shows no cost from deskbox's (`results/firecracker/`, `DECISIONS.md` 27).
+demo and isolation checks as the containers, with every VMM running as an unprivileged host uid and no cgroup left
+behind; verify has 27 checks for a microVM, the pids limit among them. In #31's run, at a Mac load of 14, a cold boot
+took 2.3 s p50, 1.75 s of it chromium's start, and a warm reset reached the page request in 317 ms p50, all of it a
+fresh chromium's first navigate. #4's own runs had 1.8 s and 229 ms at a load of 9 on Firecracker's CI kernel, and
+3.0 s and 356 ms at 21-33 on deskbox's, and an A/B of the two kernels under one load shows no cost from deskbox's
+(`results/firecracker/`, `DECISIONS.md` 27). Firecracker's kept run is its third: the first failed the demo's
+recording-rate check behind a 1.5 s reset, and the second ended at a load of 55 (`results/e2e.txt`).
 
 Firecracker snapshots (#5): with `--snapshot` too (off by default), every microVM is a clone of one snapshot of a
 template that no session used, with its own VMM, uid, cgroup, sockets, credential and CA (`DECISIONS.md` 28). In the
@@ -61,16 +63,17 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
   tunnel, and so does one to a credential host that doesn't start TLS (ws://). The guest puts the CA's certificate in
   chromium's NSS store with certutil while Xvfb starts. TRACE and TRACK to a credential host get 405, since an upstream
   that answers them sends the credential back. An intercepted tunnel meets the egress caps as any tunnel: one slot,
-  its upstream bytes metered, and `byte_limit` before the credential once the budget is spent. In the VM the demo's
-  `06-https.png` shows the stand-in over HTTPS with the session credential and no interstitial on runc, crun and
-  gVisor, and verify's six HTTPS checks pass: the store trusts the CA, the guest got its certificate and no key, HTTPS
-  to the credential host chains to it with a live credential, no private key is in the sandbox, a host without a
-  credential stays opaque, and reset brings a new CA. certutil takes 7.6, 5.5 and 71 ms p50 and was done before X in
-  all 30 measured cold boots (`results/nss-trust.txt`, `DECISIONS.md` 26).
+  its upstream bytes metered, and `byte_limit` before the credential once the budget is spent. In #31's run the
+  demo's `06-https.png` shows the stand-in over HTTPS with the session credential and no interstitial on runc, crun,
+  gVisor and Firecracker, and verify's six HTTPS checks pass: the store trusts the CA, the guest got its certificate
+  and no key, HTTPS to the credential host chains to it with a live credential, no private key is in the sandbox, a
+  host without a credential stays opaque, and reset brings a new CA. In #7's run certutil took 7.6, 5.5 and 71 ms p50
+  on runc, crun and gVisor and was done before X in all 30 measured cold boots (`results/nss-trust.txt`,
+  `DECISIONS.md` 26).
 - Egress caps: requests and tunnels in flight per sandbox (`--egress-conns`, default 64, `429 conn_limit`), and a byte
   budget per session that lasts across resets (`--egress-bytes`, default 1 GiB, `403 byte_limit`). Each upstream
   connection also costs 512 bytes plus its name, so empty tunnels and refused lookups end at the cap too. A
-  connection that crosses the cap is cut there. In the VM, a 4096-byte budget let two GETs of the stand-in page
+  connection that crosses the cap is cut there. In #8's run, a 4096-byte budget let two GETs of the stand-in page
   through, cut the third and refused the rest (`results/runc/egress-caps.txt`).
 - Tests pin DNS rebinding (one lookup per connection; only the checked answers are dialed) and redirects to off-list
   hosts (passed back unfollowed; the follow-up meets the allowlist before any lookup).
@@ -79,7 +82,7 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
   `Deskbox-Egress-Dropped-Allowed` and `-Refused` headers count what the caps dropped. A decision still in flight at a
   reset is logged under the old generation. `client.EgressJSONL` fails closed on a log that may not be whole.
 - API on a Unix socket, authorized by the kernel's peer credentials (`--socket`, `--allow-uid`, `--allow-gid`).
-  Loopback TCP without auth stays the default; `--listen=` turns it off. In the VM, root and a uid in the socket's
+  Loopback TCP without auth stays the default; `--listen=` turns it off. In #12's run, root and a uid in the socket's
   group only as a supplementary one were served; a uid outside the group failed at connect(2), and with the socket
   chmod 0666 by hand it got 403 and one log line per request, `OPTIONS *` included (`results/api-socket.txt`).
 - Reset swaps in a warm sandbox and revokes the old credential.
@@ -87,32 +90,36 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
   port). `navigate` sends an http or https URL with `Page.navigate` to the browser's one tab and returns when the
   page's response starts, at most 2 s; anything else, a browser with several tabs, and any DevTools failure are typed
   as before. The browser starts on `data:,`, so after create and reset the page, not the address bar, has the
-  keyboard. In the VM every create and reset went over DevTools on runc, crun and gVisor, and a warm reset reaches the
-  page request in 23, 22 and 198 ms p50 (typed, in #14's run: 236, 243 and 461). In a live session only the guest and
-  chromium's browser process held the pipe (`results/devtools-path.txt`, `DECISIONS.md` 25).
+  keyboard. In #1's run every create and reset went over DevTools on runc, crun and gVisor, and a warm reset reached
+  the page request in 23, 22 and 198 ms p50 (typed, in #14's run: 236, 243 and 461); in #31's, at a higher load,
+  every one did on all four runtimes, and a warm reset took 47, 42, 194 and 317 ms on runc, crun, gVisor and
+  Firecracker. In a live session in #1's run only the guest and chromium's browser process held the pipe
+  (`results/devtools-path.txt`, `DECISIONS.md` 25).
 - Warm-pool pacing: a refill boots `--refill-delay` after the latest claim began (default 2 s under runsc, 0 under
   runc and crun), at `cpu.weight` 1, and the claim raises the sandbox to 100; one whose weight can't be raised is
-  dropped, never handed out. A sandbox booted for a waiting session keeps the kernel's default of 100. In the VM,
-  gVisor's warm reset to page is 350 ms p50 and 468 ms p95 over 20 runs (v0: 477 and 7318), with no create, reset or
-  screenshot over 0.53 s; runc's and crun's warm reset p50s are 234 and 235 ms (v0: 241 and 236). A live look showed
-  the warm sandbox at 1 and the claimed one at 100 under all three runtimes, and under runsc the refill 2.16 s after
-  the claim (`results/pool-weights.txt`, `DECISIONS.md` 23).
+  dropped, never handed out. A sandbox booted for a waiting session keeps the kernel's default of 100. In #2's run,
+  gVisor's warm reset to page was 350 ms p50 and 468 ms p95 over 20 runs (v0: 477 and 7318), with no create, reset or
+  screenshot over 0.53 s; runc's and crun's warm reset p50s were 234 and 235 ms (v0: 241 and 236). In #31's, at a
+  load of 25-29, gVisor's p95 was 442 ms, and no warm create, reset or screenshot took over 0.76 s. A live look in #2's
+  run showed the warm sandbox at 1 and the claimed one at 100 under all three runtimes, and under runsc the refill
+  2.16 s after the claim (`results/pool-weights.txt`, `DECISIONS.md` 23).
 - Per-sandbox CPU cap: `deskboxd --cpus C` gives every sandbox a CFS quota of C CPUs (C × 100 ms per 100 ms, in its
-  cgroup's `cpu.max`); 0, the default, writes no quota and leaves the spec as it was. In the VM at 1.5 CPUs, every
+  cgroup's `cpu.max`); 0, the default, writes no quota and leaves the spec as it was. In #13's run at 1.5 CPUs, every
   runc, crun and gVisor sandbox read `150000 100000` and was throttled while chromium started, and not after. A capped
   cold session reached its page 127-149 ms later on runc and crun and 360 ms later on gVisor
   (`results/<runtime>/density-sweep-cpus1.5.json`).
 - Density sweep: `hack/density.sh <runtime> [K] [CPUS]` (`deskbox density`) adds cold sessions until one more would
   take the VM's available memory under 20%, and records each session's load time, the VM's memory, and per sandbox its
-  cgroup memory and CPU and its Pss, counted once per address space. 22 runc or crun sessions fit, and 16 gVisor ones.
-  Chromium's file pages are shared between sandboxes under every runtime: the first sandbox's Pss_File falls as 1/n
-  (runc 231 MiB alone, 11 MiB with 22 sessions; gVisor 286 and 19 MiB with 16). A gVisor session costs 74 MiB more
-  than a runc one (`results/README.md`).
+  cgroup memory and CPU and its Pss, counted once per address space. In #31's sweeps 20 runc sessions fit and 15
+  gVisor ones (22 crun sessions in #13's). Chromium's file pages are shared between sandboxes under every runtime: the
+  first sandbox's Pss_File falls as 1/n (runc 234 MiB alone, 12 MiB with 20 sessions; gVisor 287 and 21 MiB with 15).
+  A gVisor session costs 63 MiB more than a runc one, and a runc one 12 MiB more than in #13's sweep, nearly all of it
+  anon; why is not known (`results/README.md`).
 - Escape probes: `deskbox verify --probes` runs `deskbox-guest probe` in a live sandbox. Its 23 probes try ptrace of
   PID 1, mount and umount2, kernel keyrings, packet and raw sockets, io_uring, bpf, perf events, userfaultfd, new
   namespaces and setns, kexec_load, init_module, open_by_handle_at, a device node, writes to /proc/sys and /sys,
   /proc/kcore, chroot and setuid(0). Each names the errnos that count as its refusal; an escape, another errno or a
-  probe that could not run fails `verify`. In the VM all 23 were refused on runc, crun and gVisor
+  probe that could not run fails `verify`. In #31's run all 23 were refused on runc, crun, gVisor and Firecracker
   (`results/<runtime>/probes.json`). The VM runs with Yama ptrace scope 1, and the seccomp profile denies keyctl
   (`DECISIONS.md` 21).
 - `deskbox agent --task ...` runs Claude's computer-use loop from the Mac (Claude Opus 5.5, the
@@ -124,19 +131,20 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
   default 4, at most 10) and writes `recording.gif` and `trace.jsonl` beside `demo.json`. The GIF is halved to
   640x400 on a fixed palette, each frame only what changed; the trace has every action and reset, with its start on the
   GIF's clock and its duration. Both are bounded, since the guest is untrusted. The rate holds only between actions: a
-  screenshot waits behind any action in flight, and the demo fails on a gap over 4 intervals. In the VM the recording
-  held 4.02-4.16 fps with no gap over 409 ms on runc, crun and gVisor (`results/<runtime>/demo/`, `DECISIONS.md` 22).
+  screenshot waits behind any action in flight, and the demo fails on a gap over 4 intervals. In #31's run the
+  recording held 4.00-4.35 fps with no gap over 369 ms on runc, crun, gVisor and Firecracker; Firecracker's first pass
+  failed the gap check behind a 1.5 s reset (`results/<runtime>/demo/`, `results/e2e.txt`, `DECISIONS.md` 22).
 - Per-session traces: `GET /v1/sessions/{id}/trace` gives a timeline per create and reset, on deskboxd's clock: the
   call, the claim, the sandbox's boot (prepare, runtime start, guest hello), X ready, the browser window and the
   DevTools attach as the guest reported them, navigate, and the stand-in's first page request. A warm sandbox's boot
   has negative offsets: it happened in the pool. The guest's times are dropped, not clamped, if they are out of order
   or don't fit between the runtime start and the hello. A session keeps its last 32 generations, and a reset whose
   navigate failed is one too, with its error. `deskbox bench --trace` saves every run's trace, and
-  `hack/trace-svg.py` draws the median one as an SVG timeline. In the VM all 240 traced creates and resets on runc,
-  crun and gVisor had every span, the guest's three among them, and the API's timings equal to the spans. On
-  deskboxd's clock a warm reset reaches the page request in 17 ms on runc, 3 ms before the call returns; under gVisor
-  in 115 ms, and the browser answers `Page.navigate` 69 ms after that. A cold gVisor boot is 1.9 s of guest: 1.5 s of
-  chromium's start and 195 ms of DevTools attach (`results/<runtime>/trace-pool{1,0}.{json,svg}`,
+  `hack/trace-svg.py` draws the median one as an SVG timeline. In #31's run all 320 traced creates and resets on
+  runc, crun, gVisor and Firecracker had every span, the guest's three among them, and the API's timings equal to the
+  spans. On deskboxd's clock a warm reset reaches the page request in 32 ms on runc, 7 ms before the call returns;
+  under gVisor in 114 ms, and the browser answers `Page.navigate` 71 ms after that. A cold gVisor boot is 1.6 s of
+  guest: 1.2 s of chromium's start and 136 ms of DevTools attach (`results/<runtime>/trace-pool{1,0}.{json,svg}`,
   `results/trace-check.txt`, `DECISIONS.md` 24).
 - Firecracker microVMs: `deskboxd --runtime firecracker` boots each sandbox as a microVM (Firecracker v1.18.0, 2
   vCPUs and 1 GiB by default, at most 2 and 1.5 GiB) from the shared rootfs as a read-only ext4 image
@@ -146,9 +154,11 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
   scope 1 and the pids limit as RLIMIT_NPROC, drops to uid 1000 with no capabilities and no_new_privs under a seccomp
   denylist of the probed calls, and reaches deskboxd over vsock, which Firecracker maps onto the Unix sockets
   `v.sock_1024` (ctl) and `v.sock_1025` (egress). There is no network device. Each VMM runs as the sandbox's own
-  unprivileged host uid, in its cgroup and in a network namespace with only lo. In the VM, demo passes 17/17 and verify
-  27/27; at a Mac load of 9 a cold boot was 1812 ms p50 (169 ms of kernel and init with `quiet`, 1906 ms without) and
-  a warm reset reached the page in 229 ms p50 (`results/firecracker/`, `DECISIONS.md` 27).
+  unprivileged host uid, in its cgroup and in a network namespace with only lo. In #31's run demo passes 17/17 and
+  verify 27/27, and at a Mac load of 14 a cold boot was 2320 ms p50 (190 ms of kernel and init) and a warm reset
+  reached the page in 317 ms p50. In #4's first run, at a load of 9 on the CI kernel, they were 1812 and 229 ms, and
+  #4's A/B had 169 ms of kernel and init with `quiet` and 1906 ms without (`results/firecracker/`, `DECISIONS.md`
+  27).
 - Firecracker snapshots: `deskboxd --runtime firecracker --snapshot` boots a template like a pool sandbox, snapshots
   it once it is idle at a session's CPU weight (Firecracker's Full snapshot, its memory file on the VM's disk), and
   destroys it; every sandbox is then restored from the snapshot by a VMM of its own, through the VMM's API, with its
@@ -165,14 +175,15 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
 
 ## Next
 
-0. Navigate without the keyboard: done (#1, `DECISIONS.md` 25). A warm reset reaches the page request in 17 ms on runc
-   at p50 on deskboxd's clock, against 205 typed in #14's run. Left: gVisor, where it takes 115 ms (456 typed) and
-   navigate 195, since the browser answers `Page.navigate` 69 ms after the stand-in has the request. Each navigate the
-   bench times is a freshly started chromium's first (it claims the pool about 20 ms after the hello); in one live
-   session a reset 1 s after the refill navigated in 22 ms. Measure a fresh gVisor chromium's first navigates against
-   later ones. Also from #1: a DevTools navigate leaves the keyboard focus where it was, so after an agent clicks the
+0. Navigate without the keyboard: done (#1, `DECISIONS.md` 25). In #1's run a warm reset reached the page request in
+   17 ms on runc at p50 on deskboxd's clock, against 205 typed in #14's run. Left: gVisor, where it took 115 ms (456
+   typed) and navigate 195, since the browser answers `Page.navigate` 69 ms after the stand-in has the request (114,
+   190 and 71 ms in #31's run), and Firecracker, where navigate is 311 ms and the answer comes 84 ms after the request
+   (#31's run). Each navigate the bench times is a freshly started chromium's first (it claims the pool about 20 ms
+   after the hello); in one live session a reset 1 s after the refill navigated in 22 ms. Measure a fresh gVisor
+   chromium's first navigates against later ones. Also from #1: a DevTools navigate leaves the keyboard focus where it was, so after an agent clicks the
    address bar and calls navigate, keys still go to the address bar (the keyboard path moved focus to the page).
-1. Firecracker backend: boot (#4) and snapshots (#5) done (`DECISIONS.md` 27, 28). Next: clone hygiene (#16), since
+1. Firecracker backend: boot (#4) and snapshots (#5) done (`DECISIONS.md` 27, 28). Next: clone hygiene (#6), since
    clones share the template's userspace random state (chromium's among it), the identifiers in chromium's profile, and
    a wall clock that resumes at the snapshot's time. From #5: in this VM a clone's first page takes 6.6-9.3 s p50 and
    its first screenshot 3.6-6.0 s, first touches of 4 KiB pages through two hypervisors; whether clones beat boots
@@ -187,7 +198,7 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
    has touched, so `--max` is 3 under Firecracker by default and deskboxd refuses a setup that could not hold every
    microVM at its full memory. Screenshots are slower than in a container (97 ms p50, against 31 on runc and 37 on
    gVisor). deskbox's kernel drops the options only Amazon Linux's tree has, SYSGENID (a VM generation id for clones)
-   among them, which #16 may want back. The first full run on the review's code ended when Apple's Virtualization
+   among them, which #6 may want back. The first full run on the review's code ended when Apple's Virtualization
    framework stopped the Lima VM (`results/firecracker/vm-crash.txt`); it has not happened since, and why is not known.
 2. HTTPS credential injection: done (#7, `DECISIONS.md` 26). Follow-ups: intercepted HTTPS is HTTP/1.1 only and drops
    WebSocket upgrades, so wss:// to a credential host fails (ws:// is an opaque tunnel without the credential). The
@@ -202,13 +213,17 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
    agent` doesn't record yet). Found while building it: deskboxd passes the guest's error text through unbounded (up
    to 32 MiB per 400 answer; cap it in `sandbox.do`), and `demo`'s `dark` decodes the guest's PNG with no size check.
    In #11's run under gVisor, the demo's fixed 300 ms wait after F5 took `03-reloaded.png` before the reload painted
-   (in #2's run it had painted).
+   (in #2's run it had painted). The gap check fails the demo when one action takes over 1 s: Firecracker's first pass
+   in #31's run did, behind a 1.5 s reset, as did #5's regression run behind a 1.1 s navigate (`results/e2e.txt`).
 5. Density follow-ups. Under a 1.5 CPU cap a gVisor guest sees 2 CPUs (runsc's `--cpu-num-from-quota`, on by
    default) but a runc guest still sees all 4 (`results/cpu-cap-nproc.txt`), so chromium sizes its thread pools for
    CPUs it can't use at once; measure whether showing a capped runc or crun guest fewer CPUs speeds its start. One
    gVisor sweep had sessions 2 to 6 load in 10-38 s while their sandboxes used 47-122 s of CPU each
    (`results/runsc/density-sweep-contended.json`); the next sweep did not, and why is not known. The sweep judges the
-   next session by the last one, so it can end just under the floor (crun: 19.9%).
+   next session by the last one, so it can end just under the floor (crun: 19.9%). In #31's sweep a runc session cost
+   210 MiB of VM memory, 12 MiB more than in #13's, nearly all of it anon, while a gVisor one cost the same; measure
+   why (an A/B of #13's deskboxd and guest against main's, in one VM boot) before reading density changes off runs
+   that far apart.
 6. Keep the fuzz corpus between the weekly runs, so the search goes deeper over time; today each run starts from the
    checked-in seeds.
 7. Egress rates and idle connections. The caps are a total and a concurrency limit, not per-second rates: a sandbox
@@ -395,7 +410,7 @@ Firecracker booting in full pass demo 17/17, verify 26/26 and 27/27 and the 23 p
 
 Nothing.
 
-## Runs for the x86 PC later
+## Runs for the x86 PC later (#16)
 
 - Firecracker and gVisor's KVM platform on bare-metal KVM, to compare with the nested-virt numbers here.
 - The same `hack/e2e.sh` on amd64 (seccomp profile and builds already cover amd64).

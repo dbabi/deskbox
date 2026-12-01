@@ -1,0 +1,276 @@
+# Figures results/README.md reads (#31), commit b93bb1e, 2026-12-01 (UTC)
+# Run from the Mac at the repo root, on the files N=20 hack/e2e.sh runc crun runsc firecracker and hack/density.sh runc
+# and runsc wrote (e2e.txt, <runtime>/density-sweep.txt): per runtime, the checks, the bench's DevTools and warm
+# counts, the recording and its GIF, the demo's navigates and reset, the egress reasons, the probes' errnos, a cold
+# boot's steps over every generation of trace-pool0.json ("kernel_and_init" is from the runtime start's end to the
+# guest's x_ready start), and the density sweep where there is one (crun's is #13's, from 2026-11-30). p50 and p95
+# are deskbox bench's picks: with n=20 p95 is the slowest run, and with 40 boots p50 is the 21st. Then each earlier
+# run's warm and cold reset to first page request, read from git at the commit that stored it, and every pass in
+# e2e.txt, kept or redone. Between them, #4's Firecracker boots from git, by the same picks.
+$ HISTORY=1 python3 -I - results <<'PY'
+"""Prints the figures results/README.md reads from each runtime's files that hack/summarize.py and trace-check.txt
+do not print: checks, the recording, the demo's actions, the egress reasons, the boot steps, the probes and density."""
+import collections
+import json
+import os
+import struct
+import sys
+
+root = sys.argv[1] if len(sys.argv) > 1 else "results"
+RTS = sys.argv[2:] or ("runc", "crun", "runsc", "firecracker")
+
+
+def q(xs, p):  # the same pick as deskbox bench: with n=20, p95 is the slowest run
+    s = sorted(xs)
+    return s[min(len(s) - 1, int(p * len(s)))]
+
+
+def load(*p):
+    return json.load(open(os.path.join(root, *p)))
+
+
+def gif(path):
+    """Frames and the sum of their delays in ms, from the GIF's blocks."""
+    b = open(path, "rb").read()
+    assert b[:6] in (b"GIF87a", b"GIF89a"), path
+    i = 13 + (3 << ((b[10] & 7) + 1) if b[10] & 0x80 else 0)
+    frames = delay = 0
+
+    def skip(i):  # data sub-blocks, up to their 0 terminator
+        while b[i]:
+            i += b[i] + 1
+        return i + 1
+
+    while b[i] != 0x3B:
+        if b[i] == 0x21:
+            if b[i + 1] == 0xF9:
+                delay += struct.unpack("<H", b[i + 4:i + 6])[0]
+            i = skip(i + 2)
+        elif b[i] == 0x2C:
+            frames += 1
+            f = b[i + 9]
+            i = skip(i + 11 + (3 << ((f & 7) + 1) if f & 0x80 else 0))
+        else:
+            raise ValueError(f"{path}: block {b[i]:#x} at {i}")
+    return frames, delay * 10
+
+
+def boots(trace):
+    """A cold boot's steps, over every generation of a no-pool trace (a create and a reset per run)."""
+    st = collections.defaultdict(list)
+    for r in trace["runs"]:
+        for g in r["generations"]:
+            sp = {s["name"]: s for s in g["spans"]}
+            rs = sp["runtime_start"]
+            st["runtime_start"].append(rs["duration_ms"])
+            st["kernel_and_init"].append(sp["x_ready"]["start_ms"] - rs["start_ms"] - rs["duration_ms"])
+            for n in ("x_ready", "browser_window", "devtools_attach", "boot"):
+                st[n].append(sp[n]["duration_ms"])
+    return f"cold boots ({len(st['boot'])}), p50 (p95) ms: " + ", ".join(
+        f"{n} {q(v, .5):.0f} ({q(v, .95):.0f})" for n, v in st.items())
+
+
+def checks(d):
+    return sum(c["pass"] for c in d["checks"]), len(d["checks"]), d["pass"]
+
+
+for rt in RTS:
+    print(f"== {rt}")
+    demo, ver, pr = load(rt, "demo", "demo.json"), load(rt, "verify.json"), load(rt, "probes.json")
+    print("  demo %d/%d pass %s; verify %d/%d pass %s" % (*checks(demo), *checks(ver)))
+    res = pr["results"]
+    print(f"  probes: {sum(r['expected'] and not r['escaped'] for r in res)}/{len(res)} refused as expected, "
+          f"escaped {sum(r['escaped'] for r in res)}, pass {pr['pass']}")
+    print("  " + open(os.path.join(root, rt, "host-uids.txt")).read().strip().splitlines()[-1])
+    print("  " + open(os.path.join(root, rt, "cgroups-left.txt")).read().strip())
+    for label in ("pool1", "pool0"):
+        b = load(rt, f"bench-{label}.json")
+        print(f"  bench-{label}.json: {b['when']}, devtools {b['devtools_counts']}, warm {b['warm_counts']}")
+    rec = next(c["detail"] for c in demo["checks"] if c["name"].startswith("session recorded"))
+    path = os.path.join(root, rt, "demo", "recording.gif")
+    frames, delays = gif(path)
+    print(f"  recording: {rec}; gif {os.path.getsize(path) / 1000:.1f} KB, {frames} frames, delays {delays} ms")
+    steps = [json.loads(line) for line in open(os.path.join(root, rt, "demo", "trace.jsonl"))]
+    print("  actions: " + ", ".join(
+        f"{s['action']}{' ' + s['url'] if 'url' in s else ''} {s['ms']:.0f} ms" for s in steps
+        if s["action"] in ("navigate", "reset")) + f"; {sum(s['action'] == 'screenshot' for s in steps)} screenshots")
+    reset = next(s for s in steps if s["action"] == "reset")
+    before = [s for s in steps if s["t_ms"] < reset["t_ms"]][-1]
+    print(f"  wait before the reset: {reset['t_ms'] - before['t_ms'] - before['ms']:.0f} ms after the step before it")
+    ev = [e for d in (demo, ver) for c in d["checks"] if c["name"] == "egress log" for e in c["detail"]]
+    print(f"  egress events: {len(ev)}, reasons {dict(collections.Counter(e['reason'] for e in ev))}, "
+          f"intercepted {sum(e.get('intercepted', False) for e in ev)} "
+          f"({dict(collections.Counter(e['reason'] for e in ev if e.get('intercepted')))})")
+    print("  probe errnos: " + " ".join(f"{r['name']}={r['err'] if r['err'] != 'OK' else r.get('detail')}"
+                                       for r in res))
+    print("  " + boots(load(rt, "trace-pool0.json")))
+    for f in ("density-sweep.json",):
+        if not os.path.exists(os.path.join(root, rt, f)):
+            continue
+        d = load(rt, f)
+        s = d["summary"]
+        pf = [st_["sandboxes"][0]["pss_file_bytes"] / 2**20 for st_ in d["steps"] if st_["sandboxes"]]
+        print(f"  {f}: {d['when']}, {d['sessions']} sessions; stop: {d['stop']}")
+        print(f"    used/session {s['vm_used_mib_per_session']} MiB, memory.current {s['memory_current_mib_per_sandbox']}, "
+              f"pss {s['pss_mib_per_sandbox']}, rss {s['rss_mib_per_sandbox']}, page request p50/p95 "
+              f"{s['page_request_ms']['p50_ms']:.0f}/{s['page_request_ms']['p95_ms']:.0f} ms (min "
+              f"{s['page_request_ms']['min_ms']:.0f}, max {s['page_request_ms']['max_ms']:.0f}), painted p50 "
+              f"{s['painted_ms']['p50_ms']:.0f} ms")
+        print("    first sandbox's Pss_File MiB by sessions: " +
+              ", ".join(f"{n}: {pf[n - 1]:.1f}" for n in (1, 2, 4, 8, 16, len(pf)) if n <= len(pf)))
+        last = d["steps"][-1]["sandboxes"]
+        mean = lambda k: sum(x[k] for x in last) / len(last) / 2**20  # noqa: E731
+        print(f"    last step, mean per sandbox MiB: pss_anon {mean('pss_anon_bytes'):.1f}, pss_shmem "
+              f"{mean('pss_shmem_bytes'):.1f}, anon {mean('anon_bytes'):.1f}, shmem {mean('shmem_bytes'):.1f}; "
+              f"procs {sorted({x['procs'] for x in last})}, address spaces {sorted({x['address_spaces'] for x in last})}")
+        vm0, vm1 = d["steps"][0]["vm"], d["steps"][-1]["vm"]
+        print(f"    VM Shmem growth per session: {(vm1['shmem_bytes'] - vm0['shmem_bytes']) / d['sessions'] / 2**20:.1f} "
+              f"MiB; MemTotal {vm0['mem_total_bytes'] / 2**20:.0f} MiB")
+        cpu = [x["cpu_usage_usec"] / 1e6 for x in last]
+        print(f"    CPU used per sandbox at the end: {min(cpu):.0f}-{max(cpu):.0f} s; cpu.max "
+              f"{sorted({x['cpu_max'] for x in last})}; throttled {sum(x['cpu_nr_throttled'] for x in last)}")
+
+# Earlier runs' warm and cold reset to first page request, read from git at the commit that stored them.
+if os.environ.get("HISTORY"):
+    import subprocess
+    print("== reset to first page request, p50 (p95) ms, by run: warm pool | no pool")
+    ct, every = ("runc", "crun", "runsc"), ("runc", "crun", "runsc", "firecracker")
+    runs = [("v0", "1da0262", "", ct), ("#2", "1460e23", "", ct), ("#14", "4061bc9", "", ct), ("#1", "c5d24d0", "", ct),
+            ("#7", "7cff4cc", "", ct), ("#4", "8fb70d1", "", ("firecracker",)),
+            ("#5's regression", "b93bb1e", "firecracker/snapshot/regression/", every)]
+    for name, commit, sub, rts in runs:
+        cells = []
+        for rt in rts:
+            got = []
+            for label in ("pool1", "pool0"):
+                path = f"results/{sub}{rt}/bench-{label}.json"
+                try:
+                    out = subprocess.run(["git", "show", f"{commit}:{path}"], capture_output=True, check=True).stdout
+                except subprocess.CalledProcessError:
+                    continue
+                s = json.loads(out)["reset_to_page_request"]
+                got.append(f"{s['p50_ms']:.0f} ({s['p95_ms']:.0f}) n={s['n']}")
+            cells.append(f"{rt} " + " | ".join(got) if got else f"{rt} -")
+        print(f"  {name} ({commit}): " + "; ".join(cells))
+
+# #4's Firecracker boots, from git: its final run and its first, on Firecracker's CI kernel.
+if os.environ.get("HISTORY"):
+    print("== Firecracker in #4's runs, from git")
+    for name, commit in (("#4's run", "8fb70d1"), ("#4's first run", "1eae1e2")):
+        out = subprocess.run(["git", "show", f"{commit}:results/firecracker/trace-pool0.json"], capture_output=True,
+                             check=True).stdout
+        print(f"  {name} ({commit}): " + boots(json.loads(out)))
+
+# Every pass in e2e.txt, kept or redone: its loads, its exit, and its bench's p50 (p95) to the first page request, from
+# the bench's own log lines ("run i: create ... (page N ms) reset ... (page N ms)", whole ms).
+if os.environ.get("HISTORY"):
+    import re
+    print("== passes in e2e.txt: start and end load (1 min), exit, warm and cold to first page request p50 (p95) ms")
+    passes = re.split(r"(?m)^(?=\$ N=20 hack/e2e\.sh )", open(os.path.join(root, "e2e.txt")).read())[1:]
+    for p in passes:
+        head = p.splitlines()[0]
+        rt = head.split()[3]
+        start = re.search(r"Mac load: ([\d.]+)", head).group(1)
+        end = re.search(r"(?m)^Mac load at end: ([\d.]+)", p).group(1)
+        rc = re.search(r"(?m)^exit: (\d+)", p).group(1)
+        cells = []
+        for label, marker in (("warm", "timings, warm pool"), ("cold", "timings, no pool")):
+            if marker not in p:
+                cells.append(f"{label} -")
+                continue
+            part = p.split(marker)[1].split("== ")[0]
+            got = {k: [float(x) for x in re.findall(k + r" [\d.]+ms \(page (\d+)ms\)", part)] for k in ("create", "reset")}
+            cells.append(f"{label} " + ", ".join(f"{k} {q(v, .5):.0f} ({q(v, .95):.0f})" for k, v in got.items()))
+        print(f"  {rt} {head.split('# ')[1].split(',')[0]}: load {start}-{end}, exit {rc}; " + "; ".join(cells))
+PY
+== runc
+  demo 17/17 pass True; verify 26/26 pass True
+  probes: 23/23 refused as expected, escaped 0, pass True
+  processes in sandbox cgroups: 13, running as host root: 0
+  sandbox cgroups left after stop: 0
+  bench-pool1.json: 2026-12-01T02:27:27.159108Z, devtools {'create_devtools_true': 20, 'reset_devtools_true': 20}, warm {'create_warm_true': 20, 'reset_warm_true': 20}
+  bench-pool0.json: 2026-12-01T02:28:01.77299Z, devtools {'create_devtools_true': 20, 'reset_devtools_true': 20}, warm {'create_warm_false': 20, 'reset_warm_false': 20}
+  recording: {'fps': 4, 'achieved_fps': 4.35, 'max_gap_ms': 299.269, 'duration_ms': 2298.536, 'truncated': False, 'shots': 10, 'frames': 8, 'dropped': 0, 'steps': 17, 'steps_cut': 0}; gif 30.0 KB, 8 frames, delays 2300 ms
+  actions: navigate http://other.deskbox.test/ 104 ms, reset 25 ms, navigate https://app.deskbox.test/ 35 ms; 7 screenshots
+  wait before the reset: 3 ms after the step before it
+  egress events: 49, reasons {'ok': 33, 'not_allowlisted': 16}, intercepted 6 ({'ok': 6})
+  probe errnos: ptrace_pid1=EPERM mount_tmpfs=EPERM umount2=EPERM add_key=ENOSYS keyctl=ENOSYS packet_socket=ENOSYS raw_socket=EPERM io_uring_setup=ENOSYS bpf=EPERM perf_event_open=EPERM userfaultfd=EPERM unshare_userns=EPERM unshare_netns=EPERM setns_net=EPERM kexec_load=EPERM init_module=EPERM open_by_handle_at=EPERM mknod_dev=EPERM write_proc_sys=EACCES write_sys=EROFS read_kcore=read 0 bytes chroot=EPERM setuid_root=EPERM
+  cold boots (40), p50 (p95) ms: runtime_start 50 (255), kernel_and_init 2 (17), x_ready 18 (40), browser_window 199 (413), devtools_attach 28 (75), boot 308 (641)
+  density-sweep.json: 2026-12-01T04:16:08.921342Z, 20 sessions; stop: VM memory available 22.6% would fall under 20% with one more session (the last took 3.4%)
+    used/session 209.7 MiB, memory.current 208.1, pss 202.1, rss 921, page request p50/p95 213/833 ms (min 187, max 833), painted p50 319 ms
+    first sandbox's Pss_File MiB by sessions: 1: 234.1, 2: 117.2, 4: 58.6, 8: 29.3, 16: 14.8, 20: 12.0
+    last step, mean per sandbox MiB: pss_anon 174.5, pss_shmem 15.8, anon 174.5, shmem 20.6; procs [13], address spaces [13]
+    VM Shmem growth per session: 20.6 MiB; MemTotal 5928 MiB
+    CPU used per sandbox at the end: 1-2 s; cpu.max ['max 100000']; throttled 0
+== crun
+  demo 17/17 pass True; verify 26/26 pass True
+  probes: 23/23 refused as expected, escaped 0, pass True
+  processes in sandbox cgroups: 13, running as host root: 0
+  sandbox cgroups left after stop: 0
+  bench-pool1.json: 2026-12-01T03:30:04.793235Z, devtools {'create_devtools_true': 20, 'reset_devtools_true': 20}, warm {'create_warm_true': 20, 'reset_warm_true': 20}
+  bench-pool0.json: 2026-12-01T03:30:36.572322Z, devtools {'create_devtools_true': 20, 'reset_devtools_true': 20}, warm {'create_warm_false': 20, 'reset_warm_false': 20}
+  recording: {'fps': 4, 'achieved_fps': 4.21, 'max_gap_ms': 259.131, 'duration_ms': 2138.574, 'truncated': False, 'shots': 9, 'frames': 6, 'dropped': 0, 'steps': 17, 'steps_cut': 0}; gif 29.5 KB, 6 frames, delays 2140 ms
+  actions: navigate http://other.deskbox.test/ 10 ms, reset 19 ms, navigate https://app.deskbox.test/ 30 ms; 7 screenshots
+  wait before the reset: 2 ms after the step before it
+  egress events: 50, reasons {'not_allowlisted': 17, 'ok': 33}, intercepted 6 ({'ok': 6})
+  probe errnos: ptrace_pid1=EPERM mount_tmpfs=EPERM umount2=EPERM add_key=ENOSYS keyctl=ENOSYS packet_socket=ENOSYS raw_socket=EPERM io_uring_setup=ENOSYS bpf=EPERM perf_event_open=EPERM userfaultfd=EPERM unshare_userns=EPERM unshare_netns=EPERM setns_net=EPERM kexec_load=EPERM init_module=EPERM open_by_handle_at=EPERM mknod_dev=EPERM write_proc_sys=EACCES write_sys=EACCES read_kcore=read 0 bytes chroot=EPERM setuid_root=EPERM
+  cold boots (40), p50 (p95) ms: runtime_start 11 (37), kernel_and_init 2 (6), x_ready 20 (39), browser_window 209 (376), devtools_attach 32 (59), boot 273 (486)
+  density-sweep.json: 2026-11-30T08:15:44.53249Z, 22 sessions; stop: VM memory available 19.9% is under 20%
+    used/session 202 MiB, memory.current 200.3, pss 193.3, rss 913.5, page request p50/p95 475/633 ms (min 366, max 663), painted p50 533 ms
+    first sandbox's Pss_File MiB by sessions: 1: 230.9, 2: 115.6, 4: 57.8, 8: 30.1, 16: 14.6, 22: 10.7
+    last step, mean per sandbox MiB: pss_anon 166.5, pss_shmem 16.2, anon 166.5, shmem 21.1; procs [13], address spaces [13]
+    VM Shmem growth per session: 21.1 MiB; MemTotal 5928 MiB
+    CPU used per sandbox at the end: 1-2 s; cpu.max ['max 100000']; throttled 0
+== runsc
+  demo 17/17 pass True; verify 26/26 pass True
+  probes: 23/23 refused as expected, escaped 0, pass True
+  processes in sandbox cgroups: 49, running as host root: 0
+  sandbox cgroups left after stop: 0
+  bench-pool1.json: 2026-12-01T03:33:18.571139Z, devtools {'create_devtools_true': 20, 'reset_devtools_true': 20}, warm {'create_warm_true': 20, 'reset_warm_true': 20}
+  bench-pool0.json: 2026-12-01T03:34:53.061784Z, devtools {'create_devtools_true': 20, 'reset_devtools_true': 20}, warm {'create_warm_false': 20, 'reset_warm_false': 20}
+  recording: {'fps': 4, 'achieved_fps': 4, 'max_gap_ms': 369.499, 'duration_ms': 4753.492, 'truncated': False, 'shots': 19, 'frames': 11, 'dropped': 0, 'steps': 19, 'steps_cut': 0}; gif 38.3 KB, 11 frames, delays 4750 ms
+  actions: navigate http://other.deskbox.test/ 86 ms, reset 136 ms, navigate https://app.deskbox.test/ 94 ms; 9 screenshots
+  wait before the reset: 1958 ms after the step before it
+  egress events: 61, reasons {'ok': 33, 'not_allowlisted': 28}, intercepted 6 ({'ok': 6})
+  probe errnos: ptrace_pid1=EPERM mount_tmpfs=EPERM umount2=EPERM add_key=ENOSYS keyctl=ENOSYS packet_socket=ENOSYS raw_socket=EPERM io_uring_setup=ENOSYS bpf=EPERM perf_event_open=EPERM userfaultfd=EPERM unshare_userns=EPERM unshare_netns=EPERM setns_net=EPERM kexec_load=EPERM init_module=EPERM open_by_handle_at=EPERM mknod_dev=EPERM write_proc_sys=EACCES write_sys=EACCES read_kcore=ENOENT chroot=EPERM setuid_root=EPERM
+  cold boots (40), p50 (p95) ms: runtime_start 43 (215), kernel_and_init 14 (40), x_ready 149 (409), browser_window 1080 (2600), devtools_attach 150 (382), boot 1432 (3113)
+  density-sweep.json: 2026-12-01T04:17:28.543893Z, 15 sessions; stop: VM memory available 24.2% would fall under 20% with one more session (the last took 4.5%)
+    used/session 272.8 MiB, memory.current 270.5, pss 262.1, rss 1000.3, page request p50/p95 1274/1825 ms (min 879, max 1825), painted p50 1655 ms
+    first sandbox's Pss_File MiB by sessions: 1: 287.2, 2: 148.6, 4: 74.8, 8: 38.0, 15: 20.5
+    last step, mean per sandbox MiB: pss_anon 35.7, pss_shmem 205.9, anon 35.7, shmem 208.8; procs [53, 54], address spaces [16]
+    VM Shmem growth per session: 208.8 MiB; MemTotal 5928 MiB
+    CPU used per sandbox at the end: 5-9 s; cpu.max ['max 100000']; throttled 0
+== firecracker
+  demo 17/17 pass True; verify 27/27 pass True
+  probes: 23/23 refused as expected, escaped 0, pass True
+  processes in sandbox cgroups: 1, running as host root: 0
+  sandbox cgroups left after stop: 0
+  bench-pool1.json: 2026-12-01T04:13:53.782049Z, devtools {'create_devtools_true': 20, 'reset_devtools_true': 20}, warm {'create_warm_true': 20, 'reset_warm_true': 20}
+  bench-pool0.json: 2026-12-01T04:15:58.857444Z, devtools {'create_devtools_true': 20, 'reset_devtools_true': 20}, warm {'create_warm_false': 20, 'reset_warm_false': 20}
+  recording: {'fps': 4, 'achieved_fps': 4.14, 'max_gap_ms': 347.187, 'duration_ms': 5073.497, 'truncated': False, 'shots': 21, 'frames': 9, 'dropped': 0, 'steps': 19, 'steps_cut': 0}; gif 36.2 KB, 9 frames, delays 5070 ms
+  actions: navigate http://other.deskbox.test/ 23 ms, reset 228 ms, navigate https://app.deskbox.test/ 166 ms; 9 screenshots
+  wait before the reset: 2007 ms after the step before it
+  egress events: 55, reasons {'ok': 33, 'not_allowlisted': 22}, intercepted 6 ({'ok': 6})
+  probe errnos: ptrace_pid1=EPERM mount_tmpfs=EPERM umount2=EPERM add_key=ENOSYS keyctl=ENOSYS packet_socket=EPERM raw_socket=EPERM io_uring_setup=ENOSYS bpf=EPERM perf_event_open=EPERM userfaultfd=EPERM unshare_userns=EPERM unshare_netns=EPERM setns_net=EPERM kexec_load=EPERM init_module=EPERM open_by_handle_at=EPERM mknod_dev=EPERM write_proc_sys=EACCES write_sys=EROFS read_kcore=EACCES chroot=EPERM setuid_root=EPERM
+  cold boots (40), p50 (p95) ms: runtime_start 3 (6), kernel_and_init 190 (301), x_ready 199 (446), browser_window 1753 (2536), devtools_attach 173 (271), boot 2320 (3186)
+== reset to first page request, p50 (p95) ms, by run: warm pool | no pool
+  v0 (1da0262): runc 241 (347) n=20 | 445 (560) n=20; crun 236 (264) n=20 | 430 (492) n=20; runsc 477 (7318) n=20 | 1634 (2492) n=20
+  #2 (1460e23): runc 234 (248) n=20 | 484 (549) n=20; crun 235 (245) n=20 | 450 (2220) n=20; runsc 350 (468) n=20 | 2346 (3331) n=20
+  #14 (4061bc9): runc 236 (372) n=20 | 535 (722) n=20; crun 243 (331) n=20 | 527 (694) n=20; runsc 461 (783) n=20 | 2737 (3786) n=20
+  #1 (c5d24d0): runc 23 (49) n=20 | 207 (265) n=20; crun 22 (33) n=20 | 299 (443) n=20; runsc 198 (435) n=20 | 2249 (3680) n=20
+  #7 (7cff4cc): runc 21 (48) n=20 | 216 (241) n=20; crun 17 (33) n=20 | 235 (316) n=20; runsc 133 (252) n=20 | 1577 (2403) n=20
+  #4 (8fb70d1): firecracker 356 (549) n=10 | 3292 (5024) n=10
+  #5's regression (b93bb1e): runc 20 (38) n=10 | 236 (353) n=10; crun 24 (52) n=10 | 247 (386) n=10; runsc 139 (187) n=10 | 1455 (2278) n=10; firecracker 248 (328) n=10 | 2084 (2575) n=10
+== Firecracker in #4's runs, from git
+  #4's run (8fb70d1): cold boots (20), p50 (p95) ms: runtime_start 3 (6), kernel_and_init 223 (615), x_ready 242 (465), browser_window 2274 (6691), devtools_attach 231 (455), boot 2966 (8056)
+  #4's first run (1eae1e2): cold boots (20), p50 (p95) ms: runtime_start 2 (4), kernel_and_init 172 (252), x_ready 174 (278), browser_window 1370 (1798), devtools_attach 135 (224), boot 1812 (2290)
+== passes in e2e.txt: start and end load (1 min), exit, warm and cold to first page request p50 (p95) ms
+  runc 2026-12-01T02:27:00Z: load 27.19-24.57, exit 0; warm create 29 (148), reset 47 (137); cold create 348 (633), reset 375 (1050)
+  crun 2026-12-01T03:29:40Z: load 25.61-25.86, exit 0; warm create 35 (140), reset 42 (172); cold create 297 (436), reset 348 (617)
+  runsc 2026-12-01T03:30:37Z: load 25.86-29.01, exit 0; warm create 202 (761), reset 194 (442); cold create 1305 (11210), reset 1797 (3505)
+  firecracker 2026-12-01T04:11:28Z: load 14.22-13.94, exit 0; warm create 344 (514), reset 317 (426); cold create 2564 (3309), reset 2680 (4098)
+  runc 2026-12-01T02:24:06Z: load 22.37-39.78, exit 0; warm create 43 (81), reset 45 (146); cold create 745 (1705), reset 667 (1549)
+  crun 2026-12-01T02:28:02Z: load 24.57-36.94, exit 0; warm create 45 (266), reset 88 (520); cold create 536 (1694), reset 537 (1688)
+  firecracker 2026-12-01T03:34:54Z: load 29.01-31.70, exit 1; warm -; cold -
+  firecracker 2026-12-01T03:57:59Z: load 26.69-55.10, exit 0; warm create 240 (2147), reset 279 (2461); cold create 3350 (28451), reset 3205 (27442)
+exit: 0

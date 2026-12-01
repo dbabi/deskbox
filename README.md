@@ -25,8 +25,8 @@ session:
 - has no network: its only way out is a Unix socket to a proxy that enforces the session's egress allowlist
 - has its own credential, minted per session and added by the proxy on HTTP and HTTPS, so the secret never enters
   the sandbox
-- resets in about 20 ms (0.2 s under gVisor), by swapping in a pre-booted sandbox from a warm pool and opening the page
-  over the browser's DevTools pipe
+- resets in about 45 ms at the median (0.2 s under gVisor, 0.3 s in a Firecracker microVM), by swapping in a
+  pre-booted sandbox from a warm pool and opening the page over the browser's DevTools pipe
 
 Measured numbers, with the commands that made them, are in [results/](results/README.md).
 

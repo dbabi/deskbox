@@ -49,7 +49,7 @@ How each piece works is in [DECISIONS.md](DECISIONS.md); the checks that test th
 - With `deskboxd --snapshot` (Firecracker only, off by default) every microVM is a clone of one snapshot of a
   template that no session used. Each clone gets its own uid, cgroup, sockets, credential and CA, which its guest
   swaps into chromium's store after the restore, and the guest kernel reseeds its random number generator (VMGenID).
-  The rest of the template's state is every clone's, until clone hygiene (#16): random state the guest's processes
+  The rest of the template's state is every clone's, until clone hygiene (#6): random state the guest's processes
   drew before the snapshot, chromium's among them, the identifiers in chromium's profile, and a wall clock that
   resumes at the snapshot's time. deskboxd retakes the snapshot every 15 minutes and restores no clone from one 30
   minutes old, so a clone's clock starts at most 30 minutes behind. The snapshot's files hold the template's whole
