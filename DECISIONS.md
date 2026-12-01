@@ -650,7 +650,7 @@ Why:
   the hash kernel.org signs. The CI kernel instead comes from Amazon Linux's tree with Firecracker's patches, so
   olddefconfig drops the nine options only that tree has: four for its FIPS crypto module, SYSGENID, MICROVM,
   PARAVIRT_GUEST_CLOCK, ARCH_MEMORY_PROBE and a jitterentropy memory size (`results/firecracker/kernel.txt`). SYSGENID
-  is a VM generation id for clones, which clone hygiene (#16) may want back.
+  is a VM generation id for clones, which clone hygiene (#6) may want back.
 - **PID 1 is non-dumpable too.** The change of uid leaves it so, which keeps the session user from its /proc files,
   its DevTools pipe ends among them, even without Yama. verify therefore reads /proc/cmdline in place of PID 1's
   environment: in a microVM that environment is the kernel's, made from the boot command line.
@@ -747,8 +747,8 @@ Why:
   runs: an old deskboxd's pool boot ended 53 s after the next one had started.
 - 30 minutes: a restored guest's wall clock resumes at the snapshot's time (on arm64; `clock_realtime` is x86 only),
   and a sandbox's CA is valid from an hour before it was made, so the clones of an older snapshot would see their own
-  CA as not yet valid. A clock of the clone's own is #16's.
-- Off by default: clones share the template's userspace random state and identifiers until #16, and in this VM a
+  CA as not yet valid. A clock of the clone's own is #6's.
+- Off by default: clones share the template's userspace random state and identifiers until #6, and in this VM a
   clone's first page is slower than a booted microVM's.
 
 In the VM, on #5's final code, at a Mac load of 10-35 (`results/firecracker/snapshot/`):

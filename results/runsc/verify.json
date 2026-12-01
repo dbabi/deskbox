@@ -1,5 +1,5 @@
 {
-  "started": "2026-11-30T13:09:39.133843Z",
+  "started": "2026-12-01T03:30:47.16176Z",
   "checks": [
     {
       "name": "allowlisted host through the proxy: 200",
@@ -77,9 +77,9 @@
       "name": "the guest was given its CA's certificate, no key, and it is the one in the NSS store",
       "pass": true,
       "detail": {
-        "ca_argument": "CA certificate deskbox dbx-6164213f9145",
+        "ca_argument": "CA certificate deskbox dbx-32bd23be0013",
         "nss": {
-          "output": "-----BEGIN CERTIFICATE-----\nMIIBsTCCAVegAwIBAgIUSTwcSOcaXu5vydRGzwxt+4OXCqcwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNjE2NDIx\r\nM2Y5MTQ1MB4XDTI2MTEzMDEyMDkzOVoXDTI3MTEzMDEzMDkzOVowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNjE2NDIxM2Y5MTQ1MFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3nfEuU1xhp/q/hmlNzA4fpkSuxDrmKvZ\r\n6gMqiT2j5EE3wgU/rlm3waw3NzzGviFvVNlt1PW0g2KWdZvw+ZACr6NFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFOGvKOCL\r\nEhys2EZ2HHGPlE8B7f2mMAoGCCqGSM49BAMCA0gAMEUCIQCtR0m5fHASAjJI0oeO\r\nkN8/PrRflygh8EjOmqj3XxdrxwIgQ1IOvmQO5nRyrMNIqMpxgc2ikMNF3E61+E5w\r\nXNVjeiI=\n-----END CERTIFICATE-----",
+          "output": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUKBYpEORJoFjEnHwktxX0SbIQY5kwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzJiZDIz\r\nYmUwMDEzMB4XDTI2MTIwMTAyMzA0N1oXDTI3MTIwMTAzMzA0N1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzJiZDIzYmUwMDEzMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtyVSognLafgwBzSrdV4umfP10Q8G//ZN\r\ncZeae5hWAEbkiGHkqSl6Tf0dQcNVM2QxWEF0h2y/vkukBuvJBo4SyaNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFPPM0DmC\r\n/IKEkWMz5tDMtJjagTnnMAoGCCqGSM49BAMCA0kAMEYCIQC0pTa76ujSLNovA8rq\r\n0ZPEDQxq1spCqpV2/USsT+Vu2QIhAIZFoHbwMuDwLueYNIEnOzbhXbIAwB2xt7mO\r\nNPBEEa3F\n-----END CERTIFICATE-----",
           "exit_code": 0
         }
       }
@@ -117,7 +117,7 @@
       "detail": {
         "egress": [
           {
-            "time": "2026-11-30T13:09:43.656805772Z",
+            "time": "2026-12-01T03:30:52.248566662Z",
             "method": "CONNECT",
             "host": "update.googleapis.com",
             "port": 443,
@@ -126,7 +126,7 @@
             "generation": 1
           },
           {
-            "time": "2026-11-30T13:09:43.674075181Z",
+            "time": "2026-12-01T03:30:52.293838215Z",
             "method": "CONNECT",
             "host": "other.deskbox.test",
             "port": 443,
@@ -135,7 +135,7 @@
             "generation": 1
           },
           {
-            "time": "2026-11-30T13:09:43.70136555Z",
+            "time": "2026-12-01T03:30:52.342244322Z",
             "method": "POST",
             "host": "update.googleapis.com",
             "port": 80,
@@ -144,7 +144,7 @@
             "generation": 1
           },
           {
-            "time": "2026-11-30T13:09:43.838312524Z",
+            "time": "2026-12-01T03:30:52.420915939Z",
             "method": "CONNECT",
             "host": "other.deskbox.test",
             "port": 443,
@@ -212,6 +212,14 @@
       }
     },
     {
+      "name": "ptrace: Yama scope 1, so a process may trace only its own descendants",
+      "pass": true,
+      "detail": {
+        "output": "1",
+        "exit_code": 0
+      }
+    },
+    {
       "name": "escape probes: every probe refused as expected",
       "pass": true,
       "detail": {
@@ -238,10 +246,10 @@
         },
         "reset": {
           "session": {
-            "id": "s-8bf316fce8d8145c",
-            "created": "2026-11-30T13:09:40.977659607Z",
+            "id": "s-105a0139735ced9d",
+            "created": "2026-12-01T03:30:49.175765365Z",
             "generation": 2,
-            "sandbox": "dbx-f8ef48ea7513",
+            "sandbox": "dbx-348bf2144d5e",
             "width": 1280,
             "height": 800,
             "allow": [
@@ -253,9 +261,9 @@
             "resets": 1
           },
           "timing": {
-            "total_ms": 0.085,
+            "total_ms": 0.117,
             "warm": true,
-            "claim_ms": 0.08
+            "claim_ms": 0.109
           }
         }
       }
@@ -277,8 +285,8 @@
       "name": "after reset the sandbox has a new CA",
       "pass": true,
       "detail": {
-        "after": "-----BEGIN CERTIFICATE-----\nMIIBsTCCAVegAwIBAgIUL4COt/59yIzmGZsrNt20EPQPAl8wCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjhlZjQ4\r\nZWE3NTEzMB4XDTI2MTEzMDEyMDk0MloXDTI3MTEzMDEzMDk0MlowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjhlZjQ4ZWE3NTEzMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEo3mJ8cexIauHWrE9LA37R7lP/NWwOeSA\r\nZAhE7um6aIqvZzuJeJlEMFdgBR9uioEQo5Bg83wcoZt4faBggLh1KKNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFM+H5zoF\r\nOBBoiO/47BOkZHRgcZ02MAoGCCqGSM49BAMCA0gAMEUCIEet7iAouQi7/+0b54rY\r\n0lvxlMhcOovNhG51njQeHVErAiEAuD9QnUFAjkITx0u6HrlM/xkFCJcyDFWT78sJ\r\nyr2WisY=\n-----END CERTIFICATE-----",
-        "before": "-----BEGIN CERTIFICATE-----\nMIIBsTCCAVegAwIBAgIUSTwcSOcaXu5vydRGzwxt+4OXCqcwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNjE2NDIx\r\nM2Y5MTQ1MB4XDTI2MTEzMDEyMDkzOVoXDTI3MTEzMDEzMDkzOVowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNjE2NDIxM2Y5MTQ1MFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3nfEuU1xhp/q/hmlNzA4fpkSuxDrmKvZ\r\n6gMqiT2j5EE3wgU/rlm3waw3NzzGviFvVNlt1PW0g2KWdZvw+ZACr6NFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFOGvKOCL\r\nEhys2EZ2HHGPlE8B7f2mMAoGCCqGSM49BAMCA0gAMEUCIQCtR0m5fHASAjJI0oeO\r\nkN8/PrRflygh8EjOmqj3XxdrxwIgQ1IOvmQO5nRyrMNIqMpxgc2ikMNF3E61+E5w\r\nXNVjeiI=\n-----END CERTIFICATE-----"
+        "after": "-----BEGIN CERTIFICATE-----\nMIIBsDCCAVegAwIBAgIUQVmmorhPa8g47ESBS1z3EL/DgVcwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzQ4YmYy\r\nMTQ0ZDVlMB4XDTI2MTIwMTAyMzA1MVoXDTI3MTIwMTAzMzA1MVowNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzQ4YmYyMTQ0ZDVlMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFWSWWda57CgoJsT4AdBgld61qmrzmHsk\r\nLSwb70mrcMpcZKFiZznBr9TRO4Vr6YvYyHlrj3J23JgPhh+UGbRz1qNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHac3Osb\r\ntVXBlGIJD9tEXPqId6MAMAoGCCqGSM49BAMCA0cAMEQCIC3hFEQlee+QH8g5pp0F\r\neYdQaI68NDxwGo8Rx39JVyyGAiBVxx3hvfmoWI6AVA9ckYoqvaC08Wy14zsnStkE\r\nZI4PQA==\n-----END CERTIFICATE-----",
+        "before": "-----BEGIN CERTIFICATE-----\nMIIBsjCCAVegAwIBAgIUKBYpEORJoFjEnHwktxX0SbIQY5kwCgYIKoZIzj0EAwIw\r\nNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzJiZDIz\r\nYmUwMDEzMB4XDTI2MTIwMTAyMzA0N1oXDTI3MTIwMTAzMzA0N1owNTEQMA4GA1UE\r\nChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzJiZDIzYmUwMDEzMFkw\r\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtyVSognLafgwBzSrdV4umfP10Q8G//ZN\r\ncZeae5hWAEbkiGHkqSl6Tf0dQcNVM2QxWEF0h2y/vkukBuvJBo4SyaNFMEMwDgYD\r\nVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFPPM0DmC\r\n/IKEkWMz5tDMtJjagTnnMAoGCCqGSM49BAMCA0kAMEYCIQC0pTa76ujSLNovA8rq\r\n0ZPEDQxq1spCqpV2/USsT+Vu2QIhAIZFoHbwMuDwLueYNIEnOzbhXbIAwB2xt7mO\r\nNPBEEa3F\n-----END CERTIFICATE-----"
       }
     },
     {
@@ -286,16 +294,7 @@
       "pass": true,
       "detail": [
         {
-          "time": "2026-11-30T13:09:41.101276727Z",
-          "method": "CONNECT",
-          "host": "update.googleapis.com",
-          "port": 443,
-          "allowed": false,
-          "reason": "not_allowlisted",
-          "generation": 1
-        },
-        {
-          "time": "2026-11-30T13:09:41.106636542Z",
+          "time": "2026-12-01T03:30:49.277116059Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 80,
@@ -305,16 +304,16 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:41.220334743Z",
-          "method": "POST",
+          "time": "2026-12-01T03:30:49.320108075Z",
+          "method": "CONNECT",
           "host": "update.googleapis.com",
-          "port": 80,
+          "port": 443,
           "allowed": false,
           "reason": "not_allowlisted",
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:41.241261376Z",
+          "time": "2026-12-01T03:30:49.37237849Z",
           "method": "GET",
           "host": "other.deskbox.test",
           "port": 80,
@@ -323,7 +322,16 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:41.341234602Z",
+          "time": "2026-12-01T03:30:49.4066745Z",
+          "method": "POST",
+          "host": "update.googleapis.com",
+          "port": 80,
+          "allowed": false,
+          "reason": "not_allowlisted",
+          "generation": 1
+        },
+        {
+          "time": "2026-12-01T03:30:49.472972911Z",
           "method": "CONNECT",
           "host": "example.com",
           "port": 443,
@@ -332,7 +340,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:41.431984954Z",
+          "time": "2026-12-01T03:30:49.556765879Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 8080,
@@ -341,7 +349,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:41.874834459Z",
+          "time": "2026-12-01T03:30:50.160667187Z",
           "method": "CONNECT",
           "host": "accounts.google.com",
           "port": 443,
@@ -350,7 +358,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:42.001539343Z",
+          "time": "2026-12-01T03:30:50.158146236Z",
           "method": "CONNECT",
           "host": "app.deskbox.test",
           "port": 443,
@@ -360,7 +368,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:42.014550524Z",
+          "time": "2026-12-01T03:30:50.176485909Z",
           "method": "GET",
           "host": "app.deskbox.test",
           "port": 443,
@@ -371,7 +379,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:44.377580471Z",
+          "time": "2026-12-01T03:30:53.200804685Z",
           "method": "CONNECT",
           "host": "accounts.google.com",
           "port": 443,
@@ -380,7 +388,7 @@
           "generation": 1
         },
         {
-          "time": "2026-11-30T13:09:45.010451707Z",
+          "time": "2026-12-01T03:30:53.746145966Z",
           "method": "CONNECT",
           "host": "update.googleapis.com",
           "port": 443,
@@ -389,22 +397,22 @@
           "generation": 2
         },
         {
-          "time": "2026-11-30T13:09:45.050104381Z",
+          "time": "2026-12-01T03:30:53.773410186Z",
+          "method": "GET",
+          "host": "app.deskbox.test",
+          "port": 80,
+          "allowed": true,
+          "reason": "ok",
+          "injected": "Authorization",
+          "generation": 2
+        },
+        {
+          "time": "2026-12-01T03:30:53.831617949Z",
           "method": "POST",
           "host": "update.googleapis.com",
           "port": 80,
           "allowed": false,
           "reason": "not_allowlisted",
-          "generation": 2
-        },
-        {
-          "time": "2026-11-30T13:09:45.068365503Z",
-          "method": "GET",
-          "host": "app.deskbox.test",
-          "port": 80,
-          "allowed": true,
-          "reason": "ok",
-          "injected": "Authorization",
           "generation": 2
         }
       ]

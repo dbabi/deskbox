@@ -1,18 +1,42 @@
-$ hack/density.sh runsc   # 2026-11-30T08:23:59Z, on ecde888
-2026/11/30 01:24:03 sessions 0: VM memory available 94.7%
-2026/11/30 01:24:12 sessions 1: VM memory available 90.1%; s-d809a44f97a3f2ba page request 3334 ms, painted 4642 ms
-2026/11/30 01:24:18 sessions 2: VM memory available 85.5%; s-7b26c4fe29b64282 page request 1934 ms, painted 2572 ms
-2026/11/30 01:24:24 sessions 3: VM memory available 80.8%; s-e67a1fe3186a45c2 page request 1881 ms, painted 2513 ms
-2026/11/30 01:24:31 sessions 4: VM memory available 76.2%; s-e821aa1614738607 page request 1700 ms, painted 2374 ms
-2026/11/30 01:24:38 sessions 5: VM memory available 71.6%; s-42ce91594d259a38 page request 2157 ms, painted 2796 ms
-2026/11/30 01:24:45 sessions 6: VM memory available 67.0%; s-e2a366a7e9b94be0 page request 1869 ms, painted 2538 ms
-2026/11/30 01:24:54 sessions 7: VM memory available 62.5%; s-8914702eb7d62bc0 page request 3223 ms, painted 4010 ms
-2026/11/30 01:25:02 sessions 8: VM memory available 58.0%; s-b100f6738dc7d158 page request 1841 ms, painted 2666 ms
-2026/11/30 01:25:10 sessions 9: VM memory available 53.5%; s-0067ecc85dd3ca4d page request 1930 ms, painted 2730 ms
-2026/11/30 01:25:17 sessions 10: VM memory available 48.9%; s-83aa58f8a33e1a17 page request 1826 ms, painted 2294 ms
-2026/11/30 01:25:26 sessions 11: VM memory available 44.2%; s-85ffc480e677d74d page request 2023 ms, painted 2721 ms
-2026/11/30 01:25:34 sessions 12: VM memory available 40.0%; s-239313c7d88920ec page request 2205 ms, painted 2847 ms
-2026/11/30 01:25:44 sessions 13: VM memory available 35.3%; s-faf03e42d4dce970 page request 2017 ms, painted 2855 ms
-2026/11/30 01:25:56 sessions 14: VM memory available 30.8%; s-28e4a0e41bf2f9e2 page request 4221 ms, painted 5595 ms
-2026/11/30 01:26:06 sessions 15: VM memory available 25.8%; s-66f277d26f45a7a8 page request 2954 ms, painted 3575 ms
-2026/11/30 01:26:16 sessions 16: VM memory available 21.2%; s-c74a7048a07acdbb page request 1787 ms, painted 2799 ms
+$ hack/density.sh runsc   # 2026-12-01T04:17:26Z, on b93bb1e; Mac load: 10.74 19.59 31.26
+2026/11/30 21:17:28 sessions 0: VM memory available 93.2%
+2026/11/30 21:17:33 sessions 1: VM memory available 88.2%; s-bb759c596c204ef1 page request 1270 ms, painted 1480 ms
+2026/11/30 21:17:38 sessions 2: VM memory available 83.9%; s-b9560f5bf66f65bb page request 879 ms, painted 1309 ms
+2026/11/30 21:17:43 sessions 3: VM memory available 79.4%; s-4464f1f8ac63e990 page request 1213 ms, painted 1594 ms
+2026/11/30 21:17:49 sessions 4: VM memory available 74.9%; s-83be0a39f9d37d16 page request 1315 ms, painted 1671 ms
+2026/11/30 21:17:55 sessions 5: VM memory available 70.3%; s-f8e472e4ffc6a529 page request 1825 ms, painted 2239 ms
+2026/11/30 21:18:01 sessions 6: VM memory available 65.6%; s-49206f3fa0109f47 page request 1437 ms, painted 1763 ms
+2026/11/30 21:18:06 sessions 7: VM memory available 61.0%; s-c3ef835b51a9e2a4 page request 1157 ms, painted 1469 ms
+2026/11/30 21:18:13 sessions 8: VM memory available 56.5%; s-e51b9888e055a2c4 page request 1500 ms, painted 1824 ms
+2026/11/30 21:18:19 sessions 9: VM memory available 51.8%; s-3faf80766f53bb18 page request 1055 ms, painted 1294 ms
+2026/11/30 21:18:26 sessions 10: VM memory available 47.4%; s-596632543ea87755 page request 1487 ms, painted 2199 ms
+2026/11/30 21:18:33 sessions 11: VM memory available 42.6%; s-f1db1b4e8e379d4d page request 1274 ms, painted 1655 ms
+2026/11/30 21:18:40 sessions 12: VM memory available 38.3%; s-5e59ba32defa28cf page request 1190 ms, painted 1557 ms
+2026/11/30 21:18:47 sessions 13: VM memory available 33.3%; s-9ef2416684625906 page request 1205 ms, painted 1534 ms
+2026/11/30 21:18:55 sessions 14: VM memory available 28.6%; s-e0bea4d1607a6cef page request 1285 ms, painted 2327 ms
+2026/11/30 21:19:02 sessions 15: VM memory available 24.2%; s-d8d619e60ff474dd page request 1333 ms, painted 1755 ms
+exit: 0
+Mac load at end: 18.17 19.89 30.15
+
+# The first sweep on the same commit, 21 minutes before the one above, is not the JSON: the VM's /tmp (tmpfs) still
+# held 261 MiB of #5's snapshot spike (/tmp/deskbox-spikef, a 256 MiB microVM's memory file), so the VM started
+# at 89.1% available and the sweep stopped at 14 sessions. The spike's files were then removed and the sweep run
+# again (above).
+$ hack/density.sh runsc   # 2026-12-01T03:56:06Z, on b93bb1e; Mac load: 15.45 29.37 41.21
+2026/11/30 20:56:08 sessions 0: VM memory available 89.1%
+2026/11/30 20:56:14 sessions 1: VM memory available 84.3%; s-dab6630e22658559 page request 2479 ms, painted 3007 ms
+2026/11/30 20:56:19 sessions 2: VM memory available 79.8%; s-4ac04506364ac39a page request 1018 ms, painted 1347 ms
+2026/11/30 20:56:26 sessions 3: VM memory available 75.1%; s-56ac8fb9829d28c1 page request 1981 ms, painted 2766 ms
+2026/11/30 20:56:33 sessions 4: VM memory available 70.6%; s-6a4d7a0ed05d4c4c page request 2155 ms, painted 3086 ms
+2026/11/30 20:56:42 sessions 5: VM memory available 66.0%; s-9d21a35b72b60cc2 page request 3071 ms, painted 3876 ms
+2026/11/30 20:56:49 sessions 6: VM memory available 61.5%; s-fe5f55136d3bdf90 page request 2301 ms, painted 3046 ms
+2026/11/30 20:56:58 sessions 7: VM memory available 56.9%; s-b9ab1cbed10d8f6f page request 2393 ms, painted 3606 ms
+2026/11/30 20:57:09 sessions 8: VM memory available 50.6%; s-f92d2bbc8079dd17 page request 3762 ms, painted 4704 ms
+2026/11/30 20:57:18 sessions 9: VM memory available 45.9%; s-6238c59d04b29f7d page request 2714 ms, painted 3344 ms
+2026/11/30 20:57:25 sessions 10: VM memory available 41.5%; s-53b3d0e262537fec page request 1919 ms, painted 2401 ms
+2026/11/30 20:57:32 sessions 11: VM memory available 37.0%; s-52c859a8b73ddd8b page request 1213 ms, painted 1944 ms
+2026/11/30 20:57:39 sessions 12: VM memory available 32.5%; s-6c0bd5fe1e014d7e page request 1545 ms, painted 2138 ms
+2026/11/30 20:57:48 sessions 13: VM memory available 27.8%; s-7d155926b9967411 page request 3360 ms, painted 3905 ms
+2026/11/30 20:57:54 sessions 14: VM memory available 23.0%; s-62cc0dab6a27a9f7 page request 1206 ms, painted 1533 ms
+exit: 0
+Mac load at end: 28.58 30.33 40.16

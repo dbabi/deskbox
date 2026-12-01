@@ -1,442 +1,1081 @@
-# N=20 per runtime, one runtime at a time, each started when the Mac's load average was under 30 (1 min) and 35 (5 min), and to be redone if it was 35 or more at the end. The gate's output:
-#   runc: exit=0, load at end 11.50
-#   crun: exit=0, load at end 12.22
-#   runsc: exit=0, load at end 18.27
-# No run ended at 35 or more, so none was redone. The rootfs was rebuilt just before, for certutil (rootfs.txt); the guest's NSS timing (nss-trust.txt) and the trace checks (trace-check.txt) ran just after, on the same commit.
-$ N=20 hack/e2e.sh runc   # 2026-11-30T13:07:55Z, on 1be82af; Mac load: 12.64 14.37 15.39
+# N=20 hack/e2e.sh per runtime, one runtime at a time, on b93bb1e (main after #5), 2026-12-01 (UTC). Each pass was
+# started once the Mac's load average was under 30 (1 min) and 35 (5 min), and run again if it was 35 or more at the
+# end. The gate's output, in order:
+#   e2e:runc attempt 1: exit=0, waited 0s, load at end 39.78
+#   e2e:runc attempt 2: exit=0, waited 90s, load at end 24.57
+#   e2e:crun attempt 1: exit=0, waited 0s, load at end 36.94
+#   e2e:crun attempt 2: exit=0, waited 2040s, load at end 25.86
+#   e2e:runsc attempt 1: exit=0, waited 0s, load at end 29.01
+#   e2e:firecracker attempt 1: exit=1, waited 0s, load at end 31.70
+#   e2e:firecracker attempt 2: exit=0, waited 0s, load at end 55.10
+#   e2e:firecracker attempt 3: exit=0, waited 300s, load at end 13.94
+# The kept passes follow: runc's second, crun's second, runsc's first and firecracker's third. At the end, not used for
+# the tables: runc's and crun's first passes, which passed every check but ended at 35 or more; firecracker's first,
+# whose demo failed "recording held its rate" (its reset took 1.5 s, and the recording's screenshot behind it left a
+# 1.36 s gap, over the 1 s limit; every other check of the demo passed, and the script stops at a failed step); and
+# firecracker's second, which passed every check but ended at 55. The trace checks (trace-check.txt) and the figures
+# (figures.txt) ran just after, on the same commit; the density sweeps' logs are next to their JSON.
+
+$ N=20 hack/e2e.sh runc   # 2026-12-01T02:27:00Z, on b93bb1e; Mac load: 27.19 31.87 46.17
 == runc: demo and isolation checks
-2026/11/30 06:07:58 PASS create session {{s-6cd6ccccff760704 2026-11-30 13:07:58.213786168 +0000 UTC 1 dbx-fd521bada1cc 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {12.431 true 0.048 12.381 true 0 0}}
-2026/11/30 06:07:58 PASS create opened the page over DevTools, not the keyboard {12.431 true 0.048 12.381 true 0 0}
-2026/11/30 06:07:58 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
-2026/11/30 06:07:58 PASS screenshot map[bytes:34863 ms:10.676]
-2026/11/30 06:07:58 PASS typing right after create, with no click, reached the page map[page_saw:hi]
-2026/11/30 06:07:58 PASS typed text reached the page map[action_ms:[0.484 0.257 0.286 48.261] page_saw:hello from deskbox]
-2026/11/30 06:07:58 PASS cursor_position after click [400 314]
-2026/11/30 06:07:58 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
-2026/11/30 06:07:58 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
-2026/11/30 06:07:59 PASS reset {{s-6cd6ccccff760704 2026-11-30 13:07:58.213786168 +0000 UTC 2 dbx-63dc30bf6b27 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {10.639 true 0.067 10.565 true 0 0}}
-2026/11/30 06:07:59 PASS reset opened the page over DevTools, not the keyboard {10.639 true 0.067 10.565 true 0 0}
-2026/11/30 06:07:59 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
-2026/11/30 06:07:59 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
-2026/11/30 06:08:00 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
-2026/11/30 06:08:00 PASS egress log [{{2026-11-30 13:07:58.22434882 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.254632688 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:07:58.258408323 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:07:58.259361909 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.338222692 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.34108145 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.399903515 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.402280563 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.405109695 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.406912783 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.408685496 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.411319544 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.413587342 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.415977015 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.418279687 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.42092086 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.42414441 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.4267395 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.430729969 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.432523973 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.435852607 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.438517822 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.441105703 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.443865085 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.471245822 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:07:58.481382181 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:07:58.482166141 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:07:58.7909918 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:07:58.799250737 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:07:59.000363998 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:07:59.11146899 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-11-30 13:07:59.135951178 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:07:59.136565513 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:07:59.141169983 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-11-30 13:07:59.629322648 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-11-30 13:07:59.632637739 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-11-30 13:07:59.635551372 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-11-30 13:07:59.645552398 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:07:59.646153232 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:07:59.648147612 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-11-30 13:08:00.13966558 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0}]
-2026/11/30 06:08:00 PASS session recorded: recording.gif, trace.jsonl {{4 4.15 255.387 1927.691 false 8 6 0 17 0} }
-2026/11/30 06:08:00 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:4.15 max_gap_ms:255.387]
-2026/11/30 06:08:00 PASS allowlisted host through the proxy: 200 {200 0}
-2026/11/30 06:08:00 PASS host off the allowlist through the proxy: 403 {403 0}
-2026/11/30 06:08:00 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
-000 56}
-2026/11/30 06:08:00 PASS allowlisted host on a port not allowed: 403 {403 0}
-2026/11/30 06:08:00 PASS sandbox network namespace has loopback only {lo 0}
-2026/11/30 06:08:00 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+2026/11/30 19:27:03 PASS create session {{s-b56ba5b071cac795 2026-12-01 02:27:03.402854045 +0000 UTC 1 dbx-db2b9af34316 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {34.602 true 0.081 34.52 true 0 0}}
+2026/11/30 19:27:03 PASS create opened the page over DevTools, not the keyboard {34.602 true 0.081 34.52 true 0 0}
+2026/11/30 19:27:03 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
+2026/11/30 19:27:03 PASS screenshot map[bytes:35166 ms:20.569]
+2026/11/30 19:27:03 PASS typing right after create, with no click, reached the page map[page_saw:hi]
+2026/11/30 19:27:03 PASS typed text reached the page map[action_ms:[0.464 0.555 0.477 57.429] page_saw:hello from deskbox]
+2026/11/30 19:27:03 PASS cursor_position after click [400 314]
+2026/11/30 19:27:03 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
+2026/11/30 19:27:04 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
+2026/11/30 19:27:04 PASS reset {{s-b56ba5b071cac795 2026-12-01 02:27:03.402854045 +0000 UTC 2 dbx-622d2acf6ff8 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {23.781 true 0.093 23.681 true 0 0}}
+2026/11/30 19:27:04 PASS reset opened the page over DevTools, not the keyboard {23.781 true 0.093 23.681 true 0 0}
+2026/11/30 19:27:04 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
+2026/11/30 19:27:05 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
+2026/11/30 19:27:05 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
+2026/11/30 19:27:05 PASS egress log [{{2026-12-01 02:27:03.428345119 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.429746388 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:03.515522765 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:03.51648748 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:03.531540856 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.674678831 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.679689368 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.734202478 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.737526922 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.744473935 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.746947827 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.74814558 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.751123615 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.753362677 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.756837393 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.759155677 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.762105818 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.766770822 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.769539003 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.778344979 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.778740922 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.778883522 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.783612195 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.785804183 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.788751656 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.87161179 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:03.937728162 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:03.939112461 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:04.28959711 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:04.291243801 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:04.332053968 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:04.643573284 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 02:27:04.714770189 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:27:04.719190664 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 02:27:04.720391096 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:27:05.186279304 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 02:27:05.195744601 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 02:27:05.209314165 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 02:27:05.248114948 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:27:05.251189115 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:27:05.257308807 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 02:27:05.693704577 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0}]
+2026/11/30 19:27:05 PASS session recorded: recording.gif, trace.jsonl {{4 4.35 299.269 2298.536 false 10 8 0 17 0} }
+2026/11/30 19:27:05 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:4.35 max_gap_ms:299.269]
+2026/11/30 19:27:05 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 19:27:05 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 19:27:05 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56)000 CONNECT tunnel failed, response 403 56}
+2026/11/30 19:27:05 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 19:27:05 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 19:27:06 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
 000 7}
-2026/11/30 06:08:00 PASS no DNS from the sandbox {rc=2 0}
-2026/11/30 06:08:00 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
-2026/11/30 06:08:00 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+2026/11/30 19:27:06 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 19:27:06 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 19:27:06 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
                                                              SSL,S/MIME,JAR/XPI
 
 deskbox                                                      C,, 0}
-2026/11/30 06:08:00 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-92a9059d582e nss:{-----BEGIN CERTIFICATE-----
-MIIBsjCCAVegAwIBAgIUdUypFTocsueNEd0xdqA+GhdMPn8wCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOTJhOTA1
-OWQ1ODJlMB4XDTI2MTEzMDEyMDc1OVoXDTI3MTEzMDEzMDc1OVowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOTJhOTA1OWQ1ODJlMFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEI31PIGriAJPG8pNXag6JUq/dM42kzhnV
-0MDP2Rg5HvMW2tcszYUidp1U56M9zcPv5i38sg/Dt8dgapKz9BR6xKNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFDrCo86q
-mUIvzzNS040HcOJIeAWBMAoGCCqGSM49BAMCA0kAMEYCIQC4CiicpITB8gPMYQ33
-ytz6Ab3306fY/fKxG1fqT/NxrgIhAID6cBhy4gd2g1T8I5Ej8T2KgGIdn/wTmvxh
-/3TSCEOH
+2026/11/30 19:27:06 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-a1047dad658c nss:{-----BEGIN CERTIFICATE-----
+MIIBsjCCAVegAwIBAgIUZoRt4tM1E7SK628nKo9rAhQxMgIwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTEwNDdk
+YWQ2NThjMB4XDTI2MTIwMTAxMjcwNFoXDTI3MTIwMTAyMjcwNFowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTEwNDdkYWQ2NThjMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2JsfkxB1PzbggSL20TbGCEsj46xVftsu
+Svwt6IdyIDf5miYbxUVyED0IjT7S79yeWui4w0+lg3BRVy/Ve/DwUqNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFAxVp0zk
+IZ357XymuKJiwqz+N1CAMAoGCCqGSM49BAMCA0kAMEYCIQCLuAzuSyZ/FLJfqHjm
+eBr6Q6Bv0gKrjPwIdlIjnjwNtwIhAOXix7mMD7hiCJBbZMIU6J2SOE97v+NRynzN
+nJOZQrUF
 -----END CERTIFICATE----- 0}]
-2026/11/30 06:08:00 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
-2026/11/30 06:08:00 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+2026/11/30 19:27:06 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 19:27:06 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
 certutil: no keys found
 found=1 0}
-2026/11/30 06:08:00 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-11-30 13:08:00.511092246 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-11-30 13:08:00.548316758 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+2026/11/30 19:27:06 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 02:27:06.824915473 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 02:27:06.894159982 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
 More details here: https://curl.se/docs/sslcerts.html
 
 curl failed to verify the legitimacy of the server and therefore could not
 establish a secure connection to it. To learn more about this situation and
 how to fix it, please visit the webpage mentioned above.
 000 60}]
-2026/11/30 06:08:00 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+2026/11/30 19:27:06 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
 CapInh:	0000000000000000
 CapPrm:	0000000000000000
 CapEff:	0000000000000000
 CapBnd:	0000000000000000
 CapAmb:	0000000000000000
 NoNewPrivs:	1 0}
-2026/11/30 06:08:00 PASS user namespace maps the sandbox to an unprivileged host range (or gVisor's own map) map[gvisor:false uid_map:0    1179648      65536]
-2026/11/30 06:08:00 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+2026/11/30 19:27:06 PASS user namespace maps the sandbox to an unprivileged host range (or gVisor's own map) map[gvisor:false uid_map:0    1179648      65536]
+2026/11/30 19:27:06 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
 rc=1 0}
-2026/11/30 06:08:00 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+2026/11/30 19:27:06 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
 rc=1 0}
-2026/11/30 06:08:00 PASS shared rootfs is mounted read-only {ro,relatime,discard,errors=remount-ro 0}
-2026/11/30 06:08:00 PASS memory limit is 1 GiB {1073741824 0}
-2026/11/30 06:08:00 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
-2026/11/30 06:08:00 PASS write marker files before reset {/home/desk/marker
+2026/11/30 19:27:06 PASS shared rootfs is mounted read-only {ro,relatime,discard,errors=remount-ro 0}
+2026/11/30 19:27:07 PASS memory limit is 1 GiB {1073741824 0}
+2026/11/30 19:27:07 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 19:27:07 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 19:27:07 PASS write marker files before reset {/home/desk/marker
 /tmp/marker 0}
-2026/11/30 06:08:00 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+2026/11/30 19:27:07 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
 ls: cannot access '/tmp/marker': No such file or directory
-rc=2 0} reset:{{s-077040204a03375d 2026-11-30 13:08:00.200791321 +0000 UTC 2 dbx-be3cf3f06c1c 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.041 true 0.036 0 false 0 0}}]
-2026/11/30 06:08:00 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
-2026/11/30 06:08:00 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
-MIIBsDCCAVegAwIBAgIURUiyfXwNJhdomBeqwIvae1UMxQ0wCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmUzY2Yz
-ZjA2YzFjMB4XDTI2MTEzMDEyMDgwMFoXDTI3MTEzMDEzMDgwMFowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYmUzY2YzZjA2YzFjMFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEUbus4eZPxxkEU8AaJWoolshz2rpfuD1
-HkDyR6RitlXruDJGaqVmoDO+h5JksmhjlPMsuAqbn+xT5WsDBVrc6aNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFPeKvPh4
-CVW6Pw/cQ2z68tfDgzb2MAoGCCqGSM49BAMCA0cAMEQCIGzD6nj3//WiIa2ZbG2+
-V2H2a+r0x7VUKoZkVoQGi84aAiAClNgG0kY2XSo7Dtauhk+y3v5BILJlR9J2w3hu
-dnN2dQ==
+rc=2 0} reset:{{s-f68ef42de6390676 2026-12-01 02:27:05.793022916 +0000 UTC 2 dbx-19a81dc1590a 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.549 true 0.541 0 false 0 0}}]
+2026/11/30 19:27:07 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 19:27:07 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIUA229RkxMn9ZK8oXRaeMTufhPr1QwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMTlhODFk
+YzE1OTBhMB4XDTI2MTIwMTAxMjcwNloXDTI3MTIwMTAyMjcwNlowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMTlhODFkYzE1OTBhMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+eB784253huyCl22rO7Fv0c4sqEnEXSc
+fRI9I+qhgnltbDb6RQU77PD75ISEuzjVqw8Vzva1u2QZy36QbJUJ9qNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMs8zVfr
+Kc24uWbZ+eV1oLDUks2WMAoGCCqGSM49BAMCA0cAMEQCIEq7UhkTozP/R13hUbHa
+tQxd9gt2WB94HSjldoi2SW6KAiAgK0Ev1zMIVP/AFd4o4ZhMt8aG1zL8Cvye+LOn
+ugCn3Q==
 -----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
-MIIBsjCCAVegAwIBAgIUdUypFTocsueNEd0xdqA+GhdMPn8wCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOTJhOTA1
-OWQ1ODJlMB4XDTI2MTEzMDEyMDc1OVoXDTI3MTEzMDEzMDc1OVowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOTJhOTA1OWQ1ODJlMFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEI31PIGriAJPG8pNXag6JUq/dM42kzhnV
-0MDP2Rg5HvMW2tcszYUidp1U56M9zcPv5i38sg/Dt8dgapKz9BR6xKNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFDrCo86q
-mUIvzzNS040HcOJIeAWBMAoGCCqGSM49BAMCA0kAMEYCIQC4CiicpITB8gPMYQ33
-ytz6Ab3306fY/fKxG1fqT/NxrgIhAID6cBhy4gd2g1T8I5Ej8T2KgGIdn/wTmvxh
-/3TSCEOH
+MIIBsjCCAVegAwIBAgIUZoRt4tM1E7SK628nKo9rAhQxMgIwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTEwNDdk
+YWQ2NThjMB4XDTI2MTIwMTAxMjcwNFoXDTI3MTIwMTAyMjcwNFowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYTEwNDdkYWQ2NThjMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2JsfkxB1PzbggSL20TbGCEsj46xVftsu
+Svwt6IdyIDf5miYbxUVyED0IjT7S79yeWui4w0+lg3BRVy/Ve/DwUqNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFAxVp0zk
+IZ357XymuKJiwqz+N1CAMAoGCCqGSM49BAMCA0kAMEYCIQCLuAzuSyZ/FLJfqHjm
+eBr6Q6Bv0gKrjPwIdlIjnjwNtwIhAOXix7mMD7hiCJBbZMIU6J2SOE97v+NRynzN
+nJOZQrUF
 -----END CERTIFICATE-----]
-2026/11/30 06:08:00 PASS egress log [{{2026-11-30 13:08:00.242700137 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:00.260918768 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:00.277840645 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:00.300389328 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:00.461227909 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-11-30 13:08:00.46428425 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-11-30 13:08:00.765388776 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+2026/11/30 19:27:07 PASS egress log [{{2026-12-01 02:27:05.846204661 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:27:05.88767189 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:05.93083262 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:05.975087359 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 02:27:06.69542781 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 02:27:06.700468456 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 02:27:07.260348905 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
 == runc: timings, warm pool
-2026/11/30 06:08:01 run 0: create 5.5ms (page 7ms) reset 14.9ms (page 16ms)
-2026/11/30 06:08:02 run 1: create 16.6ms (page 18ms) reset 11.8ms (page 13ms)
-2026/11/30 06:08:02 run 2: create 15.1ms (page 16ms) reset 11.4ms (page 13ms)
-2026/11/30 06:08:02 run 3: create 10.7ms (page 12ms) reset 13.9ms (page 15ms)
-2026/11/30 06:08:03 run 4: create 13.0ms (page 14ms) reset 15.3ms (page 17ms)
-2026/11/30 06:08:03 run 5: create 11.9ms (page 14ms) reset 16.3ms (page 18ms)
-2026/11/30 06:08:04 run 6: create 18.4ms (page 20ms) reset 12.3ms (page 14ms)
-2026/11/30 06:08:04 run 7: create 18.3ms (page 20ms) reset 21.8ms (page 23ms)
-2026/11/30 06:08:05 run 8: create 8.1ms (page 10ms) reset 23.3ms (page 25ms)
-2026/11/30 06:08:05 run 9: create 15.0ms (page 16ms) reset 16.6ms (page 19ms)
-2026/11/30 06:08:05 run 10: create 11.9ms (page 13ms) reset 25.9ms (page 28ms)
-2026/11/30 06:08:06 run 11: create 17.2ms (page 19ms) reset 34.1ms (page 37ms)
-2026/11/30 06:08:06 run 12: create 26.0ms (page 28ms) reset 40.9ms (page 48ms)
-2026/11/30 06:08:07 run 13: create 13.3ms (page 15ms) reset 19.4ms (page 23ms)
-2026/11/30 06:08:08 run 14: create 33.4ms (page 35ms) reset 26.0ms (page 31ms)
-2026/11/30 06:08:08 run 15: create 24.2ms (page 26ms) reset 17.4ms (page 20ms)
-2026/11/30 06:08:09 run 16: create 12.6ms (page 14ms) reset 32.1ms (page 34ms)
-2026/11/30 06:08:09 run 17: create 13.3ms (page 15ms) reset 19.6ms (page 23ms)
-2026/11/30 06:08:10 run 18: create 14.4ms (page 16ms) reset 19.4ms (page 21ms)
-2026/11/30 06:08:10 run 19: create 17.6ms (page 19ms) reset 18.3ms (page 20ms)
+2026/11/30 19:27:09 run 0: create 23.7ms (page 26ms) reset 29.4ms (page 32ms)
+2026/11/30 19:27:10 run 1: create 27.7ms (page 29ms) reset 49.3ms (page 51ms)
+2026/11/30 19:27:10 run 2: create 17.6ms (page 19ms) reset 14.9ms (page 16ms)
+2026/11/30 19:27:11 run 3: create 19.9ms (page 24ms) reset 60.5ms (page 62ms)
+2026/11/30 19:27:12 run 4: create 34.6ms (page 38ms) reset 54.5ms (page 56ms)
+2026/11/30 19:27:13 run 5: create 25.1ms (page 31ms) reset 68.9ms (page 80ms)
+2026/11/30 19:27:14 run 6: create 130.9ms (page 148ms) reset 23.0ms (page 26ms)
+2026/11/30 19:27:15 run 7: create 17.9ms (page 22ms) reset 22.0ms (page 24ms)
+2026/11/30 19:27:16 run 8: create 19.1ms (page 22ms) reset 133.9ms (page 137ms)
+2026/11/30 19:27:17 run 9: create 35.0ms (page 66ms) reset 31.8ms (page 37ms)
+2026/11/30 19:27:18 run 10: create 132.1ms (page 138ms) reset 71.2ms (page 77ms)
+2026/11/30 19:27:19 run 11: create 16.2ms (page 18ms) reset 19.7ms (page 22ms)
+2026/11/30 19:27:19 run 12: create 15.9ms (page 17ms) reset 39.7ms (page 42ms)
+2026/11/30 19:27:20 run 13: create 33.8ms (page 37ms) reset 22.2ms (page 26ms)
+2026/11/30 19:27:21 run 14: create 20.5ms (page 22ms) reset 66.8ms (page 72ms)
+2026/11/30 19:27:22 run 15: create 38.3ms (page 41ms) reset 41.4ms (page 47ms)
+2026/11/30 19:27:23 run 16: create 28.6ms (page 30ms) reset 84.7ms (page 91ms)
+2026/11/30 19:27:24 run 17: create 19.9ms (page 22ms) reset 31.0ms (page 36ms)
+2026/11/30 19:27:26 run 18: create 20.8ms (page 23ms) reset 102.4ms (page 105ms)
+2026/11/30 19:27:27 run 19: create 33.3ms (page 36ms) reset 25.1ms (page 30ms)
 == runc: timings, no pool (cold)
-2026/11/30 06:08:26 run 0: create 229.9ms (page 232ms) reset 203.6ms (page 205ms)
-2026/11/30 06:08:27 run 1: create 187.7ms (page 189ms) reset 214.2ms (page 216ms)
-2026/11/30 06:08:27 run 2: create 187.3ms (page 191ms) reset 205.7ms (page 208ms)
-2026/11/30 06:08:27 run 3: create 178.5ms (page 180ms) reset 211.2ms (page 214ms)
-2026/11/30 06:08:28 run 4: create 184.4ms (page 186ms) reset 226.9ms (page 229ms)
-2026/11/30 06:08:29 run 5: create 167.7ms (page 169ms) reset 231.3ms (page 233ms)
-2026/11/30 06:08:29 run 6: create 185.4ms (page 187ms) reset 217.4ms (page 219ms)
-2026/11/30 06:08:30 run 7: create 264.9ms (page 267ms) reset 230.2ms (page 233ms)
-2026/11/30 06:08:30 run 8: create 191.1ms (page 192ms) reset 239.0ms (page 241ms)
-2026/11/30 06:08:31 run 9: create 196.3ms (page 198ms) reset 235.3ms (page 237ms)
-2026/11/30 06:08:31 run 10: create 201.7ms (page 203ms) reset 232.2ms (page 234ms)
-2026/11/30 06:08:32 run 11: create 207.1ms (page 209ms) reset 229.7ms (page 231ms)
-2026/11/30 06:08:32 run 12: create 205.6ms (page 207ms) reset 212.7ms (page 214ms)
-2026/11/30 06:08:33 run 13: create 194.2ms (page 195ms) reset 211.4ms (page 213ms)
-2026/11/30 06:08:33 run 14: create 196.4ms (page 198ms) reset 194.0ms (page 195ms)
-2026/11/30 06:08:34 run 15: create 169.2ms (page 171ms) reset 213.1ms (page 215ms)
-2026/11/30 06:08:34 run 16: create 175.2ms (page 176ms) reset 217.6ms (page 219ms)
-2026/11/30 06:08:34 run 17: create 188.0ms (page 189ms) reset 179.2ms (page 180ms)
-2026/11/30 06:08:35 run 18: create 177.3ms (page 179ms) reset 171.1ms (page 172ms)
-2026/11/30 06:08:35 run 19: create 197.9ms (page 199ms) reset 186.9ms (page 189ms)
+2026/11/30 19:27:44 run 0: create 628.8ms (page 633ms) reset 355.5ms (page 358ms)
+2026/11/30 19:27:45 run 1: create 265.3ms (page 267ms) reset 223.3ms (page 226ms)
+2026/11/30 19:27:45 run 2: create 207.6ms (page 210ms) reset 230.8ms (page 232ms)
+2026/11/30 19:27:46 run 3: create 202.3ms (page 204ms) reset 392.9ms (page 394ms)
+2026/11/30 19:27:47 run 4: create 202.9ms (page 204ms) reset 214.1ms (page 215ms)
+2026/11/30 19:27:47 run 5: create 208.7ms (page 210ms) reset 230.5ms (page 232ms)
+2026/11/30 19:27:48 run 6: create 190.8ms (page 192ms) reset 226.4ms (page 228ms)
+2026/11/30 19:27:49 run 7: create 261.4ms (page 264ms) reset 973.4ms (page 1001ms)
+2026/11/30 19:27:50 run 8: create 435.1ms (page 450ms) reset 720.9ms (page 727ms)
+2026/11/30 19:27:52 run 9: create 524.7ms (page 541ms) reset 658.0ms (page 669ms)
+2026/11/30 19:27:53 run 10: create 457.6ms (page 487ms) reset 687.8ms (page 692ms)
+2026/11/30 19:27:55 run 11: create 346.5ms (page 352ms) reset 1036.4ms (page 1050ms)
+2026/11/30 19:27:56 run 12: create 341.3ms (page 348ms) reset 415.3ms (page 419ms)
+2026/11/30 19:27:56 run 13: create 331.0ms (page 334ms) reset 334.1ms (page 337ms)
+2026/11/30 19:27:57 run 14: create 345.4ms (page 350ms) reset 443.8ms (page 445ms)
+2026/11/30 19:27:58 run 15: create 592.8ms (page 595ms) reset 372.9ms (page 375ms)
+2026/11/30 19:27:59 run 16: create 355.9ms (page 362ms) reset 397.4ms (page 400ms)
+2026/11/30 19:28:00 run 17: create 270.4ms (page 272ms) reset 251.5ms (page 253ms)
+2026/11/30 19:28:00 run 18: create 323.5ms (page 325ms) reset 281.5ms (page 285ms)
+2026/11/30 19:28:01 run 19: create 421.9ms (page 424ms) reset 350.3ms (page 355ms)
 sandbox cgroups left after stop: 0
-Mac load at end: 11.50 13.81 15.13
+exit: 0
+Mac load at end: 24.57 30.25 44.59
 
-$ N=20 hack/e2e.sh crun   # 2026-11-30T13:08:52Z, on 1be82af; Mac load: 10.31 13.43 14.97
+$ N=20 hack/e2e.sh crun   # 2026-12-01T03:29:40Z, on b93bb1e; Mac load: 25.61 34.96 51.82
 == crun: demo and isolation checks
-2026/11/30 06:08:53 PASS create session {{s-cd05e56bab5954b9 2026-11-30 13:08:53.972221427 +0000 UTC 1 dbx-8fe5d09c1d29 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {15.007 true 0.047 14.959 true 0 0}}
-2026/11/30 06:08:53 PASS create opened the page over DevTools, not the keyboard {15.007 true 0.047 14.959 true 0 0}
-2026/11/30 06:08:53 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
-2026/11/30 06:08:54 PASS screenshot map[bytes:34622 ms:12.353]
-2026/11/30 06:08:54 PASS typing right after create, with no click, reached the page map[page_saw:hi]
-2026/11/30 06:08:54 PASS typed text reached the page map[action_ms:[0.317 0.471 0.302 49.426] page_saw:hello from deskbox]
-2026/11/30 06:08:54 PASS cursor_position after click [400 314]
-2026/11/30 06:08:54 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
-2026/11/30 06:08:54 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
-2026/11/30 06:08:54 PASS reset {{s-cd05e56bab5954b9 2026-11-30 13:08:53.972221427 +0000 UTC 2 dbx-df132cc8d92f 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {6.767 true 0.06 6.7 true 0 0}}
-2026/11/30 06:08:54 PASS reset opened the page over DevTools, not the keyboard {6.767 true 0.06 6.7 true 0 0}
-2026/11/30 06:08:54 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
-2026/11/30 06:08:55 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
-2026/11/30 06:08:55 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
-2026/11/30 06:08:55 PASS egress log [{{2026-11-30 13:08:53.98102475 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.016283 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:54.01762388 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:54.019344886 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.114701726 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.116287314 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.121577958 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.124066926 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.126637768 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.12919561 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.131593077 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.134702547 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.137230764 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.139839482 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.142217699 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.144896958 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.147601384 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.15054502 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.153376155 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.155965914 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.160744348 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.163392024 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.16563024 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.168225541 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.1893257 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:54.199120401 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:54.199778654 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:54.524451727 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:54.532914299 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:54.846422916 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-11-30 13:08:54.875318768 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:08:54.87560777 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-11-30 13:08:54.876705773 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:08:55.362881762 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-11-30 13:08:55.365380479 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-11-30 13:08:55.369504744 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-11-30 13:08:55.381928455 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:08:55.382346957 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:08:55.383273252 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-11-30 13:08:55.632642603 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0}]
-2026/11/30 06:08:55 PASS session recorded: recording.gif, trace.jsonl {{4 4.2 269.243 1904.097 false 8 5 0 17 0} }
-2026/11/30 06:08:55 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:4.2 max_gap_ms:269.243]
-2026/11/30 06:08:55 PASS allowlisted host through the proxy: 200 {200 0}
-2026/11/30 06:08:55 PASS host off the allowlist through the proxy: 403 {403 0}
-2026/11/30 06:08:55 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+2026/11/30 20:29:44 PASS create session {{s-7f4240fee47a02b4 2026-12-01 03:29:44.906402281 +0000 UTC 1 dbx-2eb179438549 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {65.002 true 0.055 64.945 true 0 0}}
+2026/11/30 20:29:44 PASS create opened the page over DevTools, not the keyboard {65.002 true 0.055 64.945 true 0 0}
+2026/11/30 20:29:44 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
+2026/11/30 20:29:45 PASS screenshot map[bytes:34283 ms:28.489]
+2026/11/30 20:29:45 PASS typing right after create, with no click, reached the page map[page_saw:hi]
+2026/11/30 20:29:45 PASS typed text reached the page map[action_ms:[0.671 0.448 0.663 60.758] page_saw:hello from deskbox]
+2026/11/30 20:29:45 PASS cursor_position after click [400 314]
+2026/11/30 20:29:45 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
+2026/11/30 20:29:45 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
+2026/11/30 20:29:45 PASS reset {{s-7f4240fee47a02b4 2026-12-01 03:29:44.906402281 +0000 UTC 2 dbx-90ca10a29999 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {17.249 true 0.075 17.165 true 0 0}}
+2026/11/30 20:29:45 PASS reset opened the page over DevTools, not the keyboard {17.249 true 0.075 17.165 true 0 0}
+2026/11/30 20:29:45 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
+2026/11/30 20:29:46 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
+2026/11/30 20:29:47 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
+2026/11/30 20:29:47 PASS egress log [{{2026-12-01 03:29:44.918269569 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:44.936078001 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:44.99472886 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:45.043745324 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:45.046731773 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:45.069076702 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.165211855 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.171689251 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.20988113 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.216278985 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.221820634 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.226648618 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.229890108 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.237088252 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.237578584 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.239979326 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.242219694 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.244443062 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.245924182 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.248569424 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.254907987 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.261415008 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.262944503 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.270169855 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.271309602 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.27702375 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.364680764 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:45.382685206 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:45.38356787 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:45.690480313 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:45.70722351 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:45.95294923 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:46.033593535 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:29:46.084493615 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:29:46.085905861 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:29:46.092690261 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:29:46.576626787 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 03:29:46.568071892 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 03:29:46.587600968 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 03:29:46.613576402 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:29:46.614887482 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:29:46.619094971 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 03:29:47.081202936 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0}]
+2026/11/30 20:29:47 PASS session recorded: recording.gif, trace.jsonl {{4 4.21 259.131 2138.574 false 9 6 0 17 0} }
+2026/11/30 20:29:47 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:4.21 max_gap_ms:259.131]
+2026/11/30 20:29:47 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 20:29:47 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 20:29:47 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
 000 56}
-2026/11/30 06:08:55 PASS allowlisted host on a port not allowed: 403 {403 0}
-2026/11/30 06:08:55 PASS sandbox network namespace has loopback only {lo 0}
-2026/11/30 06:08:55 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+2026/11/30 20:29:47 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 20:29:47 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 20:29:47 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
 000 7}
-2026/11/30 06:08:55 PASS no DNS from the sandbox {rc=2 0}
-2026/11/30 06:08:55 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
-2026/11/30 06:08:55 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+2026/11/30 20:29:47 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 20:29:47 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 20:29:47 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
                                                              SSL,S/MIME,JAR/XPI
 
 deskbox                                                      C,, 0}
-2026/11/30 06:08:56 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-b50e18c90934 nss:{-----BEGIN CERTIFICATE-----
-MIIBsjCCAVegAwIBAgIUNa8B7oTKiWw6m5r8Xx6nm1QcPx0wCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjUwZTE4
-YzkwOTM0MB4XDTI2MTEzMDEyMDg1NFoXDTI3MTEzMDEzMDg1NFowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjUwZTE4YzkwOTM0MFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES7cJMk3+FeRdI5s8vQIRsrN4onkKciF1
-rp7i6szha/GLnhQ+O+acREPtV78F897Jj28QDnMRvFyZ+IUgAfl8WaNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHcFnUMJ
-7KH4GQitmEoOIOUrDXBmMAoGCCqGSM49BAMCA0kAMEYCIQCkMpTSwVz+GkQ7Fbuj
-nlNOtrHrGqOWr9lKlxaL+kpgrAIhAM6dKWk2Avyzg4hlife1K7u4jqfRw6pGC+hr
-0ODYQU0k
+2026/11/30 20:29:47 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-273fafab03b2 nss:{-----BEGIN CERTIFICATE-----
+MIIBsjCCAVegAwIBAgIUK2kN7lW4XIBHrVXmBDBYaj+HuTMwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMjczZmFm
+YWIwM2IyMB4XDTI2MTIwMTAyMjk0NloXDTI3MTIwMTAzMjk0NlowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMjczZmFmYWIwM2IyMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEe8kzpxN/U8yX8CC/g0D2Hwlj+FxP1dvo
+RCVTcdD/bccYkzkdUBAMaTV8KJAzGkcsguDhJscp5j8Wou4wQ6lxEaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFIHVHSqZ
+otS0owb1fk6rZ1BvjvszMAoGCCqGSM49BAMCA0kAMEYCIQD03qoTXUBntEEQKlD6
+75oDF1tW8NpcNHOweWy7u4JThAIhANZB8oA4h1ayARA+KpI7eGdkfV4PfnGSKVlZ
+pMG01bXk
 -----END CERTIFICATE----- 0}]
-2026/11/30 06:08:56 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
-2026/11/30 06:08:56 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+2026/11/30 20:29:47 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 20:29:47 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
 certutil: no keys found
 found=1 0}
-2026/11/30 06:08:56 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-11-30 13:08:56.215436652 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:56.219910377 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-11-30 13:08:56.227061319 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:56.231436626 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+2026/11/30 20:29:47 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 03:29:47.640184589 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 03:29:47.661391216 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 03:29:47.662685797 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
 More details here: https://curl.se/docs/sslcerts.html
 
 curl failed to verify the legitimacy of the server and therefore could not
 establish a secure connection to it. To learn more about this situation and
 how to fix it, please visit the webpage mentioned above.
 000 60}]
-2026/11/30 06:08:56 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+2026/11/30 20:29:47 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
 CapInh:	0000000000000000
 CapPrm:	0000000000000000
 CapEff:	0000000000000000
 CapBnd:	0000000000000000
 CapAmb:	0000000000000000
 NoNewPrivs:	1 0}
-2026/11/30 06:08:56 PASS user namespace maps the sandbox to an unprivileged host range (or gVisor's own map) map[gvisor:false uid_map:0    1179648      65536]
-2026/11/30 06:08:56 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+2026/11/30 20:29:47 PASS user namespace maps the sandbox to an unprivileged host range (or gVisor's own map) map[gvisor:false uid_map:0    1179648      65536]
+2026/11/30 20:29:47 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
 rc=1 0}
-2026/11/30 06:08:56 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+2026/11/30 20:29:47 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
 rc=1 0}
-2026/11/30 06:08:56 PASS shared rootfs is mounted read-only {ro,relatime,discard,errors=remount-ro 0}
-2026/11/30 06:08:56 PASS memory limit is 1 GiB {1073741824 0}
-2026/11/30 06:08:56 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
-2026/11/30 06:08:56 PASS write marker files before reset {/home/desk/marker
+2026/11/30 20:29:47 PASS shared rootfs is mounted read-only {ro,relatime,discard,errors=remount-ro 0}
+2026/11/30 20:29:47 PASS memory limit is 1 GiB {1073741824 0}
+2026/11/30 20:29:47 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 20:29:47 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 20:29:47 PASS write marker files before reset {/home/desk/marker
 /tmp/marker 0}
-2026/11/30 06:08:56 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+2026/11/30 20:29:47 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
 ls: cannot access '/tmp/marker': No such file or directory
-rc=2 0} reset:{{s-9f46aea3b026ab76 2026-11-30 13:08:55.93184755 +0000 UTC 2 dbx-aedce435dd89 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.06 true 0.051 0 false 0 0}}]
-2026/11/30 06:08:56 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
-2026/11/30 06:08:56 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
-MIIBsTCCAVegAwIBAgIUbOJqu7RwfGDgFC4YYfol8r3l5eowCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYWVkY2U0
-MzVkZDg5MB4XDTI2MTEzMDEyMDg1NVoXDTI3MTEzMDEzMDg1NVowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYWVkY2U0MzVkZDg5MFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQXJ1vjjaWnLFfXXr0q18cAeLGWRgEaCz
-qfY0U7cZwRF0dTFHyE2dSaMgfZ+n0SvNTObTONanPGh1WsgSqd/qdaNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFONKufCn
-/XGgRwZTa4S9PDb9vCSVMAoGCCqGSM49BAMCA0gAMEUCIBUVO0Rs6WRLmhfxii38
-vUg4nxdUsVKfGEJPH/JAy1FmAiEAmjQFznDHTkGp9cK/hcvpuY+FUvNGIX6Luy6J
-IYOdpfo=
+rc=2 0} reset:{{s-459c7ffa991a0f2c 2026-12-01 03:29:47.156603169 +0000 UTC 2 dbx-e2b776cffc69 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.072 true 0.064 0 false 0 0}}]
+2026/11/30 20:29:47 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 20:29:47 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIULQrOCS/cVBhmUbkdq/0Tsdseyi4wCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZTJiNzc2
+Y2ZmYzY5MB4XDTI2MTIwMTAyMjk0N1oXDTI3MTIwMTAzMjk0N1owNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZTJiNzc2Y2ZmYzY5MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0Sp5Gfei5qJ0GSKQtgyvL+YgLzD2vtuq
+f0RcXkOfqL00yRGAJu0T47LmFcOZAnC4WMYe2g0wH3WtdvShaNVg8KNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFEwprOes
+LPdhc8nxbxoyqSHncvSSMAoGCCqGSM49BAMCA0cAMEQCIE75+F/ba5eBuizn5TEv
+Tc8LGDi+G4gACwcQIYGar/vUAiBgNcJ8fzxFmy+1nFNr7r5A6suj0TkUpx+QZFSi
+1VTxvA==
 -----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
-MIIBsjCCAVegAwIBAgIUNa8B7oTKiWw6m5r8Xx6nm1QcPx0wCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjUwZTE4
-YzkwOTM0MB4XDTI2MTEzMDEyMDg1NFoXDTI3MTEzMDEzMDg1NFowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjUwZTE4YzkwOTM0MFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAES7cJMk3+FeRdI5s8vQIRsrN4onkKciF1
-rp7i6szha/GLnhQ+O+acREPtV78F897Jj28QDnMRvFyZ+IUgAfl8WaNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHcFnUMJ
-7KH4GQitmEoOIOUrDXBmMAoGCCqGSM49BAMCA0kAMEYCIQCkMpTSwVz+GkQ7Fbuj
-nlNOtrHrGqOWr9lKlxaL+kpgrAIhAM6dKWk2Avyzg4hlife1K7u4jqfRw6pGC+hr
-0ODYQU0k
+MIIBsjCCAVegAwIBAgIUK2kN7lW4XIBHrVXmBDBYaj+HuTMwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMjczZmFm
+YWIwM2IyMB4XDTI2MTIwMTAyMjk0NloXDTI3MTIwMTAzMjk0NlowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMjczZmFmYWIwM2IyMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEe8kzpxN/U8yX8CC/g0D2Hwlj+FxP1dvo
+RCVTcdD/bccYkzkdUBAMaTV8KJAzGkcsguDhJscp5j8Wou4wQ6lxEaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFIHVHSqZ
+otS0owb1fk6rZ1BvjvszMAoGCCqGSM49BAMCA0kAMEYCIQD03qoTXUBntEEQKlD6
+75oDF1tW8NpcNHOweWy7u4JThAIhANZB8oA4h1ayARA+KpI7eGdkfV4PfnGSKVlZ
+pMG01bXk
 -----END CERTIFICATE-----]
-2026/11/30 06:08:56 PASS egress log [{{2026-11-30 13:08:55.937989322 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:08:55.948082733 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:55.957228057 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:55.968700473 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-11-30 13:08:56.031017572 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-11-30 13:08:56.033313039 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-11-30 13:08:56.308611946 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+2026/11/30 20:29:47 PASS egress log [{{2026-12-01 03:29:47.186368446 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:29:47.197935799 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:47.206943365 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:47.217202137 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 03:29:47.306500802 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 03:29:47.318520363 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 03:29:47.951028252 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
 == crun: timings, warm pool
-2026/11/30 06:08:57 run 0: create 11.6ms (page 13ms) reset 19.3ms (page 21ms)
-2026/11/30 06:08:57 run 1: create 8.6ms (page 10ms) reset 11.9ms (page 14ms)
-2026/11/30 06:08:58 run 2: create 11.3ms (page 12ms) reset 27.9ms (page 30ms)
-2026/11/30 06:08:58 run 3: create 11.9ms (page 13ms) reset 13.3ms (page 15ms)
-2026/11/30 06:08:58 run 4: create 11.4ms (page 13ms) reset 8.3ms (page 10ms)
-2026/11/30 06:08:59 run 5: create 19.8ms (page 21ms) reset 14.9ms (page 16ms)
-2026/11/30 06:08:59 run 6: create 14.5ms (page 16ms) reset 13.3ms (page 15ms)
-2026/11/30 06:09:00 run 7: create 10.2ms (page 11ms) reset 14.8ms (page 17ms)
-2026/11/30 06:09:00 run 8: create 19.0ms (page 20ms) reset 11.2ms (page 14ms)
-2026/11/30 06:09:00 run 9: create 14.8ms (page 16ms) reset 16.0ms (page 18ms)
-2026/11/30 06:09:01 run 10: create 7.9ms (page 9ms) reset 28.5ms (page 30ms)
-2026/11/30 06:09:01 run 11: create 27.7ms (page 29ms) reset 15.2ms (page 17ms)
-2026/11/30 06:09:01 run 12: create 20.4ms (page 22ms) reset 11.0ms (page 12ms)
-2026/11/30 06:09:02 run 13: create 15.4ms (page 17ms) reset 15.8ms (page 17ms)
-2026/11/30 06:09:02 run 14: create 31.7ms (page 33ms) reset 24.0ms (page 25ms)
-2026/11/30 06:09:03 run 15: create 11.0ms (page 12ms) reset 31.8ms (page 33ms)
-2026/11/30 06:09:03 run 16: create 30.1ms (page 32ms) reset 19.6ms (page 21ms)
-2026/11/30 06:09:03 run 17: create 9.0ms (page 10ms) reset 17.1ms (page 19ms)
-2026/11/30 06:09:04 run 18: create 13.7ms (page 18ms) reset 12.4ms (page 14ms)
-2026/11/30 06:09:04 run 19: create 24.4ms (page 28ms) reset 17.6ms (page 19ms)
+2026/11/30 20:29:50 run 0: create 17.0ms (page 19ms) reset 14.3ms (page 16ms)
+2026/11/30 20:29:51 run 1: create 48.9ms (page 57ms) reset 45.0ms (page 52ms)
+2026/11/30 20:29:51 run 2: create 30.5ms (page 32ms) reset 19.9ms (page 22ms)
+2026/11/30 20:29:53 run 3: create 40.6ms (page 46ms) reset 64.8ms (page 67ms)
+2026/11/30 20:29:53 run 4: create 36.0ms (page 38ms) reset 33.4ms (page 37ms)
+2026/11/30 20:29:54 run 5: create 17.7ms (page 20ms) reset 31.4ms (page 33ms)
+2026/11/30 20:29:55 run 6: create 31.5ms (page 33ms) reset 51.8ms (page 53ms)
+2026/11/30 20:29:55 run 7: create 46.4ms (page 48ms) reset 39.9ms (page 42ms)
+2026/11/30 20:29:56 run 8: create 42.1ms (page 44ms) reset 40.6ms (page 44ms)
+2026/11/30 20:29:57 run 9: create 31.6ms (page 33ms) reset 38.5ms (page 41ms)
+2026/11/30 20:29:57 run 10: create 28.0ms (page 30ms) reset 43.4ms (page 46ms)
+2026/11/30 20:29:58 run 11: create 29.8ms (page 32ms) reset 138.8ms (page 172ms)
+2026/11/30 20:29:59 run 12: create 39.9ms (page 43ms) reset 38.8ms (page 59ms)
+2026/11/30 20:30:00 run 13: create 22.0ms (page 24ms) reset 47.0ms (page 50ms)
+2026/11/30 20:30:01 run 14: create 133.1ms (page 140ms) reset 21.1ms (page 23ms)
+2026/11/30 20:30:01 run 15: create 33.4ms (page 35ms) reset 22.6ms (page 26ms)
+2026/11/30 20:30:02 run 16: create 39.8ms (page 42ms) reset 36.2ms (page 39ms)
+2026/11/30 20:30:03 run 17: create 20.6ms (page 23ms) reset 63.3ms (page 65ms)
+2026/11/30 20:30:04 run 18: create 31.4ms (page 35ms) reset 29.4ms (page 33ms)
+2026/11/30 20:30:04 run 19: create 38.7ms (page 44ms) reset 33.1ms (page 35ms)
 == crun: timings, no pool (cold)
-2026/11/30 06:09:20 run 0: create 166.5ms (page 168ms) reset 220.6ms (page 222ms)
-2026/11/30 06:09:20 run 1: create 158.8ms (page 160ms) reset 201.2ms (page 202ms)
-2026/11/30 06:09:21 run 2: create 173.8ms (page 175ms) reset 214.8ms (page 217ms)
-2026/11/30 06:09:21 run 3: create 168.0ms (page 169ms) reset 211.5ms (page 216ms)
-2026/11/30 06:09:22 run 4: create 174.6ms (page 176ms) reset 260.8ms (page 264ms)
-2026/11/30 06:09:22 run 5: create 254.2ms (page 256ms) reset 237.2ms (page 239ms)
-2026/11/30 06:09:23 run 6: create 242.9ms (page 246ms) reset 313.1ms (page 316ms)
-2026/11/30 06:09:24 run 7: create 202.0ms (page 204ms) reset 232.8ms (page 235ms)
-2026/11/30 06:09:24 run 8: create 188.1ms (page 190ms) reset 271.8ms (page 274ms)
-2026/11/30 06:09:25 run 9: create 178.3ms (page 180ms) reset 220.0ms (page 221ms)
-2026/11/30 06:09:25 run 10: create 204.3ms (page 206ms) reset 302.4ms (page 305ms)
-2026/11/30 06:09:26 run 11: create 204.5ms (page 207ms) reset 261.1ms (page 263ms)
-2026/11/30 06:09:26 run 12: create 182.3ms (page 184ms) reset 282.4ms (page 285ms)
-2026/11/30 06:09:27 run 13: create 178.8ms (page 180ms) reset 240.7ms (page 244ms)
-2026/11/30 06:09:27 run 14: create 176.8ms (page 179ms) reset 302.1ms (page 304ms)
-2026/11/30 06:09:28 run 15: create 223.3ms (page 225ms) reset 225.7ms (page 227ms)
-2026/11/30 06:09:28 run 16: create 193.3ms (page 195ms) reset 205.4ms (page 207ms)
-2026/11/30 06:09:29 run 17: create 166.0ms (page 167ms) reset 201.2ms (page 203ms)
-2026/11/30 06:09:29 run 18: create 155.4ms (page 157ms) reset 227.6ms (page 229ms)
-2026/11/30 06:09:30 run 19: create 163.5ms (page 165ms) reset 206.0ms (page 208ms)
+2026/11/30 20:30:22 run 0: create 431.4ms (page 436ms) reset 491.3ms (page 495ms)
+2026/11/30 20:30:23 run 1: create 294.2ms (page 297ms) reset 306.9ms (page 310ms)
+2026/11/30 20:30:23 run 2: create 276.6ms (page 279ms) reset 407.4ms (page 410ms)
+2026/11/30 20:30:24 run 3: create 330.0ms (page 332ms) reset 341.0ms (page 344ms)
+2026/11/30 20:30:25 run 4: create 271.0ms (page 273ms) reset 295.4ms (page 298ms)
+2026/11/30 20:30:26 run 5: create 241.7ms (page 245ms) reset 613.4ms (page 617ms)
+2026/11/30 20:30:26 run 6: create 281.6ms (page 284ms) reset 299.0ms (page 301ms)
+2026/11/30 20:30:27 run 7: create 261.3ms (page 263ms) reset 285.7ms (page 289ms)
+2026/11/30 20:30:28 run 8: create 375.1ms (page 380ms) reset 390.2ms (page 393ms)
+2026/11/30 20:30:28 run 9: create 288.6ms (page 294ms) reset 344.8ms (page 347ms)
+2026/11/30 20:30:29 run 10: create 374.4ms (page 381ms) reset 365.5ms (page 370ms)
+2026/11/30 20:30:30 run 11: create 312.2ms (page 315ms) reset 294.4ms (page 296ms)
+2026/11/30 20:30:31 run 12: create 265.5ms (page 269ms) reset 308.6ms (page 312ms)
+2026/11/30 20:30:31 run 13: create 248.8ms (page 252ms) reset 301.6ms (page 304ms)
+2026/11/30 20:30:32 run 14: create 332.6ms (page 334ms) reset 375.3ms (page 378ms)
+2026/11/30 20:30:33 run 15: create 321.2ms (page 323ms) reset 366.2ms (page 370ms)
+2026/11/30 20:30:34 run 16: create 370.2ms (page 376ms) reset 539.3ms (page 545ms)
+2026/11/30 20:30:35 run 17: create 304.5ms (page 307ms) reset 393.1ms (page 396ms)
+2026/11/30 20:30:35 run 18: create 290.8ms (page 293ms) reset 345.0ms (page 348ms)
+2026/11/30 20:30:36 run 19: create 255.7ms (page 257ms) reset 324.2ms (page 328ms)
 sandbox cgroups left after stop: 0
-Mac load at end: 12.22 13.39 14.88
+exit: 0
+Mac load at end: 25.86 33.40 50.18
 
-$ N=20 hack/e2e.sh runsc   # 2026-11-30T13:09:30Z, on 1be82af; Mac load: 12.22 13.39 14.88
+$ N=20 hack/e2e.sh runsc   # 2026-12-01T03:30:37Z, on b93bb1e; Mac load: 25.86 33.40 50.18
 == runsc: demo and isolation checks
-2026/11/30 06:09:34 PASS create session {{s-a4e49c0b62cf2620 2026-11-30 13:09:33.925659782 +0000 UTC 1 dbx-5447c3db53fb 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {126.311 true 0.241 126.067 true 0 0}}
-2026/11/30 06:09:34 PASS create opened the page over DevTools, not the keyboard {126.311 true 0.241 126.067 true 0 0}
-2026/11/30 06:09:34 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
-2026/11/30 06:09:34 PASS screenshot map[bytes:35493 ms:41.277]
-2026/11/30 06:09:34 PASS typing right after create, with no click, reached the page map[page_saw:hi]
-2026/11/30 06:09:34 PASS typed text reached the page map[action_ms:[2.09 4.1 5.916 128.527] page_saw:hello from deskbox]
-2026/11/30 06:09:34 PASS cursor_position after click [400 314]
-2026/11/30 06:09:34 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
-2026/11/30 06:09:35 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
-2026/11/30 06:09:37 PASS reset {{s-a4e49c0b62cf2620 2026-11-30 13:09:33.925659782 +0000 UTC 2 dbx-5ac9ab81cc2f 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {212.475 true 0.195 212.27 true 0 0}}
-2026/11/30 06:09:37 PASS reset opened the page over DevTools, not the keyboard {212.475 true 0.195 212.27 true 0 0}
-2026/11/30 06:09:37 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
-2026/11/30 06:09:38 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
-2026/11/30 06:09:39 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
-2026/11/30 06:09:39 PASS egress log [{{2026-11-30 13:09:34.02016743 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.046110998 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:34.16010223 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:34.395326892 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:34.408557823 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:34.468201575 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.639023256 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.645703742 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.715431829 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.718236174 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.741273063 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.749314264 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.779994143 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.788809889 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.791106232 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.807152508 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.809243309 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.83163082 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.838650516 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.841304278 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.864873669 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.865484922 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.868392517 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.881442031 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.891410656 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.899647774 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:34.9785929 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:35.012589877 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:35.156552572 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:35.174756566 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:35.330648728 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:35.39550842 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:35.486176597 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:35.877757509 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:37.395864692 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:37.801289343 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-11-30 13:09:37.835899116 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:38.069446699 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:38.244544118 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:38.254214951 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:38.292209739 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-11-30 13:09:38.448944995 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-11-30 13:09:38.488349498 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-11-30 13:09:38.535147782 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-11-30 13:09:38.594644163 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:38.758974243 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:38.765940565 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:38.788311494 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0}]
-2026/11/30 06:09:39 PASS session recorded: recording.gif, trace.jsonl {{4 3.98 359.378 5023.921 false 20 11 0 21 0} }
-2026/11/30 06:09:39 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:3.98 max_gap_ms:359.378]
-2026/11/30 06:09:41 PASS allowlisted host through the proxy: 200 {200 0}
-2026/11/30 06:09:41 PASS host off the allowlist through the proxy: 403 {403 0}
-2026/11/30 06:09:41 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+2026/11/30 20:30:42 PASS create session {{s-df33f863308f3e2b 2026-12-01 03:30:42.250970783 +0000 UTC 1 dbx-fe07efb8c9a3 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {139.195 true 0.157 139.037 true 0 0}}
+2026/11/30 20:30:42 PASS create opened the page over DevTools, not the keyboard {139.195 true 0.157 139.037 true 0 0}
+2026/11/30 20:30:42 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
+2026/11/30 20:30:42 PASS screenshot map[bytes:34800 ms:27.192]
+2026/11/30 20:30:42 PASS typing right after create, with no click, reached the page map[page_saw:hi]
+2026/11/30 20:30:42 PASS typed text reached the page map[action_ms:[3.975 3.144 6.172 103.587] page_saw:hello from deskbox]
+2026/11/30 20:30:42 PASS cursor_position after click [400 314]
+2026/11/30 20:30:42 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
+2026/11/30 20:30:43 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
+2026/11/30 20:30:45 PASS reset {{s-df33f863308f3e2b 2026-12-01 03:30:42.250970783 +0000 UTC 2 dbx-a2e421e5f8a7 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {135.666 true 0.057 135.601 true 0 0}}
+2026/11/30 20:30:45 PASS reset opened the page over DevTools, not the keyboard {135.666 true 0.057 135.601 true 0 0}
+2026/11/30 20:30:45 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
+2026/11/30 20:30:46 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
+2026/11/30 20:30:47 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
+2026/11/30 20:30:47 PASS egress log [{{2026-12-01 03:30:42.328225423 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.353079752 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:42.498374371 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:42.608261714 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:42.61311226 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:42.642985639 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.735617106 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.743039054 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.799758439 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.803136029 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.812571364 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.81535348 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.825217534 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.82789573 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.844425337 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.846018546 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.854201473 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.861314745 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.863449844 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.875565917 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.877331755 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.889145153 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.891572801 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.904444144 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.905301333 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.907133507 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:42.992832915 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:43.043074601 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:43.047482512 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:43.136860887 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:43.473129273 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:43.545252182 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:43.623240583 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:44.065993291 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:45.941006564 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:30:45.956787087 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:45.957551941 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:30:46.095948625 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 2 0} {{2026-12-01 03:30:46.217275429 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:30:46.22255312 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:30:46.248307181 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:30:46.519117419 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 03:30:46.545883259 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 03:30:46.599365562 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 03:30:46.753882846 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:30:46.76581735 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:30:46.785799374 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 03:30:46.798930995 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 2 0}]
+2026/11/30 20:30:47 PASS session recorded: recording.gif, trace.jsonl {{4 4 369.499 4753.492 false 19 11 0 19 0} }
+2026/11/30 20:30:47 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:4 max_gap_ms:369.499]
+2026/11/30 20:30:49 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 20:30:49 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 20:30:49 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
 000 56}
-2026/11/30 06:09:41 PASS allowlisted host on a port not allowed: 403 {403 0}
-2026/11/30 06:09:41 PASS sandbox network namespace has loopback only {lo 0}
-2026/11/30 06:09:41 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+2026/11/30 20:30:49 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 20:30:49 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 20:30:49 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
 000 7}
-2026/11/30 06:09:41 PASS no DNS from the sandbox {rc=2 0}
-2026/11/30 06:09:41 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
-2026/11/30 06:09:41 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+2026/11/30 20:30:49 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 20:30:49 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 20:30:49 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
                                                              SSL,S/MIME,JAR/XPI
 
 deskbox                                                      C,, 0}
-2026/11/30 06:09:41 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-6164213f9145 nss:{-----BEGIN CERTIFICATE-----
-MIIBsTCCAVegAwIBAgIUSTwcSOcaXu5vydRGzwxt+4OXCqcwCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNjE2NDIx
-M2Y5MTQ1MB4XDTI2MTEzMDEyMDkzOVoXDTI3MTEzMDEzMDkzOVowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNjE2NDIxM2Y5MTQ1MFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3nfEuU1xhp/q/hmlNzA4fpkSuxDrmKvZ
-6gMqiT2j5EE3wgU/rlm3waw3NzzGviFvVNlt1PW0g2KWdZvw+ZACr6NFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFOGvKOCL
-Ehys2EZ2HHGPlE8B7f2mMAoGCCqGSM49BAMCA0gAMEUCIQCtR0m5fHASAjJI0oeO
-kN8/PrRflygh8EjOmqj3XxdrxwIgQ1IOvmQO5nRyrMNIqMpxgc2ikMNF3E61+E5w
-XNVjeiI=
+2026/11/30 20:30:49 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-32bd23be0013 nss:{-----BEGIN CERTIFICATE-----
+MIIBsjCCAVegAwIBAgIUKBYpEORJoFjEnHwktxX0SbIQY5kwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzJiZDIz
+YmUwMDEzMB4XDTI2MTIwMTAyMzA0N1oXDTI3MTIwMTAzMzA0N1owNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzJiZDIzYmUwMDEzMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtyVSognLafgwBzSrdV4umfP10Q8G//ZN
+cZeae5hWAEbkiGHkqSl6Tf0dQcNVM2QxWEF0h2y/vkukBuvJBo4SyaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFPPM0DmC
+/IKEkWMz5tDMtJjagTnnMAoGCCqGSM49BAMCA0kAMEYCIQC0pTa76ujSLNovA8rq
+0ZPEDQxq1spCqpV2/USsT+Vu2QIhAIZFoHbwMuDwLueYNIEnOzbhXbIAwB2xt7mO
+NPBEEa3F
 -----END CERTIFICATE----- 0}]
-2026/11/30 06:09:42 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
-2026/11/30 06:09:42 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+2026/11/30 20:30:50 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 20:30:50 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
 certutil: no keys found
 found=1 0}
-2026/11/30 06:09:43 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-11-30 13:09:43.656805772 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:43.674075181 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-11-30 13:09:43.70136555 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:43.838312524 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+2026/11/30 20:30:52 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 03:30:52.248566662 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:52.293838215 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 03:30:52.342244322 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:52.420915939 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
 More details here: https://curl.se/docs/sslcerts.html
 
 curl failed to verify the legitimacy of the server and therefore could not
 establish a secure connection to it. To learn more about this situation and
 how to fix it, please visit the webpage mentioned above.
 000 60}]
-2026/11/30 06:09:43 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+2026/11/30 20:30:52 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
 CapInh:	0000000000000000
 CapPrm:	0000000000000000
 CapEff:	0000000000000000
 CapBnd:	0000000000000000
 CapAmb:	0000000000000000
 NoNewPrivs:	1 0}
-2026/11/30 06:09:43 PASS user namespace maps the sandbox to an unprivileged host range (or gVisor's own map) map[gvisor:true uid_map:0          0 4294967295]
-2026/11/30 06:09:43 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+2026/11/30 20:30:52 PASS user namespace maps the sandbox to an unprivileged host range (or gVisor's own map) map[gvisor:true uid_map:0          0 4294967295]
+2026/11/30 20:30:52 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
 rc=1 0}
-2026/11/30 06:09:43 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+2026/11/30 20:30:52 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
 rc=1 0}
-2026/11/30 06:09:43 PASS shared rootfs is mounted read-only {ro,trans=fd,rfdno=4,wfdno=4,aname=/,dfltuid=4294967294,dfltgid=4294967294,dcache=1000,cache=fscache,disable_fifo_open,overlayfs_stale_read,directfs 0}
-2026/11/30 06:09:43 PASS memory limit is 1 GiB {1073741824 0}
-2026/11/30 06:09:43 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
-2026/11/30 06:09:44 PASS write marker files before reset {/home/desk/marker
+2026/11/30 20:30:52 PASS shared rootfs is mounted read-only {ro,trans=fd,rfdno=4,wfdno=4,aname=/,dfltuid=4294967294,dfltgid=4294967294,dcache=1000,cache=fscache,disable_fifo_open,overlayfs_stale_read,directfs 0}
+2026/11/30 20:30:52 PASS memory limit is 1 GiB {1073741824 0}
+2026/11/30 20:30:52 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 20:30:52 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 20:30:52 PASS write marker files before reset {/home/desk/marker
 /tmp/marker 0}
-2026/11/30 06:09:44 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+2026/11/30 20:30:53 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
 ls: cannot access '/tmp/marker': No such file or directory
-rc=2 0} reset:{{s-8bf316fce8d8145c 2026-11-30 13:09:40.977659607 +0000 UTC 2 dbx-f8ef48ea7513 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.085 true 0.08 0 false 0 0}}]
-2026/11/30 06:09:45 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
-2026/11/30 06:09:45 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
-MIIBsTCCAVegAwIBAgIUL4COt/59yIzmGZsrNt20EPQPAl8wCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjhlZjQ4
-ZWE3NTEzMB4XDTI2MTEzMDEyMDk0MloXDTI3MTEzMDEzMDk0MlowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtZjhlZjQ4ZWE3NTEzMFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEo3mJ8cexIauHWrE9LA37R7lP/NWwOeSA
-ZAhE7um6aIqvZzuJeJlEMFdgBR9uioEQo5Bg83wcoZt4faBggLh1KKNFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFM+H5zoF
-OBBoiO/47BOkZHRgcZ02MAoGCCqGSM49BAMCA0gAMEUCIEet7iAouQi7/+0b54rY
-0lvxlMhcOovNhG51njQeHVErAiEAuD9QnUFAjkITx0u6HrlM/xkFCJcyDFWT78sJ
-yr2WisY=
+rc=2 0} reset:{{s-105a0139735ced9d 2026-12-01 03:30:49.175765365 +0000 UTC 2 dbx-348bf2144d5e 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.117 true 0.109 0 false 0 0}}]
+2026/11/30 20:30:53 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 20:30:53 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIUQVmmorhPa8g47ESBS1z3EL/DgVcwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzQ4YmYy
+MTQ0ZDVlMB4XDTI2MTIwMTAyMzA1MVoXDTI3MTIwMTAzMzA1MVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzQ4YmYyMTQ0ZDVlMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFWSWWda57CgoJsT4AdBgld61qmrzmHsk
+LSwb70mrcMpcZKFiZznBr9TRO4Vr6YvYyHlrj3J23JgPhh+UGbRz1qNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHac3Osb
+tVXBlGIJD9tEXPqId6MAMAoGCCqGSM49BAMCA0cAMEQCIC3hFEQlee+QH8g5pp0F
+eYdQaI68NDxwGo8Rx39JVyyGAiBVxx3hvfmoWI6AVA9ckYoqvaC08Wy14zsnStkE
+ZI4PQA==
 -----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
-MIIBsTCCAVegAwIBAgIUSTwcSOcaXu5vydRGzwxt+4OXCqcwCgYIKoZIzj0EAwIw
-NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNjE2NDIx
-M2Y5MTQ1MB4XDTI2MTEzMDEyMDkzOVoXDTI3MTEzMDEzMDkzOVowNTEQMA4GA1UE
-ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNjE2NDIxM2Y5MTQ1MFkw
-EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3nfEuU1xhp/q/hmlNzA4fpkSuxDrmKvZ
-6gMqiT2j5EE3wgU/rlm3waw3NzzGviFvVNlt1PW0g2KWdZvw+ZACr6NFMEMwDgYD
-VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFOGvKOCL
-Ehys2EZ2HHGPlE8B7f2mMAoGCCqGSM49BAMCA0gAMEUCIQCtR0m5fHASAjJI0oeO
-kN8/PrRflygh8EjOmqj3XxdrxwIgQ1IOvmQO5nRyrMNIqMpxgc2ikMNF3E61+E5w
-XNVjeiI=
+MIIBsjCCAVegAwIBAgIUKBYpEORJoFjEnHwktxX0SbIQY5kwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzJiZDIz
+YmUwMDEzMB4XDTI2MTIwMTAyMzA0N1oXDTI3MTIwMTAzMzA0N1owNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzJiZDIzYmUwMDEzMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtyVSognLafgwBzSrdV4umfP10Q8G//ZN
+cZeae5hWAEbkiGHkqSl6Tf0dQcNVM2QxWEF0h2y/vkukBuvJBo4SyaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFPPM0DmC
+/IKEkWMz5tDMtJjagTnnMAoGCCqGSM49BAMCA0kAMEYCIQC0pTa76ujSLNovA8rq
+0ZPEDQxq1spCqpV2/USsT+Vu2QIhAIZFoHbwMuDwLueYNIEnOzbhXbIAwB2xt7mO
+NPBEEa3F
 -----END CERTIFICATE-----]
-2026/11/30 06:09:45 PASS egress log [{{2026-11-30 13:09:41.101276727 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:41.106636542 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-11-30 13:09:41.220334743 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:41.241261376 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:41.341234602 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:41.431984954 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:41.874834459 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:42.001539343 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-11-30 13:09:42.014550524 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-11-30 13:09:44.377580471 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 1 0} {{2026-11-30 13:09:45.010451707 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:45.050104381 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 2 0} {{2026-11-30 13:09:45.068365503 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+2026/11/30 20:30:53 PASS egress log [{{2026-12-01 03:30:49.277116059 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:30:49.320108075 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:49.37237849 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:49.4066745 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:49.472972911 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:49.556765879 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:50.160667187 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:50.158146236 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 03:30:50.176485909 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 03:30:53.200804685 +0000 UTC CONNECT accounts.google.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:30:53.746145966 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:30:53.773410186 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:30:53.831617949 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 2 0}]
 == runsc: timings, warm pool
-2026/11/30 06:09:53 run 0: create 172.8ms (page 175ms) reset 186.8ms (page 189ms)
-2026/11/30 06:10:00 run 1: create 170.8ms (page 173ms) reset 66.8ms (page 68ms)
-2026/11/30 06:10:06 run 2: create 154.7ms (page 157ms) reset 162.0ms (page 163ms)
-2026/11/30 06:10:12 run 3: create 144.2ms (page 146ms) reset 111.8ms (page 113ms)
-2026/11/30 06:10:18 run 4: create 129.7ms (page 132ms) reset 131.1ms (page 133ms)
-2026/11/30 06:10:24 run 5: create 201.2ms (page 203ms) reset 77.6ms (page 80ms)
-2026/11/30 06:10:31 run 6: create 62.7ms (page 64ms) reset 153.8ms (page 156ms)
-2026/11/30 06:10:37 run 7: create 162.5ms (page 165ms) reset 193.4ms (page 200ms)
-2026/11/30 06:10:43 run 8: create 102.3ms (page 103ms) reset 109.6ms (page 113ms)
-2026/11/30 06:10:49 run 9: create 112.4ms (page 114ms) reset 43.1ms (page 45ms)
-2026/11/30 06:10:55 run 10: create 140.5ms (page 142ms) reset 95.1ms (page 97ms)
-2026/11/30 06:11:01 run 11: create 159.4ms (page 161ms) reset 104.9ms (page 107ms)
-2026/11/30 06:11:08 run 12: create 142.6ms (page 145ms) reset 92.5ms (page 94ms)
-2026/11/30 06:11:13 run 13: create 229.3ms (page 232ms) reset 176.4ms (page 178ms)
-2026/11/30 06:11:19 run 14: create 62.1ms (page 64ms) reset 79.0ms (page 82ms)
-2026/11/30 06:11:26 run 15: create 47.4ms (page 49ms) reset 159.6ms (page 162ms)
-2026/11/30 06:11:32 run 16: create 51.5ms (page 53ms) reset 172.1ms (page 174ms)
-2026/11/30 06:11:37 run 17: create 130.1ms (page 132ms) reset 250.2ms (page 252ms)
-2026/11/30 06:11:43 run 18: create 95.6ms (page 97ms) reset 189.5ms (page 191ms)
-2026/11/30 06:11:48 run 19: create 71.0ms (page 72ms) reset 96.4ms (page 98ms)
+2026/11/30 20:31:04 run 0: create 183.7ms (page 186ms) reset 229.4ms (page 231ms)
+2026/11/30 20:31:11 run 1: create 395.4ms (page 399ms) reset 127.2ms (page 129ms)
+2026/11/30 20:31:17 run 2: create 110.3ms (page 112ms) reset 154.1ms (page 156ms)
+2026/11/30 20:31:25 run 3: create 169.5ms (page 171ms) reset 182.3ms (page 187ms)
+2026/11/30 20:31:32 run 4: create 239.0ms (page 242ms) reset 201.8ms (page 206ms)
+2026/11/30 20:31:38 run 5: create 147.2ms (page 149ms) reset 106.9ms (page 113ms)
+2026/11/30 20:31:44 run 6: create 174.5ms (page 177ms) reset 151.4ms (page 153ms)
+2026/11/30 20:31:51 run 7: create 197.0ms (page 202ms) reset 136.5ms (page 139ms)
+2026/11/30 20:31:59 run 8: create 123.1ms (page 125ms) reset 190.7ms (page 194ms)
+2026/11/30 20:32:06 run 9: create 225.9ms (page 229ms) reset 193.6ms (page 197ms)
+2026/11/30 20:32:15 run 10: create 757.7ms (page 761ms) reset 436.9ms (page 442ms)
+2026/11/30 20:32:22 run 11: create 208.1ms (page 215ms) reset 212.2ms (page 215ms)
+2026/11/30 20:32:30 run 12: create 173.8ms (page 176ms) reset 227.5ms (page 231ms)
+2026/11/30 20:32:38 run 13: create 395.1ms (page 398ms) reset 308.2ms (page 312ms)
+2026/11/30 20:32:45 run 14: create 511.5ms (page 517ms) reset 162.4ms (page 165ms)
+2026/11/30 20:32:52 run 15: create 266.8ms (page 270ms) reset 66.6ms (page 69ms)
+2026/11/30 20:32:58 run 16: create 151.8ms (page 154ms) reset 200.2ms (page 208ms)
+2026/11/30 20:33:05 run 17: create 73.8ms (page 76ms) reset 238.1ms (page 248ms)
+2026/11/30 20:33:11 run 18: create 215.9ms (page 219ms) reset 118.9ms (page 121ms)
+2026/11/30 20:33:18 run 19: create 173.6ms (page 177ms) reset 171.6ms (page 174ms)
 == runsc: timings, no pool (cold)
-2026/11/30 06:12:06 run 0: create 778.4ms (page 780ms) reset 1023.0ms (page 1025ms)
-2026/11/30 06:12:07 run 1: create 689.0ms (page 691ms) reset 1055.0ms (page 1056ms)
-2026/11/30 06:12:10 run 2: create 1064.8ms (page 1066ms) reset 1127.2ms (page 1129ms)
-2026/11/30 06:12:11 run 3: create 681.8ms (page 683ms) reset 1025.1ms (page 1027ms)
-2026/11/30 06:12:13 run 4: create 844.2ms (page 846ms) reset 993.9ms (page 996ms)
-2026/11/30 06:12:16 run 5: create 989.2ms (page 991ms) reset 1968.3ms (page 1970ms)
-2026/11/30 06:12:19 run 6: create 1224.5ms (page 1226ms) reset 1615.8ms (page 1618ms)
-2026/11/30 06:12:22 run 7: create 1441.2ms (page 1443ms) reset 1688.3ms (page 1691ms)
-2026/11/30 06:12:26 run 8: create 1304.5ms (page 1307ms) reset 2400.9ms (page 2403ms)
-2026/11/30 06:12:30 run 9: create 1404.7ms (page 1407ms) reset 1952.5ms (page 1954ms)
-2026/11/30 06:12:33 run 10: create 1233.0ms (page 1235ms) reset 1861.8ms (page 1864ms)
-2026/11/30 06:12:36 run 11: create 1205.5ms (page 1209ms) reset 1716.1ms (page 1718ms)
-2026/11/30 06:12:39 run 12: create 1289.6ms (page 1292ms) reset 1521.4ms (page 1523ms)
-2026/11/30 06:12:42 run 13: create 1249.1ms (page 1251ms) reset 1730.8ms (page 1733ms)
-2026/11/30 06:12:45 run 14: create 1244.1ms (page 1247ms) reset 1810.3ms (page 1812ms)
-2026/11/30 06:12:47 run 15: create 995.8ms (page 998ms) reset 1391.3ms (page 1393ms)
-2026/11/30 06:12:50 run 16: create 1427.5ms (page 1429ms) reset 1221.2ms (page 1223ms)
-2026/11/30 06:12:53 run 17: create 1036.6ms (page 1038ms) reset 1238.8ms (page 1241ms)
-2026/11/30 06:12:55 run 18: create 1189.4ms (page 1192ms) reset 1574.7ms (page 1577ms)
-2026/11/30 06:12:58 run 19: create 1109.1ms (page 1111ms) reset 1153.8ms (page 1156ms)
+2026/11/30 20:33:37 run 0: create 1116.3ms (page 1118ms) reset 1564.5ms (page 1567ms)
+2026/11/30 20:33:41 run 1: create 1165.9ms (page 1170ms) reset 2764.8ms (page 2776ms)
+2026/11/30 20:33:44 run 2: create 1294.1ms (page 1300ms) reset 1512.0ms (page 1514ms)
+2026/11/30 20:33:47 run 3: create 1235.2ms (page 1237ms) reset 1854.9ms (page 1859ms)
+2026/11/30 20:33:50 run 4: create 1116.5ms (page 1119ms) reset 1408.1ms (page 1411ms)
+2026/11/30 20:33:53 run 5: create 1318.8ms (page 1320ms) reset 1747.6ms (page 1749ms)
+2026/11/30 20:33:56 run 6: create 1306.4ms (page 1308ms) reset 1237.0ms (page 1239ms)
+2026/11/30 20:33:58 run 7: create 975.8ms (page 977ms) reset 1526.6ms (page 1530ms)
+2026/11/30 20:34:02 run 8: create 1487.3ms (page 1489ms) reset 2299.6ms (page 2302ms)
+2026/11/30 20:34:05 run 9: create 1025.9ms (page 1028ms) reset 1717.6ms (page 1720ms)
+2026/11/30 20:34:08 run 10: create 1251.4ms (page 1253ms) reset 1946.6ms (page 1949ms)
+2026/11/30 20:34:12 run 11: create 1435.0ms (page 1437ms) reset 1795.5ms (page 1797ms)
+2026/11/30 20:34:15 run 12: create 1364.6ms (page 1367ms) reset 2173.9ms (page 2176ms)
+2026/11/30 20:34:18 run 13: create 1303.4ms (page 1305ms) reset 1682.8ms (page 1685ms)
+2026/11/30 20:34:21 run 14: create 1034.2ms (page 1036ms) reset 1652.9ms (page 1657ms)
+2026/11/30 20:34:24 run 15: create 1123.3ms (page 1125ms) reset 1646.6ms (page 1648ms)
+2026/11/30 20:34:28 run 16: create 1548.6ms (page 1551ms) reset 2140.6ms (page 2143ms)
+2026/11/30 20:34:33 run 17: create 1768.8ms (page 1772ms) reset 3501.0ms (page 3505ms)
+2026/11/30 20:34:47 run 18: create 11206.8ms (page 11210ms) reset 2720.0ms (page 2723ms)
+2026/11/30 20:34:53 run 19: create 1861.4ms (page 1863ms) reset 3319.9ms (page 3322ms)
 sandbox cgroups left after stop: 0
-Mac load at end: 18.27 14.92 15.15
+exit: 0
+Mac load at end: 29.01 28.13 43.22
+
+$ N=20 hack/e2e.sh firecracker   # 2026-12-01T04:11:28Z, on b93bb1e; Mac load: 14.22 33.34 40.01
+== firecracker: demo and isolation checks
+2026/11/30 21:11:33 PASS create session {{s-8ca25aa609a1ca82 2026-12-01 04:11:32.933069907 +0000 UTC 1 dbx-962925fff7a7 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {148.458 true 0.066 148.391 true 0 0}}
+2026/11/30 21:11:33 PASS create opened the page over DevTools, not the keyboard {148.458 true 0.066 148.391 true 0 0}
+2026/11/30 21:11:33 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
+2026/11/30 21:11:33 PASS screenshot map[bytes:35395 ms:36.414]
+2026/11/30 21:11:33 PASS typing right after create, with no click, reached the page map[page_saw:hi]
+2026/11/30 21:11:33 PASS typed text reached the page map[action_ms:[6.116 7.185 1.302 70.625] page_saw:hello from deskbox]
+2026/11/30 21:11:33 PASS cursor_position after click [400 314]
+2026/11/30 21:11:33 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
+2026/11/30 21:11:34 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
+2026/11/30 21:11:36 PASS reset {{s-8ca25aa609a1ca82 2026-12-01 04:11:32.933069907 +0000 UTC 2 dbx-bb7c01fe0dff 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {227.142 true 0.203 226.894 true 0 0}}
+2026/11/30 21:11:36 PASS reset opened the page over DevTools, not the keyboard {227.142 true 0.203 226.894 true 0 0}
+2026/11/30 21:11:36 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
+2026/11/30 21:11:37 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
+2026/11/30 21:11:38 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
+2026/11/30 21:11:38 PASS egress log [{{2026-12-01 04:11:33.021274399 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.066814084 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:33.419756996 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:33.429609884 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:33.523295725 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:33.532136437 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.707919499 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.716077734 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.747669708 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.749707683 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.755151589 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.759321942 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.762852019 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.765029764 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.768591504 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.772762023 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.774868696 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.77511095 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.77517694 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.778506174 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.782429732 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.786114993 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.788303529 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.801235689 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.816306393 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:33.825163685 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:34.044614419 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:34.26553637 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:34.274573863 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:34.34760444 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:34.396482087 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:34.487418675 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:34.973597463 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:36.797409788 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 04:11:36.800125051 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 04:11:37.05609201 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 2 0} {{2026-12-01 04:11:37.108196453 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 04:11:37.115473386 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 04:11:37.20307879 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 04:11:37.533115228 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 04:11:37.473075323 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 04:11:37.601779826 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 04:11:37.741605572 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 04:11:37.745821204 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 04:11:37.781543549 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 04:11:37.989226012 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0}]
+2026/11/30 21:11:38 PASS session recorded: recording.gif, trace.jsonl {{4 4.14 347.187 5073.497 false 21 9 0 19 0} }
+2026/11/30 21:11:38 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:4.14 max_gap_ms:347.187]
+2026/11/30 21:11:39 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 21:11:39 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 21:11:39 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+000 56}
+2026/11/30 21:11:39 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 21:11:39 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 21:11:39 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+000 7}
+2026/11/30 21:11:39 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 21:11:39 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 21:11:39 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+                                                             SSL,S/MIME,JAR/XPI
+
+deskbox                                                      C,, 0}
+2026/11/30 21:11:39 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-6d94051adc44 nss:{-----BEGIN CERTIFICATE-----
+MIIBsTCCAVegAwIBAgIUJR0PPxRccU+UVOGemsDcW4dV1M0wCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNmQ5NDA1
+MWFkYzQ0MB4XDTI2MTIwMTAzMTEzNloXDTI3MTIwMTA0MTEzNlowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNmQ5NDA1MWFkYzQ0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEs8LI70CrtqHq4LXHCftgmQKAkYg6w+vJ
+d+dZtHuXE7qzafjhv5ghVmTJkKB/qL5hoF45A+2e6Y7p1JAcl766R6NFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFP1k2f88
+kT+lYiJpPBWG2tuoaXr1MAoGCCqGSM49BAMCA0gAMEUCIQCjTbWZtMMD2XkNJ+nV
+kcFfeG95kNLexR9bkFTReGF8LQIgNbfgCaewE4GGIcC3T1n0oCJEnVlhV0jPaNmy
+WyYPIBw=
+-----END CERTIFICATE----- 0}]
+2026/11/30 21:11:39 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 21:11:39 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+certutil: no keys found
+found=1 0}
+2026/11/30 21:11:44 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 04:11:44.300212931 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:44.377357343 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 04:11:44.49125943 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:44.493156679 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+000 60}]
+2026/11/30 21:11:44 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1 0}
+2026/11/30 21:11:44 PASS a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace map[boot:{console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsTCCAVegAwIBAgIUJR0PPxRccU+UVOGemsDcW4dV1M0wCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNmQ5NDA1MWFkYzQ0MB4XDTI2MTIwMTAzMTEzNloXDTI3MTIwMTA0MTEzNlowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNmQ5NDA1MWFkYzQ0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEs8LI70CrtqHq4LXHCftgmQKAkYg6w+vJd+dZtHuXE7qzafjhv5ghVmTJkKB/qL5hoF45A+2e6Y7p1JAcl766R6NFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFP1k2f88kT+lYiJpPBWG2tuoaXr1MAoGCCqGSM49BAMCA0gAMEUCIQCjTbWZtMMD2XkNJ+nVkcFfeG95kNLexR9bkFTReGF8LQIgNbfgCaewE4GGIcC3T1n0oCJEnVlhV0jPaNmyWyYPIBw= --pids=1024 --allow-exec
+6.18.62 0} uid_map:0          0 4294967295]
+2026/11/30 21:11:44 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 21:11:44 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 21:11:44 PASS shared rootfs is mounted read-only, from a read-only drive map[mount:{ro,nosuid,nodev,relatime 0} vda_ro:{1 0}]
+2026/11/30 21:11:44 PASS memory limit is 1 GiB: the microVM's own memory {1007304 0}
+2026/11/30 21:11:44 PASS pids limit is 1024: the session user's RLIMIT_NPROC {Max processes             1024                 1024                 processes 0}
+2026/11/30 21:11:44 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 21:11:44 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 21:11:44 PASS write marker files before reset {/home/desk/marker
+/tmp/marker 0}
+2026/11/30 21:11:44 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+ls: cannot access '/tmp/marker': No such file or directory
+rc=2 0} reset:{{s-97e6284f7206d059 2026-12-01 04:11:39.42752329 +0000 UTC 2 dbx-5b116b5994bd 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.059 true 0.053 0 false 0 0}}]
+2026/11/30 21:11:44 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 21:11:44 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsjCCAVegAwIBAgIUDhRxHB1KuSaQ3c/TfuDByBHCMyAwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNWIxMTZi
+NTk5NGJkMB4XDTI2MTIwMTAzMTEzOVoXDTI3MTIwMTA0MTEzOVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNWIxMTZiNTk5NGJkMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExG/WehpqobUTZsR8DOMPtvI0hHVl8Gh8
+jlQvYwtIvYNY9RnD0Ke7PF4259L9Avd0RLaFvYG4+R/5jxrKIsT/QKNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFCmKw4rH
+lfuJMtHF4/GRyuaqwM9tMAoGCCqGSM49BAMCA0kAMEYCIQDAt50HbD8ILvdf/J5g
+iI4lRy1kmXN4V4k/PuBa54dsmwIhALS7qUVea4VWmlX5NninnvsUyjH58BHxYXW9
+0/q0AVjE
+-----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
+MIIBsTCCAVegAwIBAgIUJR0PPxRccU+UVOGemsDcW4dV1M0wCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNmQ5NDA1
+MWFkYzQ0MB4XDTI2MTIwMTAzMTEzNloXDTI3MTIwMTA0MTEzNlowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNmQ5NDA1MWFkYzQ0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEs8LI70CrtqHq4LXHCftgmQKAkYg6w+vJ
+d+dZtHuXE7qzafjhv5ghVmTJkKB/qL5hoF45A+2e6Y7p1JAcl766R6NFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFP1k2f88
+kT+lYiJpPBWG2tuoaXr1MAoGCCqGSM49BAMCA0gAMEUCIQCjTbWZtMMD2XkNJ+nV
+kcFfeG95kNLexR9bkFTReGF8LQIgNbfgCaewE4GGIcC3T1n0oCJEnVlhV0jPaNmy
+WyYPIBw=
+-----END CERTIFICATE-----]
+2026/11/30 21:11:44 PASS egress log [{{2026-12-01 04:11:39.453881243 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:39.649495412 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 04:11:39.718444838 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:39.718666223 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:39.752275309 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:39.787707052 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 04:11:39.903079322 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 04:11:39.944243456 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 04:11:44.839851614 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+== firecracker: timings, warm pool
+2026/11/30 21:12:02 run 0: create 424.0ms (page 429ms) reset 421.0ms (page 426ms)
+2026/11/30 21:12:10 run 1: create 364.6ms (page 368ms) reset 145.7ms (page 151ms)
+2026/11/30 21:12:18 run 2: create 429.4ms (page 434ms) reset 358.0ms (page 361ms)
+2026/11/30 21:12:24 run 3: create 310.6ms (page 312ms) reset 362.7ms (page 365ms)
+2026/11/30 21:12:31 run 4: create 339.3ms (page 344ms) reset 289.7ms (page 292ms)
+2026/11/30 21:12:36 run 5: create 364.1ms (page 366ms) reset 338.9ms (page 341ms)
+2026/11/30 21:12:42 run 6: create 199.8ms (page 202ms) reset 406.3ms (page 409ms)
+2026/11/30 21:12:48 run 7: create 413.0ms (page 418ms) reset 316.8ms (page 320ms)
+2026/11/30 21:12:53 run 8: create 243.0ms (page 245ms) reset 309.5ms (page 312ms)
+2026/11/30 21:12:58 run 9: create 258.6ms (page 261ms) reset 274.1ms (page 276ms)
+2026/11/30 21:13:04 run 10: create 305.8ms (page 308ms) reset 320.1ms (page 332ms)
+2026/11/30 21:13:09 run 11: create 246.7ms (page 249ms) reset 304.7ms (page 306ms)
+2026/11/30 21:13:15 run 12: create 376.4ms (page 379ms) reset 315.2ms (page 317ms)
+2026/11/30 21:13:20 run 13: create 289.7ms (page 292ms) reset 249.1ms (page 251ms)
+2026/11/30 21:13:26 run 14: create 435.6ms (page 438ms) reset 243.8ms (page 257ms)
+2026/11/30 21:13:32 run 15: create 506.7ms (page 514ms) reset 315.9ms (page 318ms)
+2026/11/30 21:13:37 run 16: create 383.6ms (page 386ms) reset 190.1ms (page 192ms)
+2026/11/30 21:13:43 run 17: create 243.2ms (page 245ms) reset 293.0ms (page 294ms)
+2026/11/30 21:13:48 run 18: create 234.5ms (page 246ms) reset 399.8ms (page 402ms)
+2026/11/30 21:13:53 run 19: create 307.3ms (page 309ms) reset 295.8ms (page 300ms)
+== firecracker: timings, no pool (cold)
+2026/11/30 21:14:16 run 0: create 2722.1ms (page 2725ms) reset 3108.0ms (page 3112ms)
+2026/11/30 21:14:21 run 1: create 2245.0ms (page 2248ms) reset 2416.3ms (page 2419ms)
+2026/11/30 21:14:26 run 2: create 2647.7ms (page 2650ms) reset 2378.4ms (page 2380ms)
+2026/11/30 21:14:32 run 3: create 2618.0ms (page 2623ms) reset 3586.7ms (page 3590ms)
+2026/11/30 21:14:37 run 4: create 2561.5ms (page 2564ms) reset 2666.5ms (page 2670ms)
+2026/11/30 21:14:42 run 5: create 1910.3ms (page 1913ms) reset 2253.0ms (page 2258ms)
+2026/11/30 21:14:47 run 6: create 2551.7ms (page 2554ms) reset 2405.0ms (page 2410ms)
+2026/11/30 21:14:52 run 7: create 2172.3ms (page 2175ms) reset 2690.2ms (page 2692ms)
+2026/11/30 21:14:56 run 8: create 2352.6ms (page 2354ms) reset 2080.8ms (page 2082ms)
+2026/11/30 21:15:01 run 9: create 2285.0ms (page 2286ms) reset 2744.0ms (page 2746ms)
+2026/11/30 21:15:07 run 10: create 1999.4ms (page 2003ms) reset 3371.0ms (page 3374ms)
+2026/11/30 21:15:15 run 11: create 3307.1ms (page 3309ms) reset 4094.6ms (page 4098ms)
+2026/11/30 21:15:20 run 12: create 2806.1ms (page 2808ms) reset 2151.8ms (page 2159ms)
+2026/11/30 21:15:25 run 13: create 2900.3ms (page 2902ms) reset 2538.9ms (page 2540ms)
+2026/11/30 21:15:31 run 14: create 3169.8ms (page 3172ms) reset 2749.9ms (page 2751ms)
+2026/11/30 21:15:37 run 15: create 2472.7ms (page 2474ms) reset 2667.7ms (page 2670ms)
+2026/11/30 21:15:42 run 16: create 2666.8ms (page 2669ms) reset 2829.3ms (page 2833ms)
+2026/11/30 21:15:48 run 17: create 2792.4ms (page 2794ms) reset 2354.8ms (page 2359ms)
+2026/11/30 21:15:53 run 18: create 2368.8ms (page 2370ms) reset 2679.0ms (page 2680ms)
+2026/11/30 21:15:58 run 19: create 2380.4ms (page 2382ms) reset 3083.7ms (page 3095ms)
+sandbox cgroups left after stop: 0
+exit: 0
+Mac load at end: 13.94 22.73 33.48
+
+# Redone passes, not used for the tables.
+
+$ N=20 hack/e2e.sh runc   # 2026-12-01T02:24:06Z, on b93bb1e; Mac load: 22.37 31.42 49.15
+== runc: demo and isolation checks
+2026/11/30 19:24:14 PASS create session {{s-ada8fcc44a6289cb 2026-12-01 02:24:14.123921937 +0000 UTC 1 dbx-6d6f8619f372 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {73.056 true 0.69 72.363 true 0 0}}
+2026/11/30 19:24:14 PASS create opened the page over DevTools, not the keyboard {73.056 true 0.69 72.363 true 0 0}
+2026/11/30 19:24:14 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
+2026/11/30 19:24:14 PASS screenshot map[bytes:34988 ms:18.973]
+2026/11/30 19:24:14 PASS typing right after create, with no click, reached the page map[page_saw:hi]
+2026/11/30 19:24:14 PASS typed text reached the page map[action_ms:[34.928 8.559 0.557 95.234] page_saw:hello from deskbox]
+2026/11/30 19:24:14 PASS cursor_position after click [400 314]
+2026/11/30 19:24:14 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
+2026/11/30 19:24:15 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
+2026/11/30 19:24:15 PASS reset {{s-ada8fcc44a6289cb 2026-12-01 02:24:14.123921937 +0000 UTC 2 dbx-8993ce67781f 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {25.286 true 0.317 24.959 true 0 0}}
+2026/11/30 19:24:15 PASS reset opened the page over DevTools, not the keyboard {25.286 true 0.317 24.959 true 0 0}
+2026/11/30 19:24:15 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
+2026/11/30 19:24:16 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
+2026/11/30 19:24:16 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
+2026/11/30 19:24:16 PASS egress log [{{2026-12-01 02:24:14.180695039 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.274519479 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:14.275857211 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:14.303718623 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.409123786 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.415919199 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.524321483 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.528468122 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.533431681 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.535266828 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.536043589 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.538975509 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.539444758 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.542655812 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.547051982 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.547639811 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.551090768 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.57091954 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.60509204 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.607458471 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.608799708 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.611007442 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.624528209 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.626194736 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.834721274 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:14.859663856 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:14.861412983 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:15.124876986 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:15.1703999 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:15.194031589 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:15.551351374 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 02:24:15.610934803 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:24:15.612470277 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:24:15.621353547 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 02:24:16.090049365 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 02:24:16.100639311 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 02:24:16.112794782 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 02:24:16.136422363 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:24:16.137784367 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:24:16.141642268 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 02:24:16.53131416 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0}]
+2026/11/30 19:24:16 PASS session recorded: recording.gif, trace.jsonl {{4 4.14 281.141 2416.894 false 10 7 0 17 0} }
+2026/11/30 19:24:16 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:4.14 max_gap_ms:281.141]
+2026/11/30 19:24:16 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 19:24:16 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 19:24:16 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+000 56}
+2026/11/30 19:24:16 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 19:24:16 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 19:24:16 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+000 7}
+2026/11/30 19:24:16 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 19:24:16 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 19:24:17 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+                                                             SSL,S/MIME,JAR/XPI
+
+deskbox                                                      C,, 0}
+2026/11/30 19:24:17 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-c78ba6e619a4 nss:{-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIUbN7NSOWpa5aCwXmbc4EviSBDCfIwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYzc4YmE2
+ZTYxOWE0MB4XDTI2MTIwMTAxMjQxNVoXDTI3MTIwMTAyMjQxNVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYzc4YmE2ZTYxOWE0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhWVJMqEf1RDpFfkvVjyiCqRzysAsDHBm
+NvrE7oB0TfX0Zrmw0RQ9iXWxq2FDp3dsAAQTszMCA2/2SUbqKwwQMaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFF4fR0oA
+b1wdChJCgVJAyoFJuMBSMAoGCCqGSM49BAMCA0cAMEQCICrY5kPdpX1w9IMG+WS8
+aPadIJrSiO5YuncDso+cR/rdAiAzjpbBAi0ZgipMb9bWEhyoBpQcqs7Rdsf0P5BE
+wbz95A==
+-----END CERTIFICATE----- 0}]
+2026/11/30 19:24:17 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 19:24:17 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+certutil: no keys found
+found=1 0}
+2026/11/30 19:24:17 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 02:24:17.361238949 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 02:24:17.441288698 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+000 60}]
+2026/11/30 19:24:17 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1 0}
+2026/11/30 19:24:17 PASS user namespace maps the sandbox to an unprivileged host range (or gVisor's own map) map[gvisor:false uid_map:0    1179648      65536]
+2026/11/30 19:24:17 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 19:24:17 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 19:24:17 PASS shared rootfs is mounted read-only {ro,relatime,discard,errors=remount-ro 0}
+2026/11/30 19:24:17 PASS memory limit is 1 GiB {1073741824 0}
+2026/11/30 19:24:17 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 19:24:17 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 19:24:17 PASS write marker files before reset {/home/desk/marker
+/tmp/marker 0}
+2026/11/30 19:24:17 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+ls: cannot access '/tmp/marker': No such file or directory
+rc=2 0} reset:{{s-e52bf8eee5f78305 2026-12-01 02:24:16.682693037 +0000 UTC 2 dbx-9e8a023a8d7e 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.07 true 0.064 0 false 0 0}}]
+2026/11/30 19:24:17 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 19:24:17 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIURjJMctgBfm45JeAKzKfncP5xRTwwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOWU4YTAy
+M2E4ZDdlMB4XDTI2MTIwMTAxMjQxN1oXDTI3MTIwMTAyMjQxN1owNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtOWU4YTAyM2E4ZDdlMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEUlma8TEZjWd1tB8pl9aWaTqnMXF2p/BH
+3h+ExqAIPcBJexTWp/CAUZ5YjkgyXbxf+GC++wuNRAJSMexChFx8hKNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFJ5H9Zvr
+5io6QOIMroIaqz9ugSYPMAoGCCqGSM49BAMCA0cAMEQCICcNwqUC4q07zVQQJrjC
+hEqZsodFMAWWUhulXQSNZb/4AiBSRZRehxzEehc0dMQtMWCe+wqw0L3zdIidbBLe
+8fpjlg==
+-----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIUbN7NSOWpa5aCwXmbc4EviSBDCfIwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYzc4YmE2
+ZTYxOWE0MB4XDTI2MTIwMTAxMjQxNVoXDTI3MTIwMTAyMjQxNVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYzc4YmE2ZTYxOWE0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhWVJMqEf1RDpFfkvVjyiCqRzysAsDHBm
+NvrE7oB0TfX0Zrmw0RQ9iXWxq2FDp3dsAAQTszMCA2/2SUbqKwwQMaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFF4fR0oA
+b1wdChJCgVJAyoFJuMBSMAoGCCqGSM49BAMCA0cAMEQCICrY5kPdpX1w9IMG+WS8
+aPadIJrSiO5YuncDso+cR/rdAiAzjpbBAi0ZgipMb9bWEhyoBpQcqs7Rdsf0P5BE
+wbz95A==
+-----END CERTIFICATE-----]
+2026/11/30 19:24:17 PASS egress log [{{2026-12-01 02:24:16.732598234 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:24:16.768166229 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:16.808258264 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:16.852772075 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 02:24:17.203599855 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 02:24:17.237857217 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 02:24:17.907819339 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+== runc: timings, warm pool
+2026/11/30 19:24:21 run 0: create 32.4ms (page 38ms) reset 39.1ms (page 45ms)
+2026/11/30 19:24:22 run 1: create 22.3ms (page 25ms) reset 18.1ms (page 24ms)
+2026/11/30 19:24:23 run 2: create 27.5ms (page 30ms) reset 20.7ms (page 22ms)
+2026/11/30 19:24:23 run 3: create 28.1ms (page 33ms) reset 24.9ms (page 26ms)
+2026/11/30 19:24:24 run 4: create 38.6ms (page 43ms) reset 92.7ms (page 104ms)
+2026/11/30 19:24:25 run 5: create 45.7ms (page 48ms) reset 45.9ms (page 49ms)
+2026/11/30 19:24:26 run 6: create 74.7ms (page 81ms) reset 144.4ms (page 146ms)
+2026/11/30 19:24:27 run 7: create 33.0ms (page 36ms) reset 36.6ms (page 44ms)
+2026/11/30 19:24:28 run 8: create 38.6ms (page 41ms) reset 41.8ms (page 45ms)
+2026/11/30 19:24:28 run 9: create 24.2ms (page 26ms) reset 57.5ms (page 59ms)
+2026/11/30 19:24:29 run 10: create 36.6ms (page 43ms) reset 115.0ms (page 126ms)
+2026/11/30 19:24:30 run 11: create 40.6ms (page 45ms) reset 41.4ms (page 45ms)
+2026/11/30 19:24:31 run 12: create 42.1ms (page 50ms) reset 52.5ms (page 56ms)
+2026/11/30 19:24:32 run 13: create 22.8ms (page 25ms) reset 39.5ms (page 41ms)
+2026/11/30 19:24:33 run 14: create 21.2ms (page 23ms) reset 23.2ms (page 25ms)
+2026/11/30 19:24:33 run 15: create 40.6ms (page 43ms) reset 35.4ms (page 37ms)
+2026/11/30 19:24:34 run 16: create 56.1ms (page 59ms) reset 118.4ms (page 145ms)
+2026/11/30 19:24:35 run 17: create 49.4ms (page 51ms) reset 28.4ms (page 30ms)
+2026/11/30 19:24:36 run 18: create 18.0ms (page 20ms) reset 20.3ms (page 22ms)
+2026/11/30 19:24:37 run 19: create 40.2ms (page 45ms) reset 70.1ms (page 97ms)
+== runc: timings, no pool (cold)
+2026/11/30 19:24:55 run 0: create 932.0ms (page 928ms) reset 480.6ms (page 484ms)
+2026/11/30 19:24:56 run 1: create 461.2ms (page 463ms) reset 393.3ms (page 402ms)
+2026/11/30 19:24:58 run 2: create 876.5ms (page 874ms) reset 479.7ms (page 482ms)
+2026/11/30 19:25:00 run 3: create 731.9ms (page 745ms) reset 830.4ms (page 867ms)
+2026/11/30 19:25:01 run 4: create 763.1ms (page 768ms) reset 514.1ms (page 534ms)
+2026/11/30 19:25:03 run 5: create 817.9ms (page 832ms) reset 504.8ms (page 660ms)
+2026/11/30 19:25:06 run 6: create 1691.6ms (page 1705ms) reset 920.1ms (page 948ms)
+2026/11/30 19:25:08 run 7: create 855.3ms (page 899ms) reset 773.6ms (page 775ms)
+2026/11/30 19:25:09 run 8: create 852.5ms (page 861ms) reset 642.0ms (page 657ms)
+2026/11/30 19:25:10 run 9: create 344.5ms (page 347ms) reset 353.3ms (page 362ms)
+2026/11/30 19:25:12 run 10: create 524.8ms (page 528ms) reset 771.4ms (page 805ms)
+2026/11/30 19:25:15 run 11: create 855.4ms (page 938ms) reset 1504.8ms (page 1549ms)
+2026/11/30 19:25:18 run 12: create 1138.8ms (page 1170ms) reset 1251.6ms (page 1280ms)
+2026/11/30 19:25:19 run 13: create 639.0ms (page 657ms) reset 426.4ms (page 436ms)
+2026/11/30 19:25:21 run 14: create 453.3ms (page 461ms) reset 685.1ms (page 688ms)
+2026/11/30 19:25:22 run 15: create 467.2ms (page 470ms) reset 967.2ms (page 972ms)
+2026/11/30 19:25:23 run 16: create 567.7ms (page 581ms) reset 584.4ms (page 587ms)
+2026/11/30 19:25:25 run 17: create 483.7ms (page 487ms) reset 394.9ms (page 438ms)
+2026/11/30 19:25:26 run 18: create 474.7ms (page 478ms) reset 663.8ms (page 668ms)
+2026/11/30 19:25:27 run 19: create 656.8ms (page 659ms) reset 663.8ms (page 667ms)
+sandbox cgroups left after stop: 0
+exit: 0
+Mac load at end: 39.78 34.13 48.45
+
+$ N=20 hack/e2e.sh crun   # 2026-12-01T02:28:02Z, on b93bb1e; Mac load: 24.57 30.25 44.59
+== crun: demo and isolation checks
+2026/11/30 19:28:07 PASS create session {{s-ef6e48535f533f3f 2026-12-01 02:28:07.655997204 +0000 UTC 1 dbx-6908e7ebee88 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {79.322 true 0.312 79.006 true 0 0}}
+2026/11/30 19:28:07 PASS create opened the page over DevTools, not the keyboard {79.322 true 0.312 79.006 true 0 0}
+2026/11/30 19:28:07 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
+2026/11/30 19:28:08 PASS screenshot map[bytes:34955 ms:76.358]
+2026/11/30 19:28:08 PASS typing right after create, with no click, reached the page map[page_saw:hi]
+2026/11/30 19:28:08 PASS typed text reached the page map[action_ms:[27.283 8.454 0.484 127.714] page_saw:hello from deskbox]
+2026/11/30 19:28:08 PASS cursor_position after click [400 314]
+2026/11/30 19:28:08 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
+2026/11/30 19:28:08 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
+2026/11/30 19:28:09 PASS reset {{s-ef6e48535f533f3f 2026-12-01 02:28:07.655997204 +0000 UTC 2 dbx-451707a3ee86 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {30.7 true 0.593 30.03 true 0 0}}
+2026/11/30 19:28:09 PASS reset opened the page over DevTools, not the keyboard {30.7 true 0.593 30.03 true 0 0}
+2026/11/30 19:28:09 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
+2026/11/30 19:28:09 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
+2026/11/30 19:28:10 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
+2026/11/30 19:28:10 PASS egress log [{{2026-12-01 02:28:07.676798033 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:07.725447386 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:07.729557716 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:07.829034539 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:07.836035487 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:07.85902354 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.204404506 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.228502135 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.316559545 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.320512448 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.342071147 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.361052552 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.361313308 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.366697417 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.369902725 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.376742862 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.386429813 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.387492966 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.387346843 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.434391106 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.435157737 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.435157737 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.435240882 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.441087049 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.446493715 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.449811016 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.596190931 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:08.631967434 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:08.632831592 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:08.72626309 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:08.915249247 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:08.935724793 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:09.337377445 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:09.397817042 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 02:28:09.507517162 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:28:09.511513097 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:28:09.526398251 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 02:28:09.949822018 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 02:28:09.959525038 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 02:28:09.972899486 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 02:28:09.998788829 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:28:09.999994971 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 02:28:10.007854835 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0}]
+2026/11/30 19:28:10 PASS session recorded: recording.gif, trace.jsonl {{4 3.64 516.245 2747.535 false 10 10 1 17 0} }
+2026/11/30 19:28:10 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:3.64 max_gap_ms:516.245]
+2026/11/30 19:28:10 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 19:28:10 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 19:28:10 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+000 56}
+2026/11/30 19:28:10 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 19:28:10 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 19:28:10 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+000 7}
+2026/11/30 19:28:10 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 19:28:10 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 19:28:10 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+                                                             SSL,S/MIME,JAR/XPI
+
+deskbox                                                      C,, 0}
+2026/11/30 19:28:10 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-391bd377db64 nss:{-----BEGIN CERTIFICATE-----
+MIIBsjCCAVegAwIBAgIUYhY4RsDnnqZQMtiyl1q0Uj2l96UwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzkxYmQz
+NzdkYjY0MB4XDTI2MTIwMTAxMjgwOVoXDTI3MTIwMTAyMjgwOVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzkxYmQzNzdkYjY0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEco2dK+ehsLvZ5resuhRrQ7b3kqyfAkzv
+9Kw6Te+e81LIhui2PTc+Lt8F9/adrVoKQqkxfy4D/EL6Kk1hOa/X06NFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFODocN80
+eJlyslC4a0y5de3qEhFOMAoGCCqGSM49BAMCA0kAMEYCIQDGeOKqVb/YuAgsuwmf
+3zKOr6M7X+rB6LNz16ciFeU/sAIhAL7ZiEWr8Lk+gfETwvNzj5MKUxEX/jkYHRXp
+1Ms32Ev8
+-----END CERTIFICATE----- 0}]
+2026/11/30 19:28:10 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 19:28:10 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+certutil: no keys found
+found=1 0}
+2026/11/30 19:28:10 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 02:28:10.904696571 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 02:28:10.910971071 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:10.921831231 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 02:28:10.926554148 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+000 60}]
+2026/11/30 19:28:10 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1 0}
+2026/11/30 19:28:10 PASS user namespace maps the sandbox to an unprivileged host range (or gVisor's own map) map[gvisor:false uid_map:0    1179648      65536]
+2026/11/30 19:28:10 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 19:28:10 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 19:28:10 PASS shared rootfs is mounted read-only {ro,relatime,discard,errors=remount-ro 0}
+2026/11/30 19:28:10 PASS memory limit is 1 GiB {1073741824 0}
+2026/11/30 19:28:10 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 19:28:10 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 19:28:10 PASS write marker files before reset {/home/desk/marker
+/tmp/marker 0}
+2026/11/30 19:28:10 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+ls: cannot access '/tmp/marker': No such file or directory
+rc=2 0} reset:{{s-85605f8a4b962d05 2026-12-01 02:28:10.541579417 +0000 UTC 2 dbx-42646f456e86 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {0.064 true 0.057 0 false 0 0}}]
+2026/11/30 19:28:10 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 19:28:10 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIUbTEZFyZSohOYMerakoDRZoaPizkwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNDI2NDZm
+NDU2ZTg2MB4XDTI2MTIwMTAxMjgxMFoXDTI3MTIwMTAyMjgxMFowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtNDI2NDZmNDU2ZTg2MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9pFCHID8FLwALE1cwMEWHP9+YEF2g0W5
+heJKoeKnQqtZ+Za7jHeTH8pNinVJdKIBcekP/9oorQVklSYN+YUjS6NFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFJR7AQEK
+2bjuymofpfdd5Jl7C9UcMAoGCCqGSM49BAMCA0cAMEQCIEfiMpQJH1ovbMtxTYfj
+53gXD6pywmGHBTWg+XxI4Ul9AiAuuQpEBgOvFOp257AfYbBe0drSeT3p9OOlxPcy
+Fp4GLg==
+-----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
+MIIBsjCCAVegAwIBAgIUYhY4RsDnnqZQMtiyl1q0Uj2l96UwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzkxYmQz
+NzdkYjY0MB4XDTI2MTIwMTAxMjgwOVoXDTI3MTIwMTAyMjgwOVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtMzkxYmQzNzdkYjY0MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEco2dK+ehsLvZ5resuhRrQ7b3kqyfAkzv
+9Kw6Te+e81LIhui2PTc+Lt8F9/adrVoKQqkxfy4D/EL6Kk1hOa/X06NFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFODocN80
+eJlyslC4a0y5de3qEhFOMAoGCCqGSM49BAMCA0kAMEYCIQDGeOKqVb/YuAgsuwmf
+3zKOr6M7X+rB6LNz16ciFeU/sAIhAL7ZiEWr8Lk+gfETwvNzj5MKUxEX/jkYHRXp
+1Ms32Ev8
+-----END CERTIFICATE-----]
+2026/11/30 19:28:10 PASS egress log [{{2026-12-01 02:28:10.564898594 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 02:28:10.579572997 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:10.590131885 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:10.605520507 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 02:28:10.676227302 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 02:28:10.68004992 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 02:28:11.020718005 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+== crun: timings, warm pool
+2026/11/30 19:28:13 run 0: create 12.5ms (page 14ms) reset 14.7ms (page 18ms)
+2026/11/30 19:28:14 run 1: create 68.5ms (page 72ms) reset 30.0ms (page 34ms)
+2026/11/30 19:28:15 run 2: create 22.9ms (page 25ms) reset 24.9ms (page 42ms)
+2026/11/30 19:28:16 run 3: create 46.2ms (page 49ms) reset 77.8ms (page 100ms)
+2026/11/30 19:28:17 run 4: create 54.5ms (page 57ms) reset 28.4ms (page 33ms)
+2026/11/30 19:28:17 run 5: create 28.4ms (page 30ms) reset 10.6ms (page 13ms)
+2026/11/30 19:28:19 run 6: create 27.2ms (page 29ms) reset 230.6ms (page 266ms)
+2026/11/30 19:28:20 run 7: create 87.4ms (page 107ms) reset 81.7ms (page 88ms)
+2026/11/30 19:28:21 run 8: create 89.3ms (page 102ms) reset 39.1ms (page 45ms)
+2026/11/30 19:28:22 run 9: create 24.6ms (page 32ms) reset 51.1ms (page 58ms)
+2026/11/30 19:28:24 run 10: create 67.1ms (page 70ms) reset 139.8ms (page 166ms)
+2026/11/30 19:28:25 run 11: create 56.9ms (page 60ms) reset 36.0ms (page 41ms)
+2026/11/30 19:28:27 run 12: create 167.0ms (page 180ms) reset 83.9ms (page 107ms)
+2026/11/30 19:28:29 run 13: create 24.6ms (page 28ms) reset 209.5ms (page 217ms)
+2026/11/30 19:28:31 run 14: create 22.0ms (page 28ms) reset 74.5ms (page 77ms)
+2026/11/30 19:28:33 run 15: create 20.2ms (page 26ms) reset 288.2ms (page 520ms)
+2026/11/30 19:28:34 run 16: create 35.1ms (page 37ms) reset 172.4ms (page 195ms)
+2026/11/30 19:28:35 run 17: create 32.7ms (page 45ms) reset 144.8ms (page 201ms)
+2026/11/30 19:28:37 run 18: create 249.6ms (page 266ms) reset 49.3ms (page 75ms)
+2026/11/30 19:28:38 run 19: create 38.7ms (page 41ms) reset 73.4ms (page 91ms)
+== crun: timings, no pool (cold)
+2026/11/30 19:28:56 run 0: create 415.6ms (page 418ms) reset 534.4ms (page 537ms)
+2026/11/30 19:28:57 run 1: create 275.8ms (page 277ms) reset 316.7ms (page 320ms)
+2026/11/30 19:28:57 run 2: create 250.1ms (page 252ms) reset 307.0ms (page 312ms)
+2026/11/30 19:28:59 run 3: create 562.2ms (page 618ms) reset 698.7ms (page 761ms)
+2026/11/30 19:29:01 run 4: create 432.8ms (page 437ms) reset 836.3ms (page 848ms)
+2026/11/30 19:29:05 run 5: create 1656.2ms (page 1694ms) reset 1258.9ms (page 1404ms)
+2026/11/30 19:29:07 run 6: create 495.4ms (page 536ms) reset 1364.1ms (page 1373ms)
+2026/11/30 19:29:08 run 7: create 580.7ms (page 595ms) reset 344.1ms (page 347ms)
+2026/11/30 19:29:08 run 8: create 276.4ms (page 279ms) reset 353.9ms (page 358ms)
+2026/11/30 19:29:09 run 9: create 271.7ms (page 275ms) reset 304.6ms (page 307ms)
+2026/11/30 19:29:11 run 10: create 1000.8ms (page 1014ms) reset 314.4ms (page 349ms)
+2026/11/30 19:29:12 run 11: create 733.6ms (page 738ms) reset 318.7ms (page 321ms)
+2026/11/30 19:29:13 run 12: create 285.9ms (page 289ms) reset 750.1ms (page 759ms)
+2026/11/30 19:29:15 run 13: create 885.4ms (page 890ms) reset 953.0ms (page 956ms)
+2026/11/30 19:29:18 run 14: create 1282.1ms (page 1289ms) reset 1558.6ms (page 1688ms)
+2026/11/30 19:29:20 run 15: create 990.4ms (page 1016ms) reset 703.8ms (page 711ms)
+2026/11/30 19:29:21 run 16: create 563.7ms (page 569ms) reset 562.9ms (page 572ms)
+2026/11/30 19:29:22 run 17: create 377.5ms (page 458ms) reset 404.5ms (page 408ms)
+2026/11/30 19:29:23 run 18: create 294.0ms (page 296ms) reset 327.0ms (page 329ms)
+2026/11/30 19:29:24 run 19: create 445.7ms (page 451ms) reset 376.3ms (page 383ms)
+sandbox cgroups left after stop: 0
+exit: 0
+Mac load at end: 36.94 32.22 43.94
+
+$ N=20 hack/e2e.sh firecracker   # 2026-12-01T03:34:54Z, on b93bb1e; Mac load: 29.01 28.13 43.22
+== firecracker: demo and isolation checks
+2026/11/30 20:35:04 PASS create session {{s-fe6c871c44ebf40d 2026-12-01 03:35:03.797155297 +0000 UTC 1 dbx-86d93919f90d 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {441.722 true 0.117 441.604 true 0 0}}
+2026/11/30 20:35:04 PASS create opened the page over DevTools, not the keyboard {441.722 true 0.117 441.604 true 0 0}
+2026/11/30 20:35:04 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
+2026/11/30 20:35:05 PASS screenshot map[bytes:33730 ms:73.508]
+2026/11/30 20:35:05 PASS typing right after create, with no click, reached the page map[page_saw:hi]
+2026/11/30 20:35:06 PASS typed text reached the page map[action_ms:[4.442 4.589 1.334 84.341] page_saw:hello from deskbox]
+2026/11/30 20:35:06 PASS cursor_position after click [400 314]
+2026/11/30 20:35:06 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
+2026/11/30 20:35:06 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
+2026/11/30 20:35:11 PASS reset {{s-fe6c871c44ebf40d 2026-12-01 03:35:03.797155297 +0000 UTC 2 dbx-1e99055a18e8 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {1482.579 true 355.199 1120.317 true 0 0}}
+2026/11/30 20:35:11 PASS reset opened the page over DevTools, not the keyboard {1482.579 true 355.199 1120.317 true 0 0}
+2026/11/30 20:35:11 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
+2026/11/30 20:35:12 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
+2026/11/30 20:35:13 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
+2026/11/30 20:35:13 PASS egress log [{{2026-12-01 03:35:03.844776508 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:04.041990092 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:04.233591194 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:05.526584094 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:05.595918974 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:05.666422855 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:05.922134383 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:05.931769543 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.006439186 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.006938889 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.039108899 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.039675982 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.061745047 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.062640862 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.068121262 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.080045338 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.079860492 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.0797414 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.079468046 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.080174598 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.079088227 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.084779767 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.087325452 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.087819405 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.087753567 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.08789291 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.264305842 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:35:06.372916086 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:06.376261955 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:06.44352327 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:06.672762717 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:06.742738397 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:07.761587477 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:09.498888873 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:35:10.758404884 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:35:11.43276041 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:35:11.754761654 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 2 0} {{2026-12-01 03:35:12.021133791 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:35:12.025205047 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:35:12.096555557 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:35:12.278193468 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 03:35:12.305636892 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 03:35:12.606842672 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 03:35:13.499649818 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:35:13.573242704 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:35:13.578037638 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:35:13.687345639 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0}]
+2026/11/30 20:35:13 PASS session recorded: recording.gif, trace.jsonl {{4 2.88 1364.299 9710.428 false 28 10 0 21 0} }
+2026/11/30 20:35:13 FAIL recording held its rate: no gap over 1000 ms map[achieved_fps:2.88 max_gap_ms:1364.299]
+2026/11/30 20:35:13 checks failed; see results/firecracker/demo/demo.json
+exit: 1
+Mac load at end: 31.70 28.74 43.09
+
+$ N=20 hack/e2e.sh firecracker   # 2026-12-01T03:57:59Z, on b93bb1e; Mac load: 26.69 29.91 39.96
+== firecracker: demo and isolation checks
+2026/11/30 20:58:03 PASS create session {{s-9ffd507d6d12e305 2026-12-01 03:58:03.213300179 +0000 UTC 1 dbx-b5edc40ab9f8 1280 800 [app.deskbox.test] [app.deskbox.test] 0} {120.205 true 0.1 120.104 true 0 0}}
+2026/11/30 20:58:03 PASS create opened the page over DevTools, not the keyboard {120.205 true 0.1 120.104 true 0 0}
+2026/11/30 20:58:03 PASS browser loaded the page through the proxy with the session credential {1 1  0 0 1 0 0}
+2026/11/30 20:58:03 PASS screenshot map[bytes:34193 ms:102.011]
+2026/11/30 20:58:03 PASS typing right after create, with no click, reached the page map[page_saw:hi]
+2026/11/30 20:58:03 PASS typed text reached the page map[action_ms:[2.4 0.764 0.499 60.671] page_saw:hello from deskbox]
+2026/11/30 20:58:03 PASS cursor_position after click [400 314]
+2026/11/30 20:58:03 PASS browser kept a cookie before reset {22 22 hello from deskbox 0 1 1 0 0}
+2026/11/30 20:58:04 PASS egress to a host off the allowlist was refused http://other.deskbox.test/
+2026/11/30 20:58:05 PASS reset {{s-9ffd507d6d12e305 2026-12-01 03:58:03.213300179 +0000 UTC 2 dbx-8c8a5da14580 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {162.808 true 2.839 159.96 true 0 0}}
+2026/11/30 20:58:05 PASS reset opened the page over DevTools, not the keyboard {162.808 true 2.839 159.96 true 0 0}
+2026/11/30 20:58:05 PASS after reset the page sees a first visit (cookie jar is empty) map[after:{24 24 hello from deskbox 0 1 2 0 0} before:{22 22 hello from deskbox 0 1 1 0 0}]
+2026/11/30 20:58:06 PASS HTTPS page loaded through the proxy's TLS interception with the session credential {26 26 hello from deskbox 0 1 2 1 1}
+2026/11/30 20:58:07 PASS egress log: the HTTPS tunnel was intercepted and the credential added inside it map[credential_inside:true intercepted_connect:true]
+2026/11/30 20:58:07 PASS egress log [{{2026-12-01 03:58:03.294963885 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.30191089 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:03.48937735 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:03.580528953 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:03.582870223 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:03.692155794 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.812694134 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.817515867 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.869920485 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.876204242 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.876147148 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.877074071 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.878950671 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.880704123 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.880672284 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.88429146 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.885278311 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.889053891 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.888978627 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.888978668 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.894239526 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.927457728 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.946553626 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.950661685 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.952675269 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:03.952607882 +0000 UTC POST app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:04.113457786 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:04.28526055 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:04.288272155 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:04.545072737 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:04.579117772 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:04.703907408 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:05.508315858 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:05.807752438 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:58:05.930866262 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:58:06.057029217 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 2 0} {{2026-12-01 03:58:06.404970551 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:58:06.428960681 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:58:06.483817065 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0} {{2026-12-01 03:58:06.553193383 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 03:58:06.609103715 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 2 0} {{2026-12-01 03:58:06.644711818 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 03:58:06.764117114 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:58:06.779084216 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0} {{2026-12-01 03:58:06.793854531 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 2 0} {{2026-12-01 03:58:07.145310325 +0000 UTC CONNECT content-autofill.googleapis.com 443 false not_allowlisted  false} 2 0}]
+2026/11/30 20:58:07 PASS session recorded: recording.gif, trace.jsonl {{4 4.16 470.393 3841.896 false 16 11 0 17 0} }
+2026/11/30 20:58:07 PASS recording held its rate: no gap over 1000 ms map[achieved_fps:4.16 max_gap_ms:470.393]
+2026/11/30 20:58:08 PASS allowlisted host through the proxy: 200 {200 0}
+2026/11/30 20:58:08 PASS host off the allowlist through the proxy: 403 {403 0}
+2026/11/30 20:58:08 PASS HTTPS (CONNECT) to a host off the allowlist: refused {curl: (56) CONNECT tunnel failed, response 403
+000 56}
+2026/11/30 20:58:08 PASS allowlisted host on a port not allowed: 403 {403 0}
+2026/11/30 20:58:08 PASS sandbox network namespace has loopback only {lo 0}
+2026/11/30 20:58:08 PASS direct connection to the VM, bypassing the proxy: fails {curl: (7) Failed to connect to 192.168.5.15 port 22 after 0 ms: Could not connect to server
+000 7}
+2026/11/30 20:58:08 PASS no DNS from the sandbox {rc=2 0}
+2026/11/30 20:58:08 PASS session credential is nowhere in the sandbox's writable state {found=1 0}
+2026/11/30 20:58:08 PASS the sandbox's NSS store trusts its deskbox CA to issue TLS server certificates {Certificate Nickname                                         Trust Attributes
+                                                             SSL,S/MIME,JAR/XPI
+
+deskbox                                                      C,, 0}
+2026/11/30 20:58:08 PASS the guest was given its CA's certificate, no key, and it is the one in the NSS store map[ca_argument:CA certificate deskbox dbx-b6f98c3af027 nss:{-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIUY6cr8W/saotvA72r74vM/loGYnYwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjZmOThj
+M2FmMDI3MB4XDTI2MTIwMTAyNTgwNVoXDTI3MTIwMTAzNTgwNVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjZmOThjM2FmMDI3MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/0wwyvaQYgwbSWgcE8bglC6dfJjHFzdm
+do9wWzecJedFGDuXeP4ZwQPZyLdSFE7EFv0aogUP6IX9M7HzhiRlvaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFLv0FUQL
+t2uWFbZtRPGtrU98cMScMAoGCCqGSM49BAMCA0cAMEQCIGeissJJhsgrsbm+SGGv
+wUl8sdgSaiBLRHMPwBG7vYDOAiAbdDgj1cdewh0tloRftUd6dNUaNay4li6uZurX
+kM8Lhg==
+-----END CERTIFICATE----- 0}]
+2026/11/30 20:58:08 PASS HTTPS to the credential host: the proxy's certificate chains to the sandbox's CA and the request carries a live credential map[curl:{200 0} standin:{2 2  0 0 2 1 1}]
+2026/11/30 20:58:08 PASS no private key in the sandbox: none in its NSS store, no PEM key in its writable state, arguments or environment {certutil: Checking token "NSS Certificate DB" in slot "NSS User Private Key and Certificate Services"
+certutil: no keys found
+found=1 0}
+2026/11/30 20:58:11 PASS HTTPS to an allowlisted host without a credential is an opaque tunnel: its certificate is not from the sandbox's CA map[egress:[{{2026-12-01 03:58:11.708345263 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0} {{2026-12-01 03:58:11.791575739 +0000 UTC CONNECT other.deskbox.test 443 true ok  false} 1 0}] insecure:{200 0} with_sandbox_ca:{curl: (60) SSL certificate problem: unable to get local issuer certificate
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+000 60}]
+2026/11/30 20:58:11 PASS the guest (PID 1) runs as uid 1000 with no capabilities and no_new_privs {1000
+CapInh:	0000000000000000
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+CapAmb:	0000000000000000
+NoNewPrivs:	1 0}
+2026/11/30 20:58:11 PASS a microVM: a kernel of its own, booted with deskbox-guest as init, the sandbox in its first user namespace map[boot:{console=ttyS0 reboot=k panic=1 quiet pci=off earlycon=uart,mmio,0x40002000 -- --microvm --width=1280 --height=800 --ca=MIIBsDCCAVegAwIBAgIUY6cr8W/saotvA72r74vM/loGYnYwCgYIKoZIzj0EAwIwNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjZmOThjM2FmMDI3MB4XDTI2MTIwMTAyNTgwNVoXDTI3MTIwMTAzNTgwNVowNTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjZmOThjM2FmMDI3MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/0wwyvaQYgwbSWgcE8bglC6dfJjHFzdmdo9wWzecJedFGDuXeP4ZwQPZyLdSFE7EFv0aogUP6IX9M7HzhiRlvaNFMEMwDgYDVR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFLv0FUQLt2uWFbZtRPGtrU98cMScMAoGCCqGSM49BAMCA0cAMEQCIGeissJJhsgrsbm+SGGvwUl8sdgSaiBLRHMPwBG7vYDOAiAbdDgj1cdewh0tloRftUd6dNUaNay4li6uZurXkM8Lhg== --pids=1024 --allow-exec
+6.18.62 0} uid_map:0          0 4294967295]
+2026/11/30 20:58:11 PASS seccomp: no new user namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 20:58:11 PASS seccomp: no new network namespace {unshare: unshare failed: Operation not permitted
+rc=1 0}
+2026/11/30 20:58:11 PASS shared rootfs is mounted read-only, from a read-only drive map[mount:{ro,nosuid,nodev,relatime 0} vda_ro:{1 0}]
+2026/11/30 20:58:11 PASS memory limit is 1 GiB: the microVM's own memory {1007304 0}
+2026/11/30 20:58:11 PASS pids limit is 1024: the session user's RLIMIT_NPROC {Max processes             1024                 1024                 processes 0}
+2026/11/30 20:58:11 PASS ptrace: Yama scope 1, so a process may trace only its own descendants {1 0}
+2026/11/30 20:58:11 PASS escape probes: every probe refused as expected {23 23 [] [] [] 0 }
+2026/11/30 20:58:11 PASS write marker files before reset {/home/desk/marker
+/tmp/marker 0}
+2026/11/30 20:58:11 PASS after reset the marker files are gone map[ls:{ls: cannot access '/home/desk/marker': No such file or directory
+ls: cannot access '/tmp/marker': No such file or directory
+rc=2 0} reset:{{s-626954381f362bd1 2026-12-01 03:58:08.113593428 +0000 UTC 2 dbx-b2b00a9b1582 1280 800 [app.deskbox.test] [app.deskbox.test] 1} {1.086 true 1.081 0 false 0 0}}]
+2026/11/30 20:58:11 PASS after reset the new sandbox's requests carry a live credential {3 3  0 0 3 1 1}
+2026/11/30 20:58:11 PASS after reset the sandbox has a new CA map[after:-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIUedZUz6/RcXZ5lrxnwdoQYEtsFhIwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjJiMDBh
+OWIxNTgyMB4XDTI2MTIwMTAyNTgwOFoXDTI3MTIwMTAzNTgwOFowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjJiMDBhOWIxNTgyMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOmO3RG5ObvSDjT8p/6sA0b55jYngeV2P
+gSykHr67quwXYJ0WoPBb5SDKCiritYo/YItEpNO9khgeAtunADhIjaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFMHlPd08
+HJ5wQYI5vT2PmA2QMFAdMAoGCCqGSM49BAMCA0cAMEQCID3Ev4kYljJ4WBxYSlXL
+Y+rqZzezI24VH/it4do3qMozAiAD1aSWFkgYsPgKZJSlZ0NQFappzSk80fWTVG5G
+ZLasZw==
+-----END CERTIFICATE----- before:-----BEGIN CERTIFICATE-----
+MIIBsDCCAVegAwIBAgIUY6cr8W/saotvA72r74vM/loGYnYwCgYIKoZIzj0EAwIw
+NTEQMA4GA1UEChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjZmOThj
+M2FmMDI3MB4XDTI2MTIwMTAyNTgwNVoXDTI3MTIwMTAzNTgwNVowNTEQMA4GA1UE
+ChMHZGVza2JveDEhMB8GA1UEAxMYZGVza2JveCBkYngtYjZmOThjM2FmMDI3MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/0wwyvaQYgwbSWgcE8bglC6dfJjHFzdm
+do9wWzecJedFGDuXeP4ZwQPZyLdSFE7EFv0aogUP6IX9M7HzhiRlvaNFMEMwDgYD
+VR0PAQH/BAQDAgEGMBIGA1UdEwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFLv0FUQL
+t2uWFbZtRPGtrU98cMScMAoGCCqGSM49BAMCA0cAMEQCIGeissJJhsgrsbm+SGGv
+wUl8sdgSaiBLRHMPwBG7vYDOAiAbdDgj1cdewh0tloRftUd6dNUaNay4li6uZurX
+kM8Lhg==
+-----END CERTIFICATE-----]
+2026/11/30 20:58:11 PASS egress log [{{2026-12-01 03:58:08.198587237 +0000 UTC CONNECT update.googleapis.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:08.448151643 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 1 0} {{2026-12-01 03:58:08.467285374 +0000 UTC POST update.googleapis.com 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:08.514843795 +0000 UTC GET other.deskbox.test 80 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:08.550899256 +0000 UTC CONNECT example.com 443 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:08.566176552 +0000 UTC GET app.deskbox.test 8080 false not_allowlisted  false} 1 0} {{2026-12-01 03:58:08.649957008 +0000 UTC CONNECT app.deskbox.test 443 true ok  true} 1 0} {{2026-12-01 03:58:08.676428705 +0000 UTC GET app.deskbox.test 443 true ok Authorization true} 1 0} {{2026-12-01 03:58:11.991445101 +0000 UTC GET app.deskbox.test 80 true ok Authorization false} 2 0}]
+== firecracker: timings, warm pool
+2026/11/30 20:58:20 run 0: create 255.3ms (page 257ms) reset 195.4ms (page 197ms)
+2026/11/30 20:58:24 run 1: create 270.8ms (page 272ms) reset 256.2ms (page 262ms)
+2026/11/30 20:58:28 run 2: create 434.5ms (page 436ms) reset 192.1ms (page 193ms)
+2026/11/30 20:58:33 run 3: create 391.6ms (page 394ms) reset 343.9ms (page 347ms)
+2026/11/30 20:58:37 run 4: create 203.3ms (page 205ms) reset 695.2ms (page 698ms)
+2026/11/30 20:58:41 run 5: create 161.5ms (page 163ms) reset 162.5ms (page 164ms)
+2026/11/30 20:58:45 run 6: create 234.2ms (page 236ms) reset 207.4ms (page 209ms)
+2026/11/30 20:58:49 run 7: create 203.8ms (page 205ms) reset 169.4ms (page 171ms)
+2026/11/30 20:58:54 run 8: create 238.8ms (page 240ms) reset 275.9ms (page 279ms)
+2026/11/30 20:58:58 run 9: create 190.5ms (page 192ms) reset 280.4ms (page 282ms)
+2026/11/30 20:59:02 run 10: create 212.4ms (page 214ms) reset 114.9ms (page 116ms)
+2026/11/30 20:59:06 run 11: create 186.3ms (page 188ms) reset 276.3ms (page 278ms)
+2026/11/30 20:59:10 run 12: create 170.5ms (page 172ms) reset 260.2ms (page 262ms)
+2026/11/30 20:59:15 run 13: create 288.9ms (page 291ms) reset 360.0ms (page 363ms)
+2026/11/30 20:59:19 run 14: create 155.2ms (page 163ms) reset 437.6ms (page 440ms)
+2026/11/30 20:59:25 run 15: create 183.4ms (page 187ms) reset 210.0ms (page 217ms)
+2026/11/30 20:59:37 run 16: create 319.2ms (page 321ms) reset 2214.2ms (page 2224ms)
+2026/11/30 21:00:16 run 17: create 688.3ms (page 694ms) reset 2244.0ms (page 2461ms)
+2026/11/30 21:01:05 run 18: create 2120.3ms (page 2147ms) reset 1203.1ms (page 1548ms)
+2026/11/30 21:01:52 run 19: create 822.8ms (page 892ms) reset 1012.1ms (page 1261ms)
+== firecracker: timings, no pool (cold)
+2026/11/30 21:02:36 run 0: create 20818.7ms (page 20812ms) reset 4623.3ms (page 4627ms)
+2026/11/30 21:02:42 run 1: create 3347.7ms (page 3348ms) reset 2746.7ms (page 2749ms)
+2026/11/30 21:02:50 run 2: create 4281.3ms (page 4285ms) reset 3232.7ms (page 3236ms)
+2026/11/30 21:02:57 run 3: create 3305.0ms (page 3307ms) reset 3148.2ms (page 3152ms)
+2026/11/30 21:03:04 run 4: create 3366.5ms (page 3368ms) reset 3895.8ms (page 3905ms)
+2026/11/30 21:03:12 run 5: create 3660.8ms (page 3665ms) reset 3903.3ms (page 3906ms)
+2026/11/30 21:03:18 run 6: create 3196.4ms (page 3198ms) reset 3203.3ms (page 3205ms)
+2026/11/30 21:03:25 run 7: create 3458.7ms (page 3466ms) reset 2880.9ms (page 2883ms)
+2026/11/30 21:03:30 run 8: create 2843.0ms (page 2844ms) reset 2857.2ms (page 2858ms)
+2026/11/30 21:03:37 run 9: create 3526.9ms (page 3528ms) reset 2622.3ms (page 2624ms)
+2026/11/30 21:03:43 run 10: create 2889.2ms (page 2890ms) reset 3083.0ms (page 3084ms)
+2026/11/30 21:03:50 run 11: create 3347.2ms (page 3350ms) reset 3125.6ms (page 3126ms)
+2026/11/30 21:03:55 run 12: create 2609.0ms (page 2610ms) reset 2792.6ms (page 2794ms)
+2026/11/30 21:04:05 run 13: create 2223.6ms (page 2224ms) reset 6368.9ms (page 6371ms)
+2026/11/30 21:04:59 run 14: create 25780.0ms (page 25998ms) reset 26405.0ms (page 26434ms)
+2026/11/30 21:05:56 run 15: create 27033.1ms (page 28451ms) reset 27432.7ms (page 27442ms)
+2026/11/30 21:06:06 run 16: create 7167.8ms (page 7369ms) reset 3318.7ms (page 3328ms)
+2026/11/30 21:06:15 run 17: create 2741.1ms (page 2747ms) reset 5315.0ms (page 5317ms)
+2026/11/30 21:06:20 run 18: create 2286.5ms (page 2289ms) reset 3138.9ms (page 3141ms)
+2026/11/30 21:06:26 run 19: create 2244.5ms (page 2246ms) reset 3035.3ms (page 3040ms)
+sandbox cgroups left after stop: 0
+exit: 0
+Mac load at end: 55.10 50.75 46.25
